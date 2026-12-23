@@ -6,6 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
+import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
 import { fmtDuration, hms } from './time';
 
@@ -727,7 +728,7 @@ function renderFacts() {
   const rows: [string, string][] = [
     ['File', info.fileName],
     ['Format', info.variant],
-    ['Size', `${(info.fileBytes / 1048576).toFixed(1)} MB`],
+    ['Size', formatFileSize(info.fileBytes)],
     ['Start', info.start.replace('T', ' ')],
     ['Length', hms(info.duration)],
     ['Signals', `${info.signals.length} at ${rates}`],
