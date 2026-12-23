@@ -6,6 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { chooseTickStep } from './ticks';
+import { fmtDuration, hms } from './time';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -807,26 +808,11 @@ function markCurrentAnnotations() {
 }
 
 /* ---------------- time helpers ---------------- */
-function hms(s: number) {
-  const sign = s < 0 ? '−' : '';
-  s = Math.abs(s);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const ss = Number.isInteger(sec) ? String(sec).padStart(2, '0') : sec.toFixed(1).padStart(4, '0');
-  return `${sign}${h}:${String(m).padStart(2, '0')}:${ss}`;
-}
-
 function clockAt(t: number) {
   if (!S.info) return '';
   const d = new Date(S.info.startMs + t * 1000);
   if (Number.isNaN(d.getTime())) return '--:--:--';
   return d.toISOString().slice(11, 19);
-}
-
-function fmtDuration(s: number) {
-  if (s < 60) return `${Number(s.toFixed(2))} s`;
-  return `${Math.floor(s / 60)} min${s % 60 ? ` ${Math.round(s % 60)} s` : ''}`;
 }
 
 /* ---------------- navigation ---------------- */
