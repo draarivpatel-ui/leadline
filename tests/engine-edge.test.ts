@@ -63,6 +63,20 @@ describe('settings validation', () => {
     expect(s.filters.lowpass).toBe(20);
     expect(s.filters.notch).toBe(50);
   });
+
+  it('a refused change leaves the settings as they were', async () => {
+    // Two signals, so the average montage is available and would otherwise be stored before the filters are checked.
+    const e = await Engine.open(
+      synthSource({
+        signals: [{ ...eegSignal(4, [[0, 1, 2, 3], [4, 5, 6, 7]]), label: 'EEG Fp1' }, eegSignal(4, [[8, 9, 10, 11], [12, 13, 14, 15]])],
+        recordCount: 2,
+        records: 2,
+      }),
+    );
+    const before = e.getSettings();
+    expect(() => e.setSettings({ montage: 'average', filters: { highpass: 40, lowpass: 30 } })).toThrow(RangeError);
+    expect(e.getSettings()).toEqual(before);
+  });
 });
 
 describe('readWindow validation', () => {

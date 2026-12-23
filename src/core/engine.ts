@@ -199,12 +199,15 @@ export class Engine {
   }
 
   setSettings(next: SettingsPatch): Settings {
+    // Validate everything before changing anything, so a rejected call leaves the settings as they were.
+    let montage: MontageId | undefined;
     if (next.montage) {
       const m = this.montages.find((x) => x.id === next.montage);
       if (!m) throw new RangeError(`Unknown montage "${next.montage}".`);
       if (m.derivations.length === 0) throw new RangeError(`${m.name} is not available for this recording. ${m.note ?? ''}`.trim());
-      this.settings.montage = next.montage;
+      montage = next.montage;
     }
+    let filters: FilterSettings | undefined;
     if (next.filters) {
       const f = { ...this.settings.filters, ...next.filters };
       for (const [k, v] of Object.entries(f)) {
@@ -212,7 +215,11 @@ export class Engine {
       }
       if (f.highpass > 0 && f.lowpass > 0 && f.highpass >= f.lowpass) throw new RangeError('The high-pass cutoff must be below the low-pass cutoff.');
       if (!Number.isInteger(f.order) || f.order < 1) throw new RangeError('The filter order must be a whole number above 0.');
-      this.settings.filters = f;
+      filters = f;
+    }
+    if (montage !== undefined) this.settings.montage = montage;
+    if (filters !== undefined) {
+      this.settings.filters = filters;
       this.chains.clear();
     }
     return this.getSettings();
