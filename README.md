@@ -2,7 +2,7 @@
 
 [![A frame from the Leadline launch film: a night's sleep stages drawn as a depth chart, with the spectrogram of the whole recording beneath it. Select to watch the film.](docs/launch/poster.jpg)](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4)
 
-[Watch the launch film](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4) (42 s, 1920 x 1080, MP4) · [Try it in your browser](https://aariv.me/leadline/) · [Release v0.1.0](https://github.com/draarivpatel-ui/leadline/releases/tag/v0.1.0)
+[Watch the launch film](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4) (42 s, 1920 x 1080, MP4) · [Try it in your browser](https://aariv.xyz/leadline/) · [Release v0.1.0](https://github.com/draarivpatel-ui/leadline/releases/tag/v0.1.0)
 
 ![A night of Sleep-EDF data: seven signals over 30 seconds, the night's sleep stages drawn as a depth profile, and a spectrogram whose dark low-frequency bands line up with deep sleep](docs/screenshot.png)
 
@@ -35,7 +35,7 @@ hypnogram, and a 64-channel motor imagery run from PhysioNet.
 
 ## Use it
 
-Open [aariv.me/leadline](https://aariv.me/leadline/) and pick **Samples**, or run it yourself:
+Open [aariv.xyz/leadline](https://aariv.xyz/leadline/) and pick **Samples**, or run it yourself with Node.js 22.12 or a later 22 release, 24, or 26 and newer:
 
 ```sh
 git clone https://github.com/draarivpatel-ui/leadline.git
