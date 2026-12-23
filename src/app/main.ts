@@ -758,6 +758,9 @@ function annotationFact() {
   return parts.join(', ');
 }
 
+/** Every row is a button on the page, so a very long list is cut here. */
+const LIST_ROWS = 5000;
+
 function renderAnnotations() {
   const list = $('ann-list');
   list.innerHTML = '';
@@ -775,7 +778,7 @@ function renderAnnotations() {
     }
     return;
   }
-  for (const a of items.slice(0, 5000)) {
+  for (const a of items.slice(0, LIST_ROWS)) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
@@ -795,6 +798,12 @@ function renderAnnotations() {
     b.addEventListener('click', () => goTo(a.onset - S.span * 0.1));
     li.append(b);
     list.append(li);
+  }
+  if (items.length > LIST_ROWS) {
+    const p = document.createElement('p');
+    p.className = 'ann-empty';
+    p.textContent = `The list holds the first ${LIST_ROWS} of ${items.length}. The traces show every mark.`;
+    list.append(p);
   }
 }
 
