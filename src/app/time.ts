@@ -17,3 +17,11 @@ export function fmtDuration(s: number) {
   s = Math.round(s);
   return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 }
+
+export function fmtBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  // Carry into MB before rounding so 1048575 B prints "1.0 MB" instead of "1024.0 KB".
+  if (kb < 1023.95) return `${kb.toFixed(1)} KB`;
+  return `${(bytes / 1048576).toFixed(1)} MB`;
+}

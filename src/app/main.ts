@@ -7,7 +7,7 @@ import { createEngineClient, isEegLike, isSleepRecording, stageOf, type Annotati
 import type { RequestCount } from '../core/protocol';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { chooseTickStep } from './ticks';
-import { fmtDuration, hms } from './time';
+import { fmtBytes, fmtDuration, hms } from './time';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -727,7 +727,7 @@ function renderFacts() {
   const rows: [string, string][] = [
     ['File', info.fileName],
     ['Format', info.variant],
-    ['Size', `${(info.fileBytes / 1048576).toFixed(1)} MB`],
+    ['Size', fmtBytes(info.fileBytes)],
     ['Start', info.start.replace('T', ' ')],
     ['Length', hms(info.duration)],
     ['Signals', `${info.signals.length} at ${rates}`],
