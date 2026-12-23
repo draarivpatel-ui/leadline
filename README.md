@@ -35,7 +35,7 @@ hypnogram, and a 64-channel motor imagery run from PhysioNet.
 
 ## Use it
 
-Open [aariv.xyz/leadline](https://aariv.xyz/leadline/) and pick **Samples**, or run it yourself with Node.js 22.12 or newer:
+Open [aariv.xyz/leadline](https://aariv.xyz/leadline/) and pick **Samples**, or run it yourself with Node.js 22.12 or a later 22 release, 24, or 26 and newer:
 
 ```sh
 git clone https://github.com/draarivpatel-ui/leadline.git
