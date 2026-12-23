@@ -349,6 +349,26 @@ try {
   check('a cut annotation list says so', manyList.count === '6000' && manyList.rows === 5000 && /first 5000 of 6000/.test(manyList.last), JSON.stringify(manyList));
   await many.close();
 
+  // The request counter sees the worker that reads the file, and counts past the 250 entries a browser keeps.
+  const proof = await newPage({ width: 1024, height: 700 });
+  await proof.click('.start-samples [data-sample="motor"]');
+  await ready(proof);
+  await proof.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 60000 });
+  const shown = async (n) => {
+    await proof.waitForFunction((want) => document.getElementById('req-count').textContent === want, String(n), { timeout: 5000 }).catch(() => {});
+    return proof.textContent('#req-count');
+  };
+  const quiet = await shown(0);
+  await proof.workers()[0].evaluate(() => fetch('/favicon.svg').then((r) => r.text()));
+  const fromWorker = await shown(1);
+  check('the counter starts at 0 and counts a request made by the worker', quiet === '0' && fromWorker === '1', `${quiet} -> ${fromWorker}`);
+  await proof.evaluate(async () => {
+    for (let i = 0; i < 300; i++) await (await fetch(`favicon.svg?${i}`)).text();
+  });
+  const past = await shown(301);
+  check('the counter does not stop at 250', past === '301', past);
+  await proof.close();
+
   // Mixed references: the motor run with four labels rewritten to name A1 or A2 (labels start at byte 256).
   const mixedBytes = Buffer.from(motorBytes);
   for (const [i, label] of [[8, 'C3-A2'], [12, 'C4-A1'], [31, 'F3-A2'], [35, 'F4-A1']]) mixedBytes.write(label.padEnd(16, ' '), 256 + 16 * i, 'latin1');

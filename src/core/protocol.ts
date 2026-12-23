@@ -13,4 +13,9 @@ export type Response =
   | { id: number; ok: false; error: { name: string; code?: string; message: string } }
   | { id: number; progress: number };
 
+/** Sent by the worker, unasked, when it has made network requests: how many since the last such message. */
+export interface RequestCount {
+  requests: number;
+}
+
 export type EngineApi = { [K in EngineMethod]: (...args: Parameters<Engine[K]>) => Promise<Awaited<ReturnType<Engine[K]>>> };
