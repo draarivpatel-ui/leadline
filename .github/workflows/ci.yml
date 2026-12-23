@@ -29,3 +29,5 @@ jobs:
         run: npm test
         env:
           LEADLINE_ALLOW_MISSING_DATA: '1'
+      - name: Type check and build
+        run: npm run build

@@ -3,7 +3,7 @@
  * Web Worker entry: owns one Engine and answers Requests. Typed arrays in replies are transferred, not copied.
  */
 import { Engine } from './engine';
-import type { Request, Response } from './protocol';
+import type { Request, RequestCount, Response } from './protocol';
 
 let engine: Engine | null = null;
 const scope = self as unknown as DedicatedWorkerGlobalScope;
@@ -18,6 +18,9 @@ function transferables(value: unknown, out: Transferable[] = [], seen = new Set<
   for (const v of Array.isArray(value) ? value : Object.values(value)) transferables(v, out, seen);
   return out;
 }
+
+// The page cannot see requests made in here, so they are reported to it.
+new PerformanceObserver((list) => scope.postMessage({ requests: list.getEntries().length } satisfies RequestCount)).observe({ type: 'resource' });
 
 scope.onmessage = async (ev: MessageEvent<Request>) => {
   const req = ev.data;

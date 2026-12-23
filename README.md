@@ -27,7 +27,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
 - A spectrogram of any channel across the whole recording, on a log frequency axis, shown relative to each
   frequency's median so changes over the night stand out.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
-- Counts network requests after a file opens and shows the number, so "nothing uploaded" can be checked.
+- Counts the network requests that the page and the worker reading the file make after a file opens, and shows the
+  number. WebSockets are not in that count. The browser's own network panel shows everything.
 
 Two open recordings are bundled (see [DATA.md](DATA.md)): a 6.8 hour Sleep-EDF night with its technician-scored
 hypnogram, and a 64-channel motor imagery run from PhysioNet.
@@ -82,16 +83,20 @@ The full specification, with the primary sources and how other readers behave, i
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | The engine in Chrome through a Vite harness | 10 checks | includes zero requests to any other origin |
-| The built app in headless Chrome | 35 checks | includes zero requests to any other origin |
+| The built app in headless Chrome | 38 checks | includes zero requests to any other origin |
 
 ```sh
 sh scripts/fetch-test-data.sh                  # PhysioNet and third-party test files, SHA-256 pinned
 python3 -m venv .scratch/venv && .scratch/venv/bin/pip install -r scripts/golden/requirements.txt
 sh scripts/golden/run.sh                       # reference values from pyEDFlib, MNE and SciPy
-npx vitest run                                 # 92 tests
+npx vitest run                                 # 219 tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
-npm run build && node tests/browser/app-e2e.mjs   # 35 checks on the built app
+npm run build && node tests/browser/app-e2e.mjs   # 38 checks on the built app
 ```
+
+The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
+Without the downloaded files, `LEADLINE_ALLOW_MISSING_DATA=1 npx vitest run` runs the 155 tests that need none of them.
+The last two commands need Google Chrome installed, and each includes a speed check that a slow machine can fail.
 
 Measured on an Apple silicon Mac: a 30 s window of 64 channels with all three filters takes about 13 ms in the
 engine and about 26 to 33 ms from request to drawn frame in Chrome.

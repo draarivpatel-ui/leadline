@@ -36,6 +36,27 @@ async function newPage(viewport, scale = 1) {
   return page;
 }
 
+/** A one minute EDF+ recording: one silent EEG channel and n annotations spread over it. */
+function manyAnnotations(n) {
+  const f = (v, w) => String(v).padEnd(w, ' ');
+  const per = n / 60;
+  const spr = [10, 1500];
+  const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
+  const head =
+    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(60, 8) + f(1, 8) + f(2, 4) +
+    two((i) => ['EEG Cz', 'EDF Annotations'][i], 16) + two(() => '', 80) + two((i) => ['uV', ''][i], 8) + two(() => -100, 8) + two(() => 100, 8) +
+    two(() => -32768, 8) + two(() => 32767, 8) + two(() => '', 80) + two((i) => spr[i], 8) + two(() => '', 32);
+  const records = [Buffer.from(head, 'latin1')];
+  for (let r = 0; r < 60; r++) {
+    let tal = `+${r}\x14\x14\0`;
+    for (let k = 0; k < per; k++) tal += `+${(r + k / per).toFixed(3)}\x14event ${r * per + k}\x14\0`;
+    const record = Buffer.alloc(2 * (spr[0] + spr[1]));
+    record.write(tal, 2 * spr[0], 'latin1');
+    records.push(record);
+  }
+  return Buffer.concat(records);
+}
+
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
@@ -319,6 +340,34 @@ try {
   check('a truncated file opens its complete records on request', /Open the \d+ complete records/.test(offer) && truncInfo.records > 50 && truncInfo.records < 125 && /truncated/.test(truncInfo.notes), `${offer} | ${JSON.stringify(truncInfo)}`);
   check('truncated page: no page errors', trunc.errors.length === 0, trunc.errors.join(' | '));
   await trunc.close();
+
+  // 6000 annotations: the list holds the first 5000 and says so.
+  const many = await newPage({ width: 1024, height: 700 });
+  await many.setInputFiles('#file-input', { name: 'many-events.edf', mimeType: 'application/octet-stream', buffer: manyAnnotations(6000) });
+  await ready(many);
+  const manyList = await many.evaluate(() => ({ count: document.getElementById('ann-count').textContent, rows: document.querySelectorAll('#ann-list button').length, last: document.getElementById('ann-list').lastElementChild.textContent }));
+  check('a cut annotation list says so', manyList.count === '6000' && manyList.rows === 5000 && /first 5000 of 6000/.test(manyList.last), JSON.stringify(manyList));
+  await many.close();
+
+  // The request counter sees the worker that reads the file, and counts past the 250 entries a browser keeps.
+  const proof = await newPage({ width: 1024, height: 700 });
+  await proof.click('.start-samples [data-sample="motor"]');
+  await ready(proof);
+  await proof.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 60000 });
+  const shown = async (n) => {
+    await proof.waitForFunction((want) => document.getElementById('req-count').textContent === want, String(n), { timeout: 5000 }).catch(() => {});
+    return proof.textContent('#req-count');
+  };
+  const quiet = await shown(0);
+  await proof.workers()[0].evaluate(() => fetch('/favicon.svg').then((r) => r.text()));
+  const fromWorker = await shown(1);
+  check('the counter starts at 0 and counts a request made by the worker', quiet === '0' && fromWorker === '1', `${quiet} -> ${fromWorker}`);
+  await proof.evaluate(async () => {
+    for (let i = 0; i < 300; i++) await (await fetch(`favicon.svg?${i}`)).text();
+  });
+  const past = await shown(301);
+  check('the counter does not stop at 250', past === '301', past);
+  await proof.close();
 
   // Mixed references: the motor run with four labels rewritten to name A1 or A2 (labels start at byte 256).
   const mixedBytes = Buffer.from(motorBytes);

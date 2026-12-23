@@ -4,8 +4,10 @@
  * for a superseded request is dropped.
  */
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import type { RequestCount } from '../core/protocol';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { chooseTickStep } from './ticks';
+import { fmtDuration, hms } from './time';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -76,21 +78,32 @@ const depthCanvas = $<HTMLCanvasElement>('depth');
 const specCanvas = $<HTMLCanvasElement>('spec');
 
 /* ---------------- network proof ---------------- */
-function countRequests(): number {
-  return performance.getEntriesByType('resource').length;
-}
+// Counted as they come in: the browser's own list stops at 250 entries and leaves out what the worker requests.
+let pageRequests = 0;
+let workerRequests = 0;
 function updateProof() {
-  const n = Math.max(0, countRequests() - S.requestBaseline);
+  const n = pageRequests + workerRequests - S.requestBaseline;
   $('req-count').textContent = String(n);
   $('req-word').textContent = n === 1 ? 'network request' : 'network requests';
 }
-new PerformanceObserver(updateProof).observe({ type: 'resource', buffered: false });
+const pageObserver = new PerformanceObserver((list) => {
+  pageRequests += list.getEntries().length;
+  updateProof();
+});
+pageObserver.observe({ type: 'resource' });
+worker.addEventListener('message', (ev: MessageEvent<Partial<RequestCount>>) => {
+  if (ev.data.requests === undefined) return;
+  workerRequests += ev.data.requests;
+  updateProof();
+});
 
 /* ---------------- opening files ---------------- */
 async function openFiles(files: File[], allowTruncated = false) {
   if (files.length === 0) return;
   showError(null);
   setBusy(true);
+  // The worker has the file before the page is set up, so its requests count from here.
+  const workerBefore = workerRequests;
   try {
     // The largest file is the recording; the rest are annotation files (a hypnogram, a scoring).
     const sorted = [...files].sort((a, b) => b.size - a.size);
@@ -124,7 +137,7 @@ async function openFiles(files: File[], allowTruncated = false) {
         notes.push(`${extra.name} was not added: ${(e as Error).message}`);
       }
     }
-    await loaded(info, notes);
+    await loaded(info, notes, workerBefore);
   } catch (e) {
     const err = e as { message: string; code?: string };
     if (err.code === 'TRUNCATED') {
@@ -174,7 +187,7 @@ async function openSample(key: string) {
 }
 
 let fileNotes: string[] = [];
-async function loaded(info: RecordingInfo, notes: string[]) {
+async function loaded(info: RecordingInfo, notes: string[], workerBefore: number) {
   // A reply still on its way for the previous file must not be drawn on this one.
   settingsChanged();
   S.info = info;
@@ -185,7 +198,8 @@ async function loaded(info: RecordingInfo, notes: string[]) {
   S.specImage = null;
   S.rescale = true;
   await Promise.all(['500 12px Sounding', '600 12px Sounding', 'italic 500 12px Sounding'].map((f) => document.fonts.load(f)));
-  S.requestBaseline = countRequests();
+  pageRequests += pageObserver.takeRecords().length;
+  S.requestBaseline = pageRequests + workerBefore;
   updateProof();
   // Montage options.
   const sel = $<HTMLSelectElement>('montage');
@@ -757,6 +771,9 @@ function annotationFact() {
   return parts.join(', ');
 }
 
+/** Every row is a button on the page, so a very long list is cut here. */
+const LIST_ROWS = 5000;
+
 function renderAnnotations() {
   const list = $('ann-list');
   list.innerHTML = '';
@@ -774,7 +791,7 @@ function renderAnnotations() {
     }
     return;
   }
-  for (const a of items.slice(0, 5000)) {
+  for (const a of items.slice(0, LIST_ROWS)) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
@@ -795,6 +812,12 @@ function renderAnnotations() {
     li.append(b);
     list.append(li);
   }
+  if (items.length > LIST_ROWS) {
+    const p = document.createElement('p');
+    p.className = 'ann-empty';
+    p.textContent = `The list holds the first ${LIST_ROWS} of ${items.length}. The traces show every mark.`;
+    list.append(p);
+  }
 }
 
 function markCurrentAnnotations() {
@@ -807,26 +830,11 @@ function markCurrentAnnotations() {
 }
 
 /* ---------------- time helpers ---------------- */
-function hms(s: number) {
-  const sign = s < 0 ? '−' : '';
-  s = Math.abs(s);
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  const ss = Number.isInteger(sec) ? String(sec).padStart(2, '0') : sec.toFixed(1).padStart(4, '0');
-  return `${sign}${h}:${String(m).padStart(2, '0')}:${ss}`;
-}
-
 function clockAt(t: number) {
   if (!S.info) return '';
   const d = new Date(S.info.startMs + t * 1000);
   if (Number.isNaN(d.getTime())) return '--:--:--';
   return d.toISOString().slice(11, 19);
-}
-
-function fmtDuration(s: number) {
-  if (s < 60) return `${Number(s.toFixed(2))} s`;
-  return `${Math.floor(s / 60)} min${s % 60 ? ` ${Math.round(s % 60)} s` : ''}`;
 }
 
 /* ---------------- navigation ---------------- */
