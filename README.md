@@ -89,13 +89,13 @@ The full specification, with the primary sources and how other readers behave, i
 sh scripts/fetch-test-data.sh                  # PhysioNet and third-party test files, SHA-256 pinned
 python3 -m venv .scratch/venv && .scratch/venv/bin/pip install -r scripts/golden/requirements.txt
 sh scripts/golden/run.sh                       # reference values from pyEDFlib, MNE and SciPy
-npx vitest run                                 # 219 tests
+npx vitest run                                 # all unit tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
 npm run build && node tests/browser/app-e2e.mjs   # 38 checks on the built app
 ```
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
-Without the downloaded files, `LEADLINE_ALLOW_MISSING_DATA=1 npx vitest run` runs the 155 tests that need none of them.
+Without the downloaded files, `LEADLINE_ALLOW_MISSING_DATA=1 npx vitest run` runs the tests that need none of them.
 The last two commands need Google Chrome installed, and each includes a speed check that a slow machine can fail.
 
 Measured on an Apple silicon Mac: a 30 s window of 64 channels with all three filters takes about 13 ms in the
