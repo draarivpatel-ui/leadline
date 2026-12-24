@@ -208,6 +208,45 @@ try {
   await page.click('.menu-list [data-sample="motor"]');
   await page.waitForFunction(() => window.__leadline.state.info?.signals.length === 64 && window.__leadline.ready, null, { timeout: 60000 });
   await settle(page);
+  // The selected duration survives a shorter recording without becoming an unsupported menu value.
+  const windowView = () => page.evaluate(() => ({
+    selected: document.getElementById('span').value,
+    span: window.__leadline.state.span,
+    drawn: window.__leadline.state.win.duration,
+  }));
+  const openWindowSample = async (sample) => {
+    await page.click('#samples-btn');
+    await page.click(`.menu-list [data-sample="${sample}"]`);
+    await page.waitForFunction((count) => window.__leadline.state.info?.signals.length === count && window.__leadline.ready,
+      sample === 'motor' ? 64 : 7, { timeout: 60000 });
+  };
+  await page.selectOption('#span', '300');
+  await ready(page);
+  let view = await windowView();
+  check('5 min on Motor imagery keeps its choice and draws the full 125 seconds',
+    view.selected === '300' && view.span === 125 && view.drawn === 125, JSON.stringify(view));
+  await openWindowSample('sleep');
+  view = await windowView();
+  check('opening Sleep night restores the selected 5 min window',
+    view.selected === '300' && view.span === 300 && view.drawn === 300, JSON.stringify(view));
+  await openWindowSample('motor');
+  view = await windowView();
+  check('returning to Motor imagery clamps 5 min to the whole recording',
+    view.selected === '300' && view.span === 125 && view.drawn === 125, JSON.stringify(view));
+  for (const span of ['5', '10', '20', '30', '60', '120']) {
+    await page.selectOption('#span', span);
+    await ready(page);
+    view = await windowView();
+    check(`${span} s Window choice matches the drawn duration`,
+      view.selected === span && view.span === Number(span) && view.drawn === Number(span), JSON.stringify(view));
+  }
+  await openWindowSample('sleep');
+  view = await windowView();
+  check('a supported 2 min choice persists on opening Sleep night',
+    view.selected === '120' && view.span === 120 && view.drawn === 120, JSON.stringify(view));
+  await openWindowSample('motor');
+  await page.selectOption('#span', '30');
+  await ready(page);
   const motorFilters = await page.evaluate(() => [document.getElementById('hp').value, document.getElementById('lp').value, document.querySelectorAll('#labels .row-label.unfiltered, #labels .row-label.part-filtered').length]);
   check('routine EEG opens at 1 to 70 Hz with no rows tagged', motorFilters.join() === '1,70,0', motorFilters.join());
   await page.selectOption('#montage', 'bipolar');

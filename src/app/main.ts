@@ -71,6 +71,9 @@ const S: State = {
   announcedGen: 0,
 };
 
+// Keep the menu choice when the current recording is shorter than that window.
+let selectedSpan = S.span;
+
 let P: Palette = readPalette();
 const tracesCanvas = $<HTMLCanvasElement>('traces');
 const tracesWrap = $('traces-wrap');
@@ -225,8 +228,8 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   if (!S.filtersTouched) setFilterControls(isSleepRecording(S.channels, !!S.hyp) ? SLEEP_FILTERS : EEG_FILTERS);
   await applyFilters(false);
   S.announcedGen = S.settingsGen; // the row marks say it on open; the toast is for changes
-  if (S.span > info.duration) S.span = pickSpan(info.duration);
-  $<HTMLSelectElement>('span').value = String(S.span);
+  S.span = Math.min(selectedSpan, info.duration);
+  $<HTMLSelectElement>('span').value = String(selectedSpan);
   S.grid = S.hyp ? 30 : 1;
   $<HTMLSelectElement>('grid').value = String(S.grid);
   document.body.classList.add('has-file');
@@ -241,10 +244,6 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   layout();
   requestWindow();
   loadSpectrogram();
-}
-
-function pickSpan(duration: number) {
-  return [5, 10, 20, 30].reverse().find((s) => s <= duration) ?? 5;
 }
 
 function formatOffset(s: number) {
@@ -958,7 +957,8 @@ for (const id of ['hp', 'lp', 'notch'])
 $('montage').addEventListener('change', applyMontage);
 $('span').addEventListener('change', () => {
   const center = S.start + S.span / 2;
-  S.span = Math.min(Number($<HTMLSelectElement>('span').value), S.info?.duration ?? 600);
+  selectedSpan = Number($<HTMLSelectElement>('span').value);
+  S.span = Math.min(selectedSpan, S.info?.duration ?? 600);
   S.start = clampStart(center - S.span / 2);
   S.rescale = true;
   requestWindow();
