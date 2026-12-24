@@ -193,7 +193,11 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
         }
         const x = xOf(c.t0 + i * c.dt);
         if (pen) ctx.lineTo(x, y(v));
-        else ctx.moveTo(x, y(v));
+        else {
+          ctx.moveTo(x, y(v));
+          // A sample with a gap on both sides has no line to its neighbours: a dot, or it would not be seen at all.
+          if (Number.isNaN(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
+        }
         pen = true;
       }
     }
