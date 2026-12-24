@@ -31,3 +31,5 @@ jobs:
           LEADLINE_ALLOW_MISSING_DATA: '1'
       - name: Type check and build
         run: npm run build
+      - name: Browser checks on the built app
+        run: node tests/browser/app-e2e.mjs

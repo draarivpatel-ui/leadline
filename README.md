@@ -83,7 +83,7 @@ The full specification, with the primary sources and how other readers behave, i
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | The engine in Chrome through a Vite harness | 10 checks | includes zero requests to any other origin |
-| The built app in headless Chrome | 38 checks | includes zero requests to any other origin |
+| The built app in headless Chrome | 49 checks | includes zero requests to any other origin |
 
 ```sh
 sh scripts/fetch-test-data.sh                  # PhysioNet and third-party test files, SHA-256 pinned
@@ -91,7 +91,7 @@ python3 -m venv .scratch/venv && .scratch/venv/bin/pip install -r scripts/golden
 sh scripts/golden/run.sh                       # reference values from pyEDFlib, MNE and SciPy
 npx vitest run                                 # all unit tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
-npm run build && node tests/browser/app-e2e.mjs   # 38 checks on the built app
+npm run build && node tests/browser/app-e2e.mjs   # 49 checks on the built app
 ```
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
