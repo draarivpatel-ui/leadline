@@ -71,8 +71,25 @@ try {
 
   await page.click('#samples-btn');
   await page.screenshot({ path: join(out, 'desktop-samples-menu.png') });
+  // Hold the file read until its busy state has been observed, even on fast machines.
+  await page.evaluate(() => {
+    const api = window.__leadline;
+    const open = api.eeg.open;
+    const gate = new Promise((resolve) => { window.__releaseOpen = resolve; });
+    window.__openHeld = false;
+    api.eeg.open = async (...args) => {
+      window.__openHeld = true;
+      await gate;
+      api.eeg.open = open;
+      return open(...args);
+    };
+  });
   await page.click('.menu-list [data-sample="sleep"]');
+  await page.waitForFunction(() => window.__openHeld);
+  check('the page reports aria-busy=true while reading a file', await page.getAttribute('body', 'aria-busy') === 'true');
+  await page.evaluate(() => window.__releaseOpen());
   await ready(page);
+  check('the page is no longer busy after a file opens', [null, 'false'].includes(await page.getAttribute('body', 'aria-busy')));
   await page.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 60000 });
   await settle(page);
   const st = await page.evaluate(() => {
@@ -249,6 +266,7 @@ try {
   // A broken file shows a clear message and stays on the start screen.
   await page.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await page.waitForFunction(() => /could not be opened/.test(document.getElementById('busy').textContent), null, { timeout: 20000 });
+  check('the page is no longer busy after a file fails to open', [null, 'false'].includes(await page.getAttribute('body', 'aria-busy')));
   const errText = await page.textContent('#busy');
   const stillOpen = await page.evaluate(() => window.__leadline.state.channels.length);
   check('a broken file explains itself and keeps the open recording', /256-byte/.test(errText) && /Choose another/.test(errText) && stillOpen === 64, errText.trim());
