@@ -932,6 +932,13 @@ menuList.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     closeMenu();
     samplesBtn.focus();
+  } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
+    e.preventDefault();
+    const items = [...menuList.querySelectorAll<HTMLButtonElement>('button')];
+    const current = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1
+      : (current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
   }
 });
 document.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) => b.addEventListener('click', () => openSample(b.dataset.sample!)));
