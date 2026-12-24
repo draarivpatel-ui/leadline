@@ -266,7 +266,16 @@ export class Engine {
       if (!all[i]) throw new RangeError(`There is no derivation ${i} in this montage.`);
       return all[i];
     });
-    const derived = await this.derive(this.montage(), chosen, req.start, req.start + req.duration, true);
+    // One sample more on each side: a line comes from the sample before the window and goes on to the one after it.
+    // Without them a 1 Hz row stops up to a second short of the edge, as if the signal ended there. Rows are read by
+    // rate, so one very slow row does not make the fast ones read far past the window. All reads start before the
+    // first await: they take the same filters.
+    const m = this.montage();
+    const rates = [...new Set(chosen.map((d) => d.sampleRate))];
+    const read = await Promise.all(
+      rates.map((fs) => this.derive(m, chosen.filter((d) => d.sampleRate === fs), req.start - 1 / fs, req.start + req.duration + 1 / fs, true)),
+    );
+    const derived = chosen.map((d) => read[rates.indexOf(d.sampleRate)].shift()!);
     const channels: ChannelWindow[] = derived.map(({ d, x, t0, skipped }) => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
       return { label: d.label, unit: d.unit, sampleRate: d.sampleRate, group: d.group, kind: d.kind, ...dec, skippedFilters: skipped };
