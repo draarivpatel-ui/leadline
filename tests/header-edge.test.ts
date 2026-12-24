@@ -120,6 +120,13 @@ describe('record bookkeeping', () => {
     expect(h.warnings.some((w) => /truncated/.test(w))).toBe(true);
   });
 
+  it('uses singular wording when a truncated file has one complete record', async () => {
+    const opts = { signals: [eegSignal(4, [[1, 2, 3, 4]])], recordCount: 3, records: 1 };
+    await expect(open(opts)).rejects.toThrow('only 1 complete one is present');
+    const h = await open(opts, { allowTruncated: true });
+    expect(h.recordCount).toBe(1);
+  });
+
   it('warns about bytes after the last record and ignores them', async () => {
     const h = await open({ signals: [eegSignal(4, [[1, 2, 3, 4]])], recordCount: 1, records: 1, tail: 7 });
     expect(h.warnings.some((w) => /7 bytes after its last data record/.test(w))).toBe(true);

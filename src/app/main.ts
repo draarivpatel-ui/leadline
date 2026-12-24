@@ -145,7 +145,7 @@ async function openFiles(files: File[], allowTruncated = false) {
       // Common after a crash or a full disk: offer the complete records instead of refusing the file.
       const complete = Number(/only (\d+) complete/.exec(err.message)?.[1] ?? Number.NaN);
       const msg = `${sorted0Name(files)} ends early. ${err.message}${complete === 0 ? ' No complete record is left to show.' : ''}`;
-      const action = complete === 0 ? undefined : { label: complete > 0 ? `Open the ${complete} complete records` : 'Open the complete records', run: () => openFiles(files, true) };
+      const action = complete === 0 ? undefined : { label: complete > 0 ? `Open the ${complete} complete ${complete === 1 ? 'record' : 'records'}` : 'Open the complete records', run: () => openFiles(files, true) };
       if (S.info) showToast(msg, action);
       else showError(msg, action);
       return;
