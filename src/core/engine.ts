@@ -300,7 +300,8 @@ export class Engine {
       const [{ x, t0 }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain]);
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1] only.
       const i0 = Math.min(x.length, Math.max(0, Math.round((c0 - t0) * fs)));
-      const i1 = Math.min(x.length, Math.max(i0, Math.round((c1 - t0) * fs)));
+      // Counted from i0: when c0 falls between two samples, rounding both ends could lose one sample and so a frame.
+      const i1 = Math.min(x.length, i0 + Math.round((c1 - c0) * fs));
       const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
       if (nfreq === 0) {
         nfreq = res.freqs.findLastIndex((f) => f <= fmax + 1e-9) + 1;

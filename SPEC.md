@@ -1,7 +1,7 @@
 # Leadline engine specification
 
 What the engine reads, how it computes what the viewer draws, and which source each rule comes from. Every
-source below was opened and read on 2026-11-16.
+source below was opened and read on 2026-11-16 except where another date is named.
 
 ## 1. Sources
 
@@ -12,6 +12,7 @@ source below was opened and read on 2026-11-16.
 | EDF+ standard texts, https://www.edfplus.info/specs/edftexts.html | Electrode names (10-20, and 10-10 aliases T7/T8/P7/P8 = T3/T4/T5/T6), sleep stage texts, `@@` channel links |
 | EDF FAQ and downloads, https://www.edfplus.info/specs/edffaq.html, /downloads/index.html | Calibration and example files (edfcalib.zip) |
 | BioSemi BDF, https://www.biosemi.com/faq/file_format.htm | BDF version bytes 0xFF + `BIOSEMI`, `24BIT` reserved field, 24-bit little endian samples, Status channel last |
+| BioSemi headcaps, https://www.biosemi.com/headcap.htm (opened 2026-12-24) | ABC-labelled caps and electrode sets use A1 to A32, B1 to B32 and further lettered banks; the 10/20 and ABC layouts only partly overlap |
 | BDF+ description, https://www.teuniz.net/edfbrowser/bdfplus%20format%20description.html | `BDF+C` / `BDF+D`, `BDF Annotations` label, annotation digital range -8388608..8388607 (the edfplus.info BDF+ page returns 404) |
 | pyEDFlib 0.1.42 (BSD-3-Clause), wraps EDFlib (C) | Reference reader for tests: physical = bitValue * (offset + digital), offset = pmax / bitValue - dmax |
 | MNE-Python 1.8.0 (BSD-3-Clause), `mne/io/edf/edf.py` | Second reference. Reads TALs with a regex, converts to volts, resamples lower-rate channels to the highest rate |
@@ -169,8 +170,19 @@ Montages:
 - As recorded: every ordinary signal.
 - Bipolar double banana: Fp1-F7, F7-T3, T3-T5, T5-O1, Fp2-F8, F8-T4, T4-T6, T6-O2, Fp1-F3, F3-C3, C3-P3, P3-O1,
   Fp2-F4, F4-C4, C4-P4, P4-O2, Fz-Cz, Cz-Pz. A pair is built only if both electrodes exist with the same rate and
-  unit. Labels are read leniently (`EEG Fp1-REF`, `Fp1-LE`, `C3-A2`, `Fc5.`); bipolar labels such as `Fpz-Cz`
-  are not single electrodes and are left out.
+  unit. Labels are read leniently (`EEG Fp1-REF`, `Fp1-LE`, `C3-A2`, `Fc5.`; spaces around the separator and case
+  do not matter). Bipolar labels such as `Fpz-Cz` are not single electrodes and are left out.
+- BioSemi ABC cable labels: cap recognition uses the same normalization, including reference suffixes. Only `E1`
+  and `E2` on an ear or mastoid reference, forms such as `E1-M2`, are kept out because they are common eye-channel
+  labels. The evidence labels are `A3` to `A32`, `C7` and up, any `B`, `D`, `E`, `G` or `H` followed by a number,
+  and an `F` followed by a number that is not a true 10-10 position (`F11` and up; `F1` and its neighbours are
+  positions). Five different EEG-like evidence labels are required. Four could be the
+  ordinary sleep auxiliary labels `B1`, `D1`, `E1` and `E2`, while even half a lettered cap has dozens. When the
+  count is met, every `A` to `H` letter followed by a number is treated as a cable name, including `A1`, `A2`, `C1`
+  to `C6` and the lower `F` labels. These cap files then get no bipolar or average montage. A file containing
+  nothing but `C1` to `C6` cannot be told from a true 10-10 file, so those names keep their positional meaning
+  there. Lettered 64-channel files such as `A1` to `B32` receive no average reference; Leadline does not map their
+  labels to positions.
 - Average reference: each scalp electrode minus the mean of the largest group of scalp electrodes sharing a rate,
   unit and reference (ear and mastoid electrodes excluded); needs at least 3.
 - References: the reference a label names (`C3-A2` is A2, `Fp1-REF` and a bare `Fz` are the common reference) is

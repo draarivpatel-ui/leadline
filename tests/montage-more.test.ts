@@ -1,6 +1,6 @@
 // Electrode parsing and montage construction edges: reference suffixes, aliases, pairing rules.
 import { describe, expect, it } from 'vitest';
-import { buildMontages, channelKind, DOUBLE_BANANA, electrodeOf, EOG_MAX_HIGHPASS, isEegLike, parseElectrode } from '../src/core/montage';
+import { buildMontages, channelKind, DOUBLE_BANANA, electrodeOf, ELECTRODES, EOG_MAX_HIGHPASS, isEegLike, parseElectrode } from '../src/core/montage';
 
 const sig = (index: number, label: string, extra: Partial<{ unit: string; sampleRate: number }> = {}) =>
   ({ index, label, unit: 'uV', sampleRate: 200, isAnnotation: false, ...extra }) as never;
@@ -41,6 +41,98 @@ describe('DOUBLE_BANANA', () => {
 });
 
 describe('buildMontages', () => {
+  it('does not take C1 to C6 of a lettered BioSemi cap (A1 to D32) for 10-20 electrodes', () => {
+    const cap = ['A', 'B', 'C', 'D'].flatMap((l) => Array.from({ length: 32 }, (_, i) => `${l}${i + 1}`));
+    const [ref, bip, avg] = buildMontages(cap.map((l, i) => sig(i, l)));
+    expect(ref.derivations.length).toBe(128);
+    expect(bip.derivations).toEqual([]);
+    expect(avg.derivations).toEqual([]);
+    expect(avg.note).toContain('by cable');
+    // C1 to C6 in a 10-10 set are what they say
+    const [, , ten] = buildMontages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'A1', 'A2'].map((l, i) => sig(i, l)));
+    expect(ten.derivations.length).toBe(6);
+  });
+
+  it('recognises a lettered cap without C7, a partial C bank, and prefix, suffix, space and case variants', () => {
+    const bank = (l: string, n: number) => Array.from({ length: n }, (_, i) => `${l}${i + 1}`);
+    const full = ['A', 'B', 'C', 'D'].flatMap((l) => bank(l, 32));
+    const partial = [...bank('A', 32), ...bank('B', 32), ...bank('C', 6)];
+    const forms = [
+      (l: string) => l,
+      (l: string) => `${l}-REF`,
+      (l: string) => `EEG ${l}`,
+      (l: string) => `EEG ${l}-REF`,
+      (l: string) => ` ${l.toLowerCase()} `,
+      (l: string) => `EEG ${l} - REF`,
+    ];
+    for (const labels of [full.filter((l) => l !== 'C7'), partial]) {
+      for (const form of forms) {
+        const [, , avg] = buildMontages(labels.map((l, i) => sig(i, form(l))));
+        expect(avg.derivations, labels.map(form).join(',')).toEqual([]);
+        expect(avg.note).toContain('by cable');
+      }
+    }
+
+    const variant = partial.map((l, i) => [
+      `EEG ${l}-REF`,
+      `${l}-Ref`,
+      ` ${l.toLowerCase()} `,
+      `EEG ${l} - REF`,
+    ][i % 4]);
+    const [, , avg] = buildMontages(variant.map((l, i) => sig(i, l)));
+    expect(avg.derivations).toEqual([]);
+    expect(avg.note).toContain('by cable');
+  });
+
+  it('recognises partial banks whose higher numbers cannot be 10-10 positions', () => {
+    const bank = (l: string, n: number) => Array.from({ length: n }, (_, i) => `${l}${i + 1}`);
+    for (const labels of [
+      bank('C', 32),
+      [...bank('F', 32), ...bank('C', 6)],
+    ]) {
+      const [, , avg] = buildMontages(labels.map((l, i) => sig(i, l)));
+      expect(avg.derivations, labels.join(',')).toEqual([]);
+      expect(avg.note).toContain('by cable');
+    }
+  });
+
+  it('counts distinct cable labels across banks and needs five', () => {
+    const positions = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'];
+    const four = ['A3', 'B1', 'C7', 'D1'];
+    const five = [...four, 'E3'];
+    const [, , fourAvg] = buildMontages([...positions, ...four].map((l, i) => sig(i, l)));
+    expect(fourAvg.derivations.map((d) => d.label)).toEqual(positions.map((l) => `${l}-Avg`));
+    const [, , fiveAvg] = buildMontages([...positions, ...five].map((l, i) => sig(i, l)));
+    expect(fiveAvg.derivations).toEqual([]);
+    expect(fiveAvg.note).toContain('by cable');
+  });
+
+  it('leaves C1 to C6 alone in ordinary 10-10 files with ears or common auxiliary labels', () => {
+    const positions = ['C1', 'C2', 'C3', 'C4', 'C5', 'C6'];
+    for (const extra of [
+      ['A1', 'A2'],
+      ['D1', 'E1', 'ECG', 'B1'],
+      ['D1', 'E1', 'E2', 'ECG', 'B1'],
+      ['D1', 'E1-M2', 'E2-M2', 'ECG', 'B1'],
+      ['B1'],
+      ['B1', 'B1', 'B1', 'B1'],
+    ]) {
+      const [, , avg] = buildMontages([...positions, ...extra].map((l, i) => sig(i, l)));
+      expect(avg.derivations.map((d) => d.label), extra.join(',')).toEqual(positions.map((l) => `${l}-Avg`));
+    }
+  });
+
+  it('never reads the full set of true electrode positions as a cable cap', () => {
+    const [, , avg] = buildMontages([...ELECTRODES].map((l, i) => sig(i, l)));
+    expect(avg.derivations.length).toBeGreaterThan(50);
+    expect(avg.note ?? '').not.toContain('by cable');
+  });
+
+  it('parses reference suffixes through spaces and case', () => {
+    expect(parseElectrode('EEG C1 - REF')?.electrode).toBe('C1');
+    expect(parseElectrode(' c1 ref ')?.electrode).toBe('C1');
+  });
+
   it('always offers three montages; referential lists every ordinary signal', () => {
     const [ref, bip, avg] = buildMontages([sig(0, 'Fp1'), sig(1, 'Cz'), sig(2, 'Resp belt', { unit: '', sampleRate: 1 }), { index: 3, label: 'EDF Annotations', unit: '', sampleRate: 0, isAnnotation: true } as never]);
     expect(ref.derivations.map((d) => d.label)).toEqual(['Fp1', 'Cz', 'Resp belt']);

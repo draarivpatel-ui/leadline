@@ -21,7 +21,14 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
   its label. Sleep recordings open at 0.3 to 35 Hz, other EEG at 1 to 70 Hz.
 - Montages: as recorded, bipolar double banana, average reference, built from the electrode labels. Electrodes
-  on different references are never subtracted from each other, and the page says what was left out.
+  on different references are never subtracted from each other, and the page says what was left out. BioSemi ABC
+  cable labels are recognised through case, spaces, a leading `EEG ` and common reference suffixes. The clear
+  labels are `A3` to `A32`, `C7` and up, numbered `B`, `D`, `E`, `G` and `H` labels, and numbered `F` labels outside
+  the true 10-10 `F` positions. Five clear labels are needed before the ambiguous `C1` to `C6` are read as cable
+  names, so a `B1`, `D1`, `E1`, `E2` set of auxiliary channels does not trigger the rule. A file
+  containing nothing but `C1` to `C6` cannot be told from a true 10-10 file. Lettered cap files, including
+  64-channel files such as `A1` to `B32`, receive no average reference; Leadline does not map those labels to
+  positions.
 - Annotations as magenta marks and a list; sleep stages as a depth profile of the whole night that doubles as the
   navigator (deep sleep is literally deep).
 - A spectrogram of any channel across the whole recording, on a log frequency axis, shown relative to each

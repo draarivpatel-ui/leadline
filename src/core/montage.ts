@@ -98,22 +98,43 @@ export function electrodeOf(label: string): string | null {
   return parseElectrode(label)?.electrode ?? null;
 }
 
+/** Label text after the forms montage parsing knows: a leading "EEG ", trailing dots, case and spaces around separators. */
+function splitLabelReference(label: string): { stem: string; spelling: string; reference: string } {
+  let s = label.trim().replace(/^EEG\s+/i, '').replace(/\.+$/, '').trim().replace(/\s*([-_])\s*/g, '$1');
+  let reference = 'REF';
+  // A reference suffix (common reference, linked ears, ear or mastoid) is split off; "Fpz-Cz" stays bipolar.
+  const ref = /^([A-Za-z0-9]+)[-_ ]+(REF|LE|RE|AVG|AV|LINKED|AR|A1|A2|M1|M2)$/i.exec(s);
+  if (ref) {
+    s = ref[1];
+    reference = ref[2].toUpperCase();
+  }
+  return { stem: s.toUpperCase(), spelling: s, reference };
+}
+
 /**
  * The electrode (canonical 10-20 name, for matching), the file's own spelling of it (for display) and the reference
  * the label names ('REF' when it names none). Null when the label is not a single scalp electrode.
  */
 export function parseElectrode(label: string): { electrode: string; spelling: string; reference: string } | null {
-  let s = label.trim().replace(/^EEG\s+/i, '').replace(/\.+$/, '');
-  let reference = 'REF';
-  // A reference suffix (common reference, linked ears, ear or mastoid) is split off; "Fpz-Cz" stays bipolar.
-  const ref = /^([A-Za-z0-9]+)[-_ ](REF|LE|RE|AVG|AV|LINKED|AR|A1|A2|M1|M2)$/i.exec(s);
-  if (ref) {
-    s = ref[1];
-    reference = ref[2].toUpperCase();
-  }
-  const up = s.toUpperCase();
-  if (!ELECTRODES.has(up)) return null;
-  return { electrode: ALIAS[up] ?? up, spelling: s, reference };
+  const p = splitLabelReference(label);
+  if (!ELECTRODES.has(p.stem)) return null;
+  return { electrode: ALIAS[p.stem] ?? p.stem, spelling: p.spelling, reference: p.reference };
+}
+
+/**
+ * A BioSemi-style cable label usable as evidence, or null. A1 and A2 can be ears, so they never count. E1 and E2 on
+ * an ear or mastoid reference do not count either: forms such as E1-M2 are common eye channels, not cap evidence.
+ */
+function cableLabelOf(label: string): string | null {
+  const p = splitLabelReference(label);
+  const m = /^([A-H])(\d+)$/.exec(p.stem);
+  if (!m) return null;
+  if (/^E[12]$/.test(p.stem) && /^(A1|A2|M1|M2)$/.test(p.reference)) return null;
+  const n = Number(m[2]);
+  if (m[1] === 'A' && (n < 3 || n > 32)) return null;
+  if (m[1] === 'C' && n < 7) return null;
+  if (m[1] === 'F' && ELECTRODES.has(p.stem)) return null; // F1 and its neighbours are true 10-10 positions too
+  return p.stem;
 }
 
 /** Longitudinal bipolar "double banana": the four parasagittal and temporal chains and the midline. */
@@ -134,11 +155,17 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
     derivations: ordinary.map((s) => ({ label: s.label, plus: s.index, minus: null, unit: s.unit, sampleRate: s.sampleRate, kind: channelKind(s.label, s.unit, s.sampleRate) })),
   };
 
+  // BioSemi caps name electrodes by cable: A1 to A32, B1 to B32 and so on. Their C1 to C6 sit elsewhere on the head
+  // than the 10-10 electrodes of those names. Five different cable labels are needed: four could be B1, D1, E1 and E2
+  // auxiliary labels in an ordinary sleep file, while even half a lettered cap has dozens.
+  const cableLabels = new Set(ordinary.filter((s) => isEegLike(s)).map((s) => cableLabelOf(s.label)).filter((x) => x !== null));
+  const lettered = cableLabels.size >= 5;
+
   // Scalp electrodes, each with the reference its label names. Only EEG-like signals take part.
   const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
   for (const s of ordinary) {
     const p = parseElectrode(s.label);
-    if (p && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
+    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
   }
   const references = [...new Set([...byElectrode.entries()].filter(([e]) => !EAR.test(e)).map(([, v]) => v.reference))].sort();
   const mixed = references.length > 1 ? `Mixed references (${references.join(', ')})` : '';
@@ -157,8 +184,9 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
     }
     bipolar.push({ label: `${pa.spelling}-${pb.spelling}`, plus: pa.s.index, minus: pb.s.index, unit: pa.s.unit, sampleRate: pa.s.sampleRate, group, kind: 'eeg' });
   }
+  const cable = lettered ? ' This cap names its electrodes by cable (A1, B1, C1 and so on), not by position.' : '';
   const bipolarNotes: string[] = [];
-  if (bipolar.length === 0 && crossed === 0) bipolarNotes.push('Needs 10-20 scalp electrodes recorded against a common reference.');
+  if (bipolar.length === 0 && crossed === 0) bipolarNotes.push(`Needs 10-20 scalp electrodes recorded against a common reference.${cable}`);
   else if (bipolar.length < DOUBLE_BANANA.length) bipolarNotes.push(`${bipolar.length} of ${DOUBLE_BANANA.length} pairs have both electrodes on one reference.`);
   if (crossed) bipolarNotes.push(`${mixed}: ${crossed} ${crossed === 1 ? 'pair is' : 'pairs are'} left out because ${crossed === 1 ? 'its electrodes use' : 'their electrodes use'} different references.`);
   const bipolarMontage: Montage = {
@@ -189,7 +217,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
           .map((v) => ({ label: `${v.spelling}-Avg`, plus: v.s.index, minus: 'average' as const, unit: v.s.unit, sampleRate: v.s.sampleRate, kind: 'eeg' as const }))
       : [],
     note: !ok
-      ? `Needs at least 3 scalp electrodes recorded against a common reference.${mixed ? ` ${mixed}.` : ''}`
+      ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
       : mixed && left > 0
         ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
         : undefined,
