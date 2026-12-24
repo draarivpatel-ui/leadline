@@ -151,6 +151,22 @@ describe('annotations and added files', () => {
 });
 
 describe('spectrogram validation', () => {
+  it('keeps every frame when the chunks start between two samples', async () => {
+    const records = Array.from({ length: 40 }, (_, r) => Array.from({ length: 256 }, (_, k) => (r * 7919 + k * 104729) % 2000));
+    const tals = records.map((_, r) => `+${(r + 0.1234).toFixed(4)}\x14\x14\0`);
+    const e = await Engine.open(synthSource({ reserved: 'EDF+C', recordCount: 40, recordDuration: 1, signals: [eegSignal(256, records), annotationSignal(tals)] }));
+    const chunk = Engine.CHUNK_S;
+    Engine.CHUNK_S = 10;
+    try {
+      const { times } = await e.spectrogram({ derivation: 0, start: 0, duration: 40 });
+      expect(times.length).toBe(39);
+      for (let i = 1; i < times.length; i++) expect(times[i] - times[i - 1]).toBeCloseTo(1, 6);
+      expect((await e.spectrogram({ derivation: 0, start: 10, duration: 2 })).ntime).toBe(1);
+    } finally {
+      Engine.CHUNK_S = chunk;
+    }
+  });
+
   it('rejects a bad derivation and a non-positive fmax', async () => {
     const e = await openPlus();
     await expect(e.spectrogram({ derivation: 9, start: 0, duration: 1 })).rejects.toThrow(RangeError);
