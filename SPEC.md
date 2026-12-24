@@ -193,7 +193,7 @@ Montages:
 Drawing: min/max decimation. Each pixel column keeps the lowest and highest sample of its time span, so a
 one-sample spike stays visible at any zoom. When a window has at most 2 samples per column, raw samples are
 returned instead.
-A window also gets the sample before its start and the one after its end, so the line of a 1 Hz row reaches both edges.
+Unless a sample lies exactly on an edge, a window also gets the sample before its start and the one after its end, so the line of a 1 Hz row reaches both edges.
 A sample with a gap on both sides is drawn as a dot.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
