@@ -289,7 +289,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     if (!options.allowTruncated) {
       throw new EdfError(
         'TRUNCATED',
-        `The file is truncated: the header promises ${recordCountInHeader} data records but only ${available} complete ones are present.`,
+        `The file is truncated: the header promises ${recordCountInHeader} data records but only ${available} complete ${available === 1 ? 'one is' : 'ones are'} present.`,
       );
     }
     recordCount = available;
