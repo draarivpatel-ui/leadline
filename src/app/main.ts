@@ -902,7 +902,7 @@ function setBusy(on: boolean) {
   } else if (el.textContent === 'Reading') {
     el.hidden = true;
   }
-  document.body.toggleAttribute('aria-busy', on);
+  document.body.setAttribute('aria-busy', String(on));
 }
 
 function showError(msg: string | null, action?: Action) {
