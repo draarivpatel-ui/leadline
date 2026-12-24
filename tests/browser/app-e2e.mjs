@@ -69,7 +69,21 @@ try {
   const fontOk = await page.evaluate(() => document.fonts.check('600 22px Sounding'));
   check('Sounding display face loaded', fontOk);
 
-  await page.click('#samples-btn');
+  // Open with the keyboard, navigate in both directions, and return focus on Escape.
+  await page.focus('#samples-btn');
+  await page.keyboard.press('Enter');
+  const sampleItems = page.locator('#samples-menu [role="menuitem"]');
+  check('opening Samples focuses the first sample', await sampleItems.nth(0).evaluate((el) => el === document.activeElement));
+  for (const [key, index] of [['ArrowDown', 1], ['ArrowDown', 0], ['ArrowUp', 1], ['ArrowUp', 0], ['End', 1], ['Home', 0]]) {
+    await page.keyboard.press(key);
+    check(`Samples ${key} focuses item ${index + 1}`, await sampleItems.nth(index).evaluate((el) => el === document.activeElement));
+  }
+  await page.keyboard.press('Escape');
+  check('Samples Escape closes the menu and focuses its button', await page.evaluate(() =>
+    document.querySelector('#samples-menu .menu-list').hidden &&
+    document.getElementById('samples-btn').getAttribute('aria-expanded') === 'false' &&
+    document.activeElement === document.getElementById('samples-btn')));
+  await page.keyboard.press('Enter');
   await page.screenshot({ path: join(out, 'desktop-samples-menu.png') });
   await page.click('.menu-list [data-sample="sleep"]');
   await ready(page);
