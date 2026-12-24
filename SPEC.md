@@ -193,6 +193,7 @@ Montages:
 Drawing: min/max decimation. Each pixel column keeps the lowest and highest sample of its time span, so a
 one-sample spike stays visible at any zoom. When a window has at most 2 samples per column, raw samples are
 returned instead.
+A window also gets the sample before its start and the one after its end, so the line of a 1 Hz row reaches both edges.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned

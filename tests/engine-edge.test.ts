@@ -1,7 +1,8 @@
 // Engine-level validation and edge behaviour on small in-memory recordings: settings guards,
 // window/spectrogram argument checks, annotation files and fail-closed opens.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { EdfError } from '../src/core/edf/errors';
+import type { EdfRecording } from '../src/core/edf/recording';
 import { Engine } from '../src/core/engine';
 import { annotationSignal, eegSignal, synthSource } from './synth';
 
@@ -182,5 +183,55 @@ describe('EdfError', () => {
     expect(err.name).toBe('EdfError');
     expect(err.message).toBe('small');
     expect(err).toBeInstanceOf(Error);
+  });
+});
+
+describe('rows with few samples a second', () => {
+  // 60 s of one sample a second (value = its second) next to a fast row, one record a second.
+  const open = (reserved = '', tals?: string[]) => {
+    const n = 60;
+    const slow = { label: 'Resp nasal', unit: '', pmin: -100, pmax: 100, dmin: -100, dmax: 100, spr: 1, records: Array.from({ length: n }, (_, r) => [r]) };
+    const fast = eegSignal(100, Array.from({ length: n }, () => new Array(100).fill(0)));
+    return Engine.open(synthSource({ reserved, signals: [slow, fast, ...(tals ? [annotationSignal(tals)] : [])], recordCount: n, records: n }));
+  };
+
+  it('hold the sample before the window and the one after it, so the line reaches both edges', async () => {
+    const e = await open();
+    for (const [start, duration] of [[10, 10], [10.5, 5], [10.2, 0.5]]) {
+      const [c] = (await e.readWindow({ start, duration, width: 1000 })).channels;
+      const last = c.t0 + (c.data.length - 1) * c.dt;
+      expect(c.t0, `first sample at ${start}`).toBeLessThanOrEqual(start);
+      expect(last, `last sample at ${start}`).toBeGreaterThanOrEqual(start + duration);
+      expect(Array.from(c.data)).toEqual(Array.from(c.data, (_, i) => c.t0 + i));
+    }
+  });
+
+  it('do not make the fast rows read further', async () => {
+    const fast = eegSignal(3000, Array.from({ length: 4 }, () => new Array(3000).fill(0)));
+    const slow = { label: 'Temp rectal', unit: '', pmin: -100, pmax: 100, dmin: -100, dmax: 100, spr: 1, records: [[0], [1], [2], [3]] };
+    const e = await Engine.open(synthSource({ signals: [fast, slow, { ...fast, label: 'EEG Pz' }], recordCount: 4, records: 4, recordDuration: 30 }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const { rec } = e as unknown as { rec: EdfRecording };
+    const reads = vi.spyOn(rec, 'readTime');
+    const { channels } = await e.readWindow({ start: 50, duration: 5, width: 1000 });
+    expect(channels.map((c) => c.label)).toEqual(['EEG Cz', 'Temp rectal', 'EEG Pz']);
+    for (const [signals, t0, t1] of reads.mock.calls) if (signals.includes(0) || signals.includes(2)) expect(t1 - t0).toBeCloseTo(5.02, 6);
+    expect(Array.from(channels[1].data)).toEqual([1, 2]);
+  });
+
+  it('stop at the ends of the recording', async () => {
+    const e = await open();
+    const [first] = (await e.readWindow({ start: 0, duration: 5, width: 1000 })).channels;
+    expect(first.t0).toBe(0);
+    const [end] = (await e.readWindow({ start: 55, duration: 5, width: 1000 })).channels;
+    expect(end.data.at(-1)).toBe(59);
+  });
+
+  it('do not reach across a gap', async () => {
+    // Records 0 to 29, then a gap of 100 s.
+    const e = await open('EDF+D', Array.from({ length: 60 }, (_, r) => `+${r < 30 ? r : r + 100}\x14\x14\x00`));
+    const [c] = (await e.readWindow({ start: 25, duration: 10, width: 1000 })).channels;
+    expect(c.data.slice(0, 5)).toEqual(Float32Array.of(25, 26, 27, 28, 29));
+    expect(c.data.slice(5).every(Number.isNaN)).toBe(true);
   });
 });
