@@ -198,3 +198,19 @@ describe('channel kind boundaries', () => {
     expect(channelKind('Cz', 'uV', 32)).toBe('eeg');
   });
 });
+
+describe('a part of a lettered cap', () => {
+  const sig = (index: number, label: string) => ({ index, label, unit: 'uV', sampleRate: 200, isAnnotation: false }) as any;
+  const averages = async (labels: string[]) => {
+    const { buildMontages } = await import('../src/core/montage');
+    return buildMontages(labels.map((l, i) => sig(i, l)))[2].derivations.length;
+  };
+  it('C1 to C10 are cables, because no electrode is named C7 or higher', async () => {
+    expect(await averages(Array.from({ length: 10 }, (_, i) => `C${i + 1}`))).toBe(0);
+    expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'])).toBe(0);
+  });
+  it('C1 to C6 alone, or with one odd label, stay electrodes', async () => {
+    expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'])).toBe(6);
+    expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'B1', 'D1', 'E1'])).toBe(6);
+  });
+});
