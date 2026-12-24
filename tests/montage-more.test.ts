@@ -205,9 +205,15 @@ describe('a part of a lettered cap', () => {
     const { buildMontages } = await import('../src/core/montage');
     return buildMontages(labels.map((l, i) => sig(i, l)))[2].derivations.length;
   };
-  it('C1 to C10 are cables, because no electrode is named C7 or higher', async () => {
+  it('C1 to C10 are cables', async () => {
     expect(await averages(Array.from({ length: 10 }, (_, i) => `C${i + 1}`))).toBe(0);
-    expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'C8'])).toBe(0);
+    expect(await averages(Array.from({ length: 10 }, (_, i) => `EEG C${i + 1}-REF`))).toBe(0);
+  });
+  it('caps that have a C7 and a C8 between other electrode names keep their average', async () => {
+    expect(await averages(['F3', 'F4', 'C3', 'C4', 'P3', 'P4', 'C7', 'C8'])).toBe(6);
+    // the 32 channels of a g.Nautilus
+    const cap = 'Fp1 Fp2 AFz F7 F3 Fz F4 F8 FC7 FC3 FCz FC4 FC8 C7 C3 Cz C4 C8 CP7 CP3 CPz CP4 CP8 P7 P3 Pz P4 P8 PO3 POz PO4 Oz';
+    expect(await averages(cap.split(' '))).toBe(26);
   });
   it('C1 to C6 alone, or with one odd label, stay electrodes', async () => {
     expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6'])).toBe(6);

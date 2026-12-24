@@ -176,7 +176,8 @@ Montages:
   and `E2` on an ear or mastoid reference, forms such as `E1-M2`, are kept out because they are common eye-channel
   labels. The evidence labels are `A3` to `A32`, `C7` and up, any `B`, `D`, `E`, `G` or `H` followed by a number,
   and an `F` followed by a number that is not a true 10-10 position (`F11` and up; `F1` and its neighbours are
-  positions). Five different EEG-like evidence labels are required. Four could be the
+  positions). Five different EEG-like evidence labels are required, or four from `C7` up, as in a file with `C1` to `C10`. Some
+  caps with electrode names have a `C7` and a `C8`, so two are not enough. Four of any kind could be the
   ordinary sleep auxiliary labels `B1`, `D1`, `E1` and `E2`, while even half a lettered cap has dozens. When the
   count is met, every `A` to `H` letter followed by a number is treated as a cable name, including `A1`, `A2`, `C1`
   to `C6` and the lower `F` labels. These cap files then get no bipolar or average montage. A file containing

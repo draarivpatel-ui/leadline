@@ -159,8 +159,8 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   // than the 10-10 electrodes of those names. Five different cable labels are needed: four could be B1, D1, E1 and E2
   // auxiliary labels in an ordinary sleep file, while even half a lettered cap has dozens.
   const cableLabels = new Set(ordinary.filter((s) => isEegLike(s)).map((s) => cableLabelOf(s.label)).filter((x) => x !== null));
-  // C7 and up is no electrode and no usual auxiliary label, so two of those are enough for a part of a cap.
-  const lettered = cableLabels.size >= 5 || [...cableLabels].filter((label) => label.startsWith('C')).length >= 2;
+  // Some caps with electrode names have a C7 and a C8 too, but four such labels, as in C1 to C10, are cables.
+  const lettered = cableLabels.size >= 5 || [...cableLabels].filter((label) => label.startsWith('C')).length >= 4;
 
   // Scalp electrodes, each with the reference its label names. Only EEG-like signals take part.
   const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
