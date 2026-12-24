@@ -170,7 +170,8 @@ Montages:
 - Bipolar double banana: Fp1-F7, F7-T3, T3-T5, T5-O1, Fp2-F8, F8-T4, T4-T6, T6-O2, Fp1-F3, F3-C3, C3-P3, P3-O1,
   Fp2-F4, F4-C4, C4-P4, P4-O2, Fz-Cz, Cz-Pz. A pair is built only if both electrodes exist with the same rate and
   unit. Labels are read leniently (`EEG Fp1-REF`, `Fp1-LE`, `C3-A2`, `Fc5.`); bipolar labels such as `Fpz-Cz`
-  are not single electrodes and are left out.
+  are not single electrodes and are left out. So are the labels of BioSemi caps with 128 or more electrodes (A1 to
+  A32, B1 to B32, C1 and up): their C1 to C6 are not the 10-10 electrodes of those names.
 - Average reference: each scalp electrode minus the mean of the largest group of scalp electrodes sharing a rate,
   unit and reference (ear and mastoid electrodes excluded); needs at least 3.
 - References: the reference a label names (`C3-A2` is A2, `Fp1-REF` and a bare `Fz` are the common reference) is

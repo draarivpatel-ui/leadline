@@ -41,6 +41,18 @@ describe('DOUBLE_BANANA', () => {
 });
 
 describe('buildMontages', () => {
+  it('does not take C1 to C6 of a lettered BioSemi cap (A1 to D32) for 10-20 electrodes', () => {
+    const cap = ['A', 'B', 'C', 'D'].flatMap((l) => Array.from({ length: 32 }, (_, i) => `${l}${i + 1}`));
+    const [ref, bip, avg] = buildMontages(cap.map((l, i) => sig(i, l)));
+    expect(ref.derivations.length).toBe(128);
+    expect(bip.derivations).toEqual([]);
+    expect(avg.derivations).toEqual([]);
+    expect(avg.note).toContain('by cable');
+    // C1 to C6 in a 10-10 set are what they say
+    const [, , ten] = buildMontages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'A1', 'A2'].map((l, i) => sig(i, l)));
+    expect(ten.derivations.length).toBe(6);
+  });
+
   it('always offers three montages; referential lists every ordinary signal', () => {
     const [ref, bip, avg] = buildMontages([sig(0, 'Fp1'), sig(1, 'Cz'), sig(2, 'Resp belt', { unit: '', sampleRate: 1 }), { index: 3, label: 'EDF Annotations', unit: '', sampleRate: 0, isAnnotation: true } as never]);
     expect(ref.derivations.map((d) => d.label)).toEqual(['Fp1', 'Cz', 'Resp belt']);

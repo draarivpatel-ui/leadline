@@ -134,11 +134,16 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
     derivations: ordinary.map((s) => ({ label: s.label, plus: s.index, minus: null, unit: s.unit, sampleRate: s.sampleRate, kind: channelKind(s.label, s.unit, s.sampleRate) })),
   };
 
+  // BioSemi caps with 128 or more electrodes name them by cable: A1 to A32, B1 to B32 and so on. Their C1 to C6 sit
+  // elsewhere on the head than the 10-10 electrodes of those names, so none of these labels is a known position.
+  const labels = new Set(ordinary.map((s) => s.label.trim().toUpperCase()));
+  const lettered = labels.has('A3') && labels.has('B1') && labels.has('C7');
+
   // Scalp electrodes, each with the reference its label names. Only EEG-like signals take part.
   const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
   for (const s of ordinary) {
     const p = parseElectrode(s.label);
-    if (p && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
+    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
   }
   const references = [...new Set([...byElectrode.entries()].filter(([e]) => !EAR.test(e)).map(([, v]) => v.reference))].sort();
   const mixed = references.length > 1 ? `Mixed references (${references.join(', ')})` : '';
@@ -157,8 +162,9 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
     }
     bipolar.push({ label: `${pa.spelling}-${pb.spelling}`, plus: pa.s.index, minus: pb.s.index, unit: pa.s.unit, sampleRate: pa.s.sampleRate, group, kind: 'eeg' });
   }
+  const cable = lettered ? ' This cap names its electrodes by cable (A1, B1, C1 and so on), not by position.' : '';
   const bipolarNotes: string[] = [];
-  if (bipolar.length === 0 && crossed === 0) bipolarNotes.push('Needs 10-20 scalp electrodes recorded against a common reference.');
+  if (bipolar.length === 0 && crossed === 0) bipolarNotes.push(`Needs 10-20 scalp electrodes recorded against a common reference.${cable}`);
   else if (bipolar.length < DOUBLE_BANANA.length) bipolarNotes.push(`${bipolar.length} of ${DOUBLE_BANANA.length} pairs have both electrodes on one reference.`);
   if (crossed) bipolarNotes.push(`${mixed}: ${crossed} ${crossed === 1 ? 'pair is' : 'pairs are'} left out because ${crossed === 1 ? 'its electrodes use' : 'their electrodes use'} different references.`);
   const bipolarMontage: Montage = {
@@ -189,7 +195,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
           .map((v) => ({ label: `${v.spelling}-Avg`, plus: v.s.index, minus: 'average' as const, unit: v.s.unit, sampleRate: v.s.sampleRate, kind: 'eeg' as const }))
       : [],
     note: !ok
-      ? `Needs at least 3 scalp electrodes recorded against a common reference.${mixed ? ` ${mixed}.` : ''}`
+      ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
       : mixed && left > 0
         ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
         : undefined,
