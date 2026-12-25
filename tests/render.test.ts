@@ -1,7 +1,19 @@
 // What the trace view strokes, recorded by a stand-in for the canvas context.
 import { expect, it } from 'vitest';
-import { drawDepth, drawTraces, type Palette, type TraceScene } from '../src/app/render';
+import { drawDepth, drawTraces, specAxis, type Palette, type TraceScene } from '../src/app/render';
+import { Engine } from '../src/core/engine';
+import { synthSource } from './synth';
 import { buildHypnogram } from '../src/core/hypnogram';
+
+it('shows distinct frequencies for a 1 Hz sleep channel', async () => {
+  const signal = { label: 'Temp rectal', unit: 'DegC', spr: 1 };
+  const e = await Engine.open(synthSource({ signals: [signal], recordCount: 60 }));
+  const tile = await e.spectrogram({ derivation: 0, start: 0, duration: 60, segment: 0.5 });
+  const axis = specAxis(tile);
+  expect(axis.lo).toBe(tile.freqs[1]);
+  expect(axis.frac(0.25)).toBeCloseTo(0.5);
+  expect(axis.frac(0.5)).toBe(1);
+});
 
 it('breaks the depth profile across missing epochs but connects adjacent ones', () => {
   const strokes: number[][] = [];
