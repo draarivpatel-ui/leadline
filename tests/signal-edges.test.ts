@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { Engine, isSleepRecording } from '../src/core';
-import { eegSignal, synthSource } from './synth';
+import { annotationSignal, eegSignal, synthSource } from './synth';
 
 it('keeps sleep sensors raw at EEG rates and recognises them alongside EOG', async () => {
   for (const label of ['Submental EMG', 'Nasal Pressure', 'EEG Subment', 'Ment', 'EMGChin']) {
@@ -21,4 +21,21 @@ it('rejects zero quality on an active notch before it can break reads', async ()
   expect(() => e.setSettings({ filters: { notchQ: 0 } })).toThrow(RangeError);
   expect(e.getSettings()).toEqual(before);
   await e.readWindow({ start: 0, duration: 1, width: 256 });
+});
+
+it('separates filter runs and spectral frames across a gap shorter than a slow sample', async () => {
+  const slow = { ...eegSignal(64, [Array(64).fill(0), Array(64).fill(100)]), dmin: -100, dmax: 100 };
+  const stamps = annotationSignal(['+0\x14\x14\0', '+1.005\x14\x14\0']);
+  const e = await Engine.open(synthSource({ reserved: 'EDF+D', signals: [slow, eegSignal(1000), stamps], records: 2 }));
+  expect(e.info().segments).toHaveLength(2);
+  e.setSettings({ filters: { highpass: 1 } });
+  const { channels } = await e.readWindow({ start: 0, duration: 2, width: 256 });
+  expect(channels[0].data.length).toBeGreaterThanOrEqual(128);
+  expect.soft(Math.max(...channels[0].data.slice(0, 128).map(Math.abs))).toBeLessThan(1e-6);
+  const tile = await e.spectrogram({ derivation: 0, start: 0, duration: 2, segment: 1 });
+  expect(Array.from(tile.db.filter((_, i) => i % tile.nfreq === 0))).toEqual([-300, NaN, -300]);
+  const filtered = await e.spectrogram({ derivation: 0, start: 0.5, duration: 1.5, segment: 1, filtered: true });
+  expect(filtered.ntime).toBe(2);
+  expect(filtered.db.slice(0, filtered.nfreq).every(Number.isNaN)).toBe(true);
+  expect(filtered.db.slice(filtered.nfreq).every(Number.isFinite)).toBe(true);
 });
