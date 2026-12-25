@@ -40,11 +40,13 @@ it('breaks the depth profile across missing epochs but connects adjacent ones', 
   const hyp = buildHypnogram([
     { onset: 0, duration: 30, text: 'Sleep stage W' },
     { onset: 60, duration: 30, text: 'Sleep stage N2' },
-    { onset: 90, duration: 30, text: 'Sleep stage W' },
+    { onset: 90, duration: 14.999997, text: 'Sleep stage W' },
+    { onset: 105, duration: 15, text: 'Sleep stage N2' }, // the same moment, rounded differently
   ]);
   drawDepth(ctx, 120, 50, 120, hyp, [], { start: 0, duration: 30 }, { depth: [] } as unknown as Palette);
   expect(strokes).not.toContainEqual([30, 60]);
   expect(strokes).toContainEqual([90, 90]);
+  expect(strokes.some(([from, to]) => Math.abs(from - 105) < 0.001 && to === 105)).toBe(true);
 });
 
 it('draws a sample that has a gap on both sides', () => {

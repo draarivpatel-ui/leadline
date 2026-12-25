@@ -314,8 +314,9 @@ export function drawDepth(
         continue;
       }
       const y = (d + 1) * bandH - 0.75;
-      // Join only adjacent epochs. A missing score must leave a break in the profile.
-      if (Math.abs(e.onset - lastEnd) < 1e-7) ctx.lineTo(x0, y);
+      // Join only adjacent epochs. A missing score must leave a break in the profile. Files round their times,
+      // so neighbours can be a few microseconds apart.
+      if (Math.abs(e.onset - lastEnd) < 1e-3) ctx.lineTo(x0, y);
       else ctx.moveTo(x0, y);
       ctx.lineTo(x1, y);
       lastEnd = e.onset + e.duration;
