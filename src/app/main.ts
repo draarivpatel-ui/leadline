@@ -338,9 +338,11 @@ async function pump() {
   } catch (e) {
     // An error for a request from older settings (say a start beyond the end of the new file) is not shown; the
     // request is simply asked again under the current settings.
-    if (gen === S.settingsGen) {
-      showToast((e as Error).message);
+    if (gen === S.settingsGen && ticket === wanted) {
       served = ticket;
+      S.win = null;
+      showToast((e as Error).message);
+      draw();
     }
   } finally {
     inflight = false;
@@ -349,9 +351,9 @@ async function pump() {
   }
 }
 const idleWaiters: (() => void)[] = [];
-/** Resolves once the latest requested window has been drawn. */
+/** Resolves once the latest requested window has been drawn or failed. */
 function whenIdle(): Promise<void> {
-  if (!inflight && served === wanted && S.win) return Promise.resolve();
+  if (!inflight && served === wanted && served > 0) return Promise.resolve();
   return new Promise((r) => idleWaiters.push(r));
 }
 
@@ -509,6 +511,8 @@ function updateLabelValues() {
     if (!c) {
       el.textContent = '';
       sc.textContent = '';
+      row.classList.remove('hot');
+      row.querySelector<HTMLElement>('.scalebar')!.title = '';
       return;
     }
     // The bar is half a row tall, so it measures exactly this much signal.
@@ -570,26 +574,24 @@ function draw() {
   const n = Math.max(1, S.channels.length);
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
   const win = S.win;
-  if (win) {
-    drawTraces(
-      ctx,
-      { width: w, rowH, rows: n, groupStarts: groupStarts() },
-      {
-        start: win.start,
-        duration: win.duration,
-        channels: win.channels,
-        scales: S.scales,
-        offsets: S.offsets,
-        gain: S.gain,
-        tight: S.tight,
-        grid: S.grid,
-        annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
-        cursorX: S.cursorX,
-        startMs: S.info.startMs,
-      },
-      P,
-    );
-  }
+  drawTraces(
+    ctx,
+    { width: w, rowH, rows: n, groupStarts: groupStarts() },
+    win && {
+      start: win.start,
+      duration: win.duration,
+      channels: win.channels,
+      scales: S.scales,
+      offsets: S.offsets,
+      gain: S.gain,
+      tight: S.tight,
+      grid: S.grid,
+      annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
+      cursorX: S.cursorX,
+      startMs: S.info.startMs,
+    },
+    P,
+  );
   drawChart();
   updateLabelValues();
   const view = displayedView(S);

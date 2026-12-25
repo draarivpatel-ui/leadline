@@ -1,9 +1,16 @@
 // What the trace view strokes, recorded by a stand-in for the canvas context.
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { drawDepth, drawTraces, specAxis, type Palette, type TraceScene } from '../src/app/render';
 import { Engine } from '../src/core/engine';
 import { synthSource } from './synth';
 import { buildHypnogram } from '../src/core/hypnogram';
+
+it('erases the previous traces when no window is available on the same canvas', () => {
+  const clearRect = vi.fn();
+  const ctx = { clearRect } as unknown as CanvasRenderingContext2D;
+  drawTraces(ctx, { width: 700, rowH: 40, rows: 3, groupStarts: new Set() }, null, {} as Palette);
+  expect(clearRect).toHaveBeenCalledWith(0, 0, 700, 120);
+});
 
 it('shows distinct frequencies for a 1 Hz sleep channel', async () => {
   const signal = { label: 'Temp rectal', unit: 'DegC', spr: 1 };
