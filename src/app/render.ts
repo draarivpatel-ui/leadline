@@ -396,8 +396,10 @@ function ramp(P: Palette): [number, number, number][] {
 
 /** Log frequency axis of the spectrogram strip: delta and theta get as much room as beta. */
 export function specAxis(tile: SpectrogramTile) {
-  const lo = tile.freqs[1] ?? 0.5;
+  const first = tile.freqs[1] ?? 0.5;
   const hi = tile.freqs[tile.nfreq - 1] ?? 1;
+  // Below 0.5 Hz there is little to see, except on a slow channel that ends there.
+  const lo = hi > 0.5 ? Math.max(0.5, first) : first;
   return { lo, hi, frac: (f: number) => Math.log(f / lo) / Math.log(hi / lo) };
 }
 

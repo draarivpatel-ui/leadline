@@ -15,6 +15,14 @@ it('shows distinct frequencies for a 1 Hz sleep channel', async () => {
   expect(axis.frac(0.5)).toBe(1);
 });
 
+it('starts the frequency axis of an ordinary channel at 0.5 Hz', async () => {
+  const signal = { label: 'Fp1', unit: 'uV', spr: 100 };
+  const e = await Engine.open(synthSource({ signals: [signal], recordCount: 60 }));
+  const tile = await e.spectrogram({ derivation: 0, start: 0, duration: 60, segment: 4 });
+  expect(tile.freqs[1]).toBeLessThan(0.5);
+  expect(specAxis(tile).lo).toBe(0.5);
+});
+
 it('breaks the depth profile across missing epochs but connects adjacent ones', () => {
   const strokes: number[][] = [];
   let x = 0;
