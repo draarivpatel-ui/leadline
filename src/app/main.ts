@@ -6,6 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
+import { fmtVal } from './readout';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
@@ -495,13 +496,6 @@ function syncLabelScroll() {
   labels.style.transform = `translateY(${-tracesWrap.scrollTop}px)`;
 }
 
-function fmtVal(v: number, unit: string) {
-  if (!Number.isFinite(v)) return '';
-  const a = Math.abs(v);
-  const s = a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
-  return `${s.replace('-', '−')} ${unitOf(unit)}`.trim();
-}
-
 function updateLabelValues() {
   const rows = labels.querySelectorAll<HTMLElement>('.row-label');
   const win = S.win;
@@ -536,7 +530,7 @@ function updateLabelValues() {
       const k = Math.floor((t - c.t0) / c.dt);
       if (k >= 0 && k < c.columns) v = (c.data[2 * k] + c.data[2 * k + 1]) / 2;
     }
-    el.textContent = fmtVal(v, c.unit);
+    el.textContent = fmtVal(v, unitOf(c.unit));
     row.classList.add('hot');
   });
 }
