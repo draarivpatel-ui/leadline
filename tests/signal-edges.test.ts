@@ -14,3 +14,11 @@ it('keeps sleep sensors raw at EEG rates and recognises them alongside EOG', asy
     expect(isSleepRecording(channels, false), label).toBe(true);
   }
 });
+
+it('rejects zero quality on an active notch before it can break reads', async () => {
+  const e = await Engine.open(synthSource({ signals: [eegSignal(256)], records: 1 }));
+  const before = e.setSettings({ filters: { notch: 50 } });
+  expect(() => e.setSettings({ filters: { notchQ: 0 } })).toThrow(RangeError);
+  expect(e.getSettings()).toEqual(before);
+  await e.readWindow({ start: 0, duration: 1, width: 256 });
+});
