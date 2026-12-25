@@ -646,7 +646,8 @@ function renderAxes() {
   sa.innerHTML = '';
   if (S.spec && S.spec.nfreq > 1) {
     const ax = specAxis(S.spec);
-    for (const f of [1, 4, 10, 30].filter((f) => f >= ax.lo && f <= ax.hi)) {
+    // The first two are for slow channels such as temperature, whose axis ends at 0.5 Hz.
+    for (const f of [0.2, 0.4, 1, 4, 10, 30].filter((f) => f >= ax.lo && f <= ax.hi)) {
       const s = document.createElement('span');
       s.textContent = `${f} Hz`;
       s.style.top = `${Math.min(92, Math.max(8, (1 - ax.frac(f)) * 100))}%`;

@@ -303,24 +303,23 @@ export function drawDepth(
     ctx.strokeStyle = P.ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    let pen = false;
-    let lastY = 0;
+    let lastEnd = Number.NaN;
     for (const e of epochs) {
       const d = STAGE_DEPTH[e.stage];
       const x0 = Math.max(0, xOf(e.onset));
       const x1 = Math.min(W, xOf(e.onset + e.duration));
       if (x1 <= x0) continue;
       if (d === undefined) {
-        pen = false;
+        lastEnd = Number.NaN;
         continue;
       }
       const y = (d + 1) * bandH - 0.75;
-      if (pen) ctx.lineTo(x0, lastY);
-      if (pen) ctx.lineTo(x0, y);
+      // Join only adjacent epochs. A missing score must leave a break in the profile. Files round their times,
+      // so neighbours can be a few microseconds apart.
+      if (Math.abs(e.onset - lastEnd) < 1e-3) ctx.lineTo(x0, y);
       else ctx.moveTo(x0, y);
       ctx.lineTo(x1, y);
-      lastY = y;
-      pen = true;
+      lastEnd = e.onset + e.duration;
     }
     ctx.stroke();
     ctx.lineWidth = 3;
@@ -398,8 +397,10 @@ function ramp(P: Palette): [number, number, number][] {
 
 /** Log frequency axis of the spectrogram strip: delta and theta get as much room as beta. */
 export function specAxis(tile: SpectrogramTile) {
-  const lo = Math.max(0.5, tile.freqs[1] ?? 0.5);
+  const first = tile.freqs[1] ?? 0.5;
   const hi = tile.freqs[tile.nfreq - 1] ?? 1;
+  // Below 0.5 Hz there is little to see, except on a slow channel that ends there.
+  const lo = hi > 0.5 ? Math.max(0.5, first) : first;
   return { lo, hi, frac: (f: number) => Math.log(f / lo) / Math.log(hi / lo) };
 }
 

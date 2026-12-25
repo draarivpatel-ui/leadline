@@ -1,6 +1,53 @@
 // What the trace view strokes, recorded by a stand-in for the canvas context.
 import { expect, it } from 'vitest';
-import { drawTraces, type Palette, type TraceScene } from '../src/app/render';
+import { drawDepth, drawTraces, specAxis, type Palette, type TraceScene } from '../src/app/render';
+import { Engine } from '../src/core/engine';
+import { synthSource } from './synth';
+import { buildHypnogram } from '../src/core/hypnogram';
+
+it('shows distinct frequencies for a 1 Hz sleep channel', async () => {
+  const signal = { label: 'Temp rectal', unit: 'DegC', spr: 1 };
+  const e = await Engine.open(synthSource({ signals: [signal], recordCount: 60 }));
+  const tile = await e.spectrogram({ derivation: 0, start: 0, duration: 60, segment: 0.5 });
+  const axis = specAxis(tile);
+  expect(axis.lo).toBe(tile.freqs[1]);
+  expect(axis.frac(0.25)).toBeCloseTo(0.5);
+  expect(axis.frac(0.5)).toBe(1);
+});
+
+it('starts the frequency axis of an ordinary channel at 0.5 Hz', async () => {
+  const signal = { label: 'Fp1', unit: 'uV', spr: 100 };
+  const e = await Engine.open(synthSource({ signals: [signal], recordCount: 60 }));
+  const tile = await e.spectrogram({ derivation: 0, start: 0, duration: 60, segment: 4 });
+  expect(tile.freqs[1]).toBeLessThan(0.5);
+  expect(specAxis(tile).lo).toBe(0.5);
+});
+
+it('breaks the depth profile across missing epochs but connects adjacent ones', () => {
+  const strokes: number[][] = [];
+  let x = 0;
+  const ctx = new Proxy({ canvas: { clientWidth: 120 } } as CanvasRenderingContext2D, {
+    get: (target, key) => {
+      if (key === 'canvas') return target.canvas;
+      if (key === 'moveTo') return (next: number) => (x = next);
+      if (key === 'lineTo') return (next: number) => {
+        if (target.lineWidth === 1.5) strokes.push([x, next]);
+        x = next;
+      };
+      return () => {};
+    },
+  });
+  const hyp = buildHypnogram([
+    { onset: 0, duration: 30, text: 'Sleep stage W' },
+    { onset: 60, duration: 30, text: 'Sleep stage N2' },
+    { onset: 90, duration: 14.999997, text: 'Sleep stage W' },
+    { onset: 105, duration: 15, text: 'Sleep stage N2' }, // the same moment, rounded differently
+  ]);
+  drawDepth(ctx, 120, 50, 120, hyp, [], { start: 0, duration: 30 }, { depth: [] } as unknown as Palette);
+  expect(strokes).not.toContainEqual([30, 60]);
+  expect(strokes).toContainEqual([90, 90]);
+  expect(strokes.some(([from, to]) => Math.abs(from - 105) < 0.001 && to === 105)).toBe(true);
+});
 
 it('draws a sample that has a gap on both sides', () => {
   const strokes: number[][] = [];

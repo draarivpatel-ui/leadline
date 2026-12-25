@@ -64,14 +64,18 @@ export function isEegLike(c: { unit: string; sampleRate: number }): boolean {
  */
 const NOT_EEG = /^(ECG|EKG|EMG|Resp|Temp|Event|SaO2|SpO2|Pleth|Light|Sound|Snore|Pos|Position|Flow|Airflow|Pres|Pressure|Thor|Thorax|Abdo|Abdomen|Chin|Leg|HR|Pulse|Status|Trigger|Marker|ERG|MEG|MCG|Body|Effort)(?![A-Za-z])/i;
 /** EOG by word, or the AASM eye electrodes E1 and E2 on an ear or mastoid reference ("E1-M2"). Bare E1 is EGI EEG. */
-const EOG = /^(EOG|LOC|ROC)(?![A-Za-z])|^E[12][-_ ](M1|M2|A1|A2)$/i;
+const EOG = /^(EOG|LOC|ROC)(?![A-Za-z])/i;
+
+function isEyeElectrode({ stem, reference }: ReturnType<typeof splitLabelReference>): boolean {
+  return /^E[12]$/.test(stem) && /^(A1|A2|M1|M2)$/.test(reference);
+}
 
 /** The kind of a recorded channel, from its label, unit and rate. A plain or unknown label at an EEG rate is EEG. */
 export function channelKind(label: string, unit: string, sampleRate: number): ChannelKind {
   if (!isEegLike({ unit, sampleRate })) return 'other';
   const l = label.trim().replace(/^EEG\s+/i, ''); // TUH-style "EEG EKG1-REF", "EEG LOC-REF"
   if (NOT_EEG.test(l)) return 'other';
-  if (EOG.test(l)) return 'eog';
+  if (EOG.test(l) || isEyeElectrode(splitLabelReference(label))) return 'eog';
   return 'eeg';
 }
 
@@ -129,7 +133,7 @@ function cableLabelOf(label: string): string | null {
   const p = splitLabelReference(label);
   const m = /^([A-H])(\d+)$/.exec(p.stem);
   if (!m) return null;
-  if (/^E[12]$/.test(p.stem) && /^(A1|A2|M1|M2)$/.test(p.reference)) return null;
+  if (isEyeElectrode(p)) return null;
   const n = Number(m[2]);
   if (m[1] === 'A' && (n < 3 || n > 32)) return null;
   if (m[1] === 'C' && n < 7) return null;

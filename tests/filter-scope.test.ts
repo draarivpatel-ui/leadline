@@ -6,6 +6,7 @@ import { butter, responseAt } from '../src/core/dsp/iir';
 import { EdfRecording } from '../src/core/edf/recording';
 import { blobSource } from '../src/core/edf/source';
 import { Engine } from '../src/core/engine';
+import { eegSignal, synthSource } from './synth';
 import { channelKind, electrodeOf, ELECTRODES, isEegLike, isSleepRecording, type ChannelKind } from '../src/core/montage';
 
 const SAMPLES = join(import.meta.dirname, '..', 'public', 'samples');
@@ -51,6 +52,16 @@ describe('channel kinds', () => {
     expect(channelKind('EEG EOG-L', 'uV', 250)).toBe('eog');
     expect(channelKind('EEG Fp1-REF', 'uV', 250)).toBe('eeg');
     expect(channelKind('EEG Pz-Oz', 'uV', 100)).toBe('eeg');
+  });
+
+  it('keeps the eye filter and sleep defaults when reference separators have spaces', async () => {
+    const signals = ['EEG E1 - M2', 'E2  A1', 'Chin1-Chin2', 'E1', 'E1 - Cz'].map((label) => ({ ...eegSignal(100), label }));
+    const e = await Engine.open(synthSource({ signals, recordCount: 1 }));
+    e.setSettings({ filters: filters(1) });
+    const { channels } = await e.readWindow({ start: 0, duration: 1, width: 100 });
+    expect(channels.map((c) => c.kind)).toEqual(['eog', 'eog', 'other', 'eeg', 'eeg']);
+    expect(channels[0].skippedFilters).toEqual(['high-pass 1 Hz (EOG keeps 0.3 Hz)']);
+    expect(isSleepRecording(channels, false)).toBe(true);
   });
 
   it('a recording is sleep only on scored stages or a sleep-study channel set', () => {
