@@ -1,6 +1,31 @@
 // What the trace view strokes, recorded by a stand-in for the canvas context.
 import { expect, it } from 'vitest';
-import { drawTraces, type Palette, type TraceScene } from '../src/app/render';
+import { drawDepth, drawTraces, type Palette, type TraceScene } from '../src/app/render';
+import { buildHypnogram } from '../src/core/hypnogram';
+
+it('breaks the depth profile across missing epochs but connects adjacent ones', () => {
+  const strokes: number[][] = [];
+  let x = 0;
+  const ctx = new Proxy({ canvas: { clientWidth: 120 } } as CanvasRenderingContext2D, {
+    get: (target, key) => {
+      if (key === 'canvas') return target.canvas;
+      if (key === 'moveTo') return (next: number) => (x = next);
+      if (key === 'lineTo') return (next: number) => {
+        if (target.lineWidth === 1.5) strokes.push([x, next]);
+        x = next;
+      };
+      return () => {};
+    },
+  });
+  const hyp = buildHypnogram([
+    { onset: 0, duration: 30, text: 'Sleep stage W' },
+    { onset: 60, duration: 30, text: 'Sleep stage N2' },
+    { onset: 90, duration: 30, text: 'Sleep stage W' },
+  ]);
+  drawDepth(ctx, 120, 50, 120, hyp, [], { start: 0, duration: 30 }, { depth: [] } as unknown as Palette);
+  expect(strokes).not.toContainEqual([30, 60]);
+  expect(strokes).toContainEqual([90, 90]);
+});
 
 it('draws a sample that has a gap on both sides', () => {
   const strokes: number[][] = [];

@@ -303,24 +303,22 @@ export function drawDepth(
     ctx.strokeStyle = P.ink;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    let pen = false;
-    let lastY = 0;
+    let lastEnd = Number.NaN;
     for (const e of epochs) {
       const d = STAGE_DEPTH[e.stage];
       const x0 = Math.max(0, xOf(e.onset));
       const x1 = Math.min(W, xOf(e.onset + e.duration));
       if (x1 <= x0) continue;
       if (d === undefined) {
-        pen = false;
+        lastEnd = Number.NaN;
         continue;
       }
       const y = (d + 1) * bandH - 0.75;
-      if (pen) ctx.lineTo(x0, lastY);
-      if (pen) ctx.lineTo(x0, y);
+      // Join only adjacent epochs. A missing score must leave a break in the profile.
+      if (Math.abs(e.onset - lastEnd) < 1e-7) ctx.lineTo(x0, y);
       else ctx.moveTo(x0, y);
       ctx.lineTo(x1, y);
-      lastY = y;
-      pen = true;
+      lastEnd = e.onset + e.duration;
     }
     ctx.stroke();
     ctx.lineWidth = 3;
