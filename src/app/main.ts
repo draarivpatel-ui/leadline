@@ -11,6 +11,7 @@ import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeC
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
 import { fmtDuration, hms } from './time';
+import { displayedView } from './view';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -499,6 +500,7 @@ function syncLabelScroll() {
 function updateLabelValues() {
   const rows = labels.querySelectorAll<HTMLElement>('.row-label');
   const win = S.win;
+  const view = displayedView(S);
   rows.forEach((row, i) => {
     const el = row.querySelector<HTMLElement>('.val')!;
     const sc = row.querySelector<HTMLElement>('.scale')!;
@@ -521,7 +523,7 @@ function updateLabelValues() {
       row.classList.remove('hot');
       return;
     }
-    const t = S.start + (S.cursorX / tracesWrap.clientWidth) * S.span;
+    const t = view.start + (S.cursorX / tracesWrap.clientWidth) * view.duration;
     let v = Number.NaN;
     if (c.mode === 'raw') {
       const k = Math.round((t - c.t0) / c.dt);
@@ -590,13 +592,14 @@ function draw() {
   }
   drawChart();
   updateLabelValues();
-  $('clock').textContent = clockAt(S.start);
-  $('clock').title = `${hms(S.start)} after the recording start`;
+  const view = displayedView(S);
+  $('clock').textContent = clockAt(view.start);
+  $('clock').title = `${hms(view.start)} after the recording start`;
   $('gain-out').textContent = `${S.gain >= 10 ? S.gain.toFixed(0) : S.gain.toFixed(1)}x`;
   depthCanvas.setAttribute('aria-valuemax', String(Math.round(S.info.duration)));
   depthCanvas.setAttribute('aria-valuenow', String(Math.round(S.start)));
   depthCanvas.setAttribute('aria-valuetext', clockAt(S.start));
-  markCurrentAnnotations();
+  markCurrentAnnotations(view.start, view.duration);
 }
 
 function drawChart() {
@@ -801,12 +804,12 @@ function renderAnnotations() {
   }
 }
 
-function markCurrentAnnotations() {
+function markCurrentAnnotations(start: number, duration: number) {
   $('ann-list')
     .querySelectorAll<HTMLButtonElement>('button[data-onset]')
     .forEach((b) => {
       const o = Number(b.dataset.onset);
-      b.setAttribute('aria-current', String(o >= S.start && o < S.start + S.span));
+      b.setAttribute('aria-current', String(o >= start && o < start + duration));
     });
 }
 
