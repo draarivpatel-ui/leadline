@@ -166,6 +166,9 @@ export class Engine {
   static async open(file: Blob | ByteSource, name = file instanceof Blob && 'name' in file ? String((file as File).name) : 'recording', options: OpenOptions = {}): Promise<Engine> {
     const raw = file instanceof Blob ? blobSource(file) : file;
     const rec = await EdfRecording.open(cachedSource(raw), { allowTruncated: options.allowTruncated, onProgress: options.onProgress });
+    if (rec.header.recordCount === 0) {
+      throw new EdfError('NO_SIGNALS', 'The file contains no complete data records.');
+    }
     if (rec.signals.length === 0 && rec.annotations.length === 0) {
       throw new EdfError('NO_SIGNALS', 'The file holds neither signals nor annotations.');
     }

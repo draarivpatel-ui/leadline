@@ -11,6 +11,13 @@ const openPlus = (sig = eegSignal(4, [[0, 1, 2, 3], [4, 5, 6, 7], [8, 9, 10, 11]
 const openPlain = () => Engine.open(synthSource({ signals: [eegSignal(4, [[0, 1, 2, 3], [4, 5, 6, 7]])], recordCount: 2, records: 2 }));
 
 describe('open guards', () => {
+  it('refuses a signal header when there is no complete record to draw', async () => {
+    for (const recordCount of [0, -1, 1]) {
+      const src = synthSource({ signals: [eegSignal(100)], recordCount, records: 0, tail: 20 });
+      await expect(Engine.open(src, 'empty.edf', { allowTruncated: true })).rejects.toMatchObject({ code: 'NO_SIGNALS' });
+    }
+  });
+
   it('refuses a file with neither signals nor annotations', async () => {
     // An annotation-only file with zero records: no ordinary signals and no annotations exist.
     const p = Engine.open(synthSource({ reserved: 'EDF+C', signals: [annotationSignal([])], recordCount: 0, records: 0 }));
