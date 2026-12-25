@@ -7,3 +7,15 @@ it('distinguishes an EEG signal in volts from zero and a recording gap', () => {
   expect(fmtVal(0, 'V')).toBe('0.00 V');
   expect(fmtVal(NaN, 'V')).toBe('');
 });
+
+it('shows noise around zero as zero, and never an exponent', () => {
+  expect(fmtVal(1e-9, 'µV')).toBe('0.00 µV');
+  expect(fmtVal(-0.001, 'µV')).toBe('0.00 µV');
+  expect(fmtVal(-1e-9, 'V')).toBe('0.00 V');
+  expect(fmtVal(-0.0000025, 'V')).toBe('−0.0000025 V');
+  expect(fmtVal(5e-7, 'V')).toBe('0.0000005 V');
+  expect(fmtVal(0.0999, 'mV')).toBe('0.100 mV');
+  expect(fmtVal(0.05, 'µV')).toBe('0.05 µV');
+  expect(fmtVal(0.1, 'mV')).toBe('0.10 mV');
+  expect(fmtVal(-0, 'V')).toBe('0.00 V');
+});

@@ -316,7 +316,10 @@ function requestWindow() {
 }
 
 async function pump() {
-  if (inflight || opening > 0 || !S.info || served === wanted) return;
+  if (inflight || opening > 0 || !S.info || served === wanted) {
+    releaseIdle();
+    return;
+  }
   inflight = true;
   const ticket = wanted;
   const gen = S.settingsGen;
@@ -347,13 +350,17 @@ async function pump() {
   } finally {
     inflight = false;
     if (served !== wanted) pump();
-    else for (const r of idleWaiters.splice(0)) r();
+    else releaseIdle();
   }
 }
 const idleWaiters: (() => void)[] = [];
-/** Resolves once the latest requested window has been drawn or failed. */
+/** The latest requested window has been drawn or failed, and no file is being opened. */
+const isIdle = () => !inflight && opening === 0 && served === wanted && served > 0;
+function releaseIdle() {
+  if (isIdle()) for (const r of idleWaiters.splice(0)) r();
+}
 function whenIdle(): Promise<void> {
-  if (!inflight && served === wanted && served > 0) return Promise.resolve();
+  if (isIdle()) return Promise.resolve();
   return new Promise((r) => idleWaiters.push(r));
 }
 

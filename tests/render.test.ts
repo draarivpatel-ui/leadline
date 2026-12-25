@@ -7,9 +7,11 @@ import { buildHypnogram } from '../src/core/hypnogram';
 
 it('erases the previous traces when no window is available on the same canvas', () => {
   const clearRect = vi.fn();
-  const ctx = { clearRect } as unknown as CanvasRenderingContext2D;
+  const fillRect = vi.fn();
+  const ctx = { clearRect, fillRect } as unknown as CanvasRenderingContext2D;
   drawTraces(ctx, { width: 700, rowH: 40, rows: 3, groupStarts: new Set() }, null, {} as Palette);
   expect(clearRect).toHaveBeenCalledWith(0, 0, 700, 120);
+  expect(fillRect).not.toHaveBeenCalled();
 });
 
 it('shows distinct frequencies for a 1 Hz sleep channel', async () => {
