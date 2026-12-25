@@ -199,7 +199,8 @@ export class EdfRecording {
       const s = h.signals[i];
       const fs = s.sampleRate;
       const spr = s.samplesPerRecord;
-      const startIdx = Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
+      // A margin before gridAt may start a fraction of a sample early, so that rounding never drops its first sample.
+      const startIdx = t0 < gridAt ? Math.floor((t0 - anchor) * fs + GRID_TOLERANCE) : Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
       const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - GRID_TOLERANCE));
       const out = new Float32Array(len).fill(Number.NaN);

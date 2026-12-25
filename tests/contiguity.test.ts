@@ -39,6 +39,18 @@ describe('record durations rounded by the 8-character field', () => {
     });
   }
 
+  it('a margin read on a later grid keeps the first sample of the file', async () => {
+    for (const dur of ['0.033334', '0.033333']) {
+      const rec = await EdfRecording.open(bytesSource(edfPlus(dur, 90)));
+      const [plain] = await rec.readTime([0], 0, 1);
+      for (let gridAt = 0.1; gridAt < 2.9; gridAt += 0.1) {
+        const [r] = await rec.readTime([0], 0, 1, gridAt);
+        const values = Array.from(r.data).filter((v) => !Number.isNaN(v));
+        expect(values.slice(0, 80), `${dur} at ${gridAt}`).toEqual(Array.from(plain.data).slice(0, 80));
+      }
+    }
+  });
+
   it('a real gap of one record is still a gap', async () => {
     const bytes = edfPlus('0.033333', 90);
     // Move record 50 and later one record later: rewrite their onsets in place (same width).
