@@ -310,9 +310,9 @@ export class Engine {
     let nfreq = 0;
     for (let c0 = start; c0 + nperseg / fs <= end + 1e-9; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain]);
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain], c0);
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1] only.
-      // Match readTime's first sample at or after c0, even when a filter margin precedes it.
+      // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       // Counted from i0: when c0 falls between two samples, rounding both ends could lose one sample and so a frame.
       const i1 = Math.min(x.length, i0 + Math.round((c1 - c0) * fs));
@@ -365,7 +365,7 @@ export class Engine {
   }
 
   /** Physical values of the given derivations over [t0, t1), montage applied and optionally filtered. */
-  private async derive(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, given?: Chain[]) {
+  private async derive(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, given?: Chain[], gridAt?: number) {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -378,7 +378,7 @@ export class Engine {
       if (d.minus === 'average') m.averageOf.forEach((i) => need.add(i));
     }
     const ids = [...need];
-    const reads = await this.rec.readTime(ids, a, b);
+    const reads = await this.rec.readTime(ids, a, b, gridAt);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
     const average = () => {

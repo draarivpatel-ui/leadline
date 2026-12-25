@@ -86,3 +86,27 @@ it('keeps filtered and raw frames on the same samples hours into a recording', a
     Engine.CHUNK_S = chunk;
   }
 });
+
+it('gives filtered and raw spectrograms the same frames across records that fall between samples', async () => {
+  const gap = [
+    eegSignal(64, [Array.from({ length: 64 }, (_, i) => i % 7), Array.from({ length: 64 }, (_, i) => i % 5)]),
+    eegSignal(1000, [Array(1000).fill(0), Array(1000).fill(100)]),
+  ];
+  const afterGap = synthSource({ reserved: 'EDF+D', signals: [...gap, annotationSignal(['+0\x14\x14\0', '+1.005\x14\x14\0'])], records: 2 });
+  const count = 300;
+  const third = eegSignal(3, Array.from({ length: count }, (_, r) => [r % 5, r % 3, r % 7]));
+  const stamps = annotationSignal(Array.from({ length: count }, (_, r) => `+${(r / 30).toFixed(6)}\x14\x14\0`));
+  const rounded = synthSource({ reserved: 'EDF+C', recordDuration: '0.033333', signals: [third, stamps], records: count });
+  for (const [source, request] of [
+    [afterGap, { derivation: 0, start: 1.005, duration: 1, segment: 1 }],
+    [rounded, { derivation: 0, start: 5, duration: 5, segment: 1 }],
+  ] as const) {
+    const e = await Engine.open(source);
+    e.setSettings({ filters: { highpass: 1 } });
+    const raw = await e.spectrogram({ ...request, filtered: false });
+    const filtered = await e.spectrogram({ ...request, filtered: true });
+    expect(filtered.ntime).toBe(raw.ntime);
+    raw.times.forEach((time, i) => expect(filtered.times[i]).toBeCloseTo(time, 9));
+    expect(Array.from(filtered.db).every(Number.isFinite)).toBe(true);
+  }
+});

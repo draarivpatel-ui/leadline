@@ -178,13 +178,17 @@ export class EdfRecording {
   /**
    * Physical values of several signals over [t0, t1) seconds, each on its own uniform sample grid. Samples that
    * fall in a recording gap are NaN. One byte-range read covers all requested signals.
+   *
+   * The grid sits on the sample times of the record at `gridAt`. Record starts are rounded to it, so a read with a
+   * margin before `gridAt` gives the same samples from there on as a read that starts at `gridAt`.
    */
-  async readTime(signals: number[], t0: number, t1: number): Promise<TimeRead[]> {
+  async readTime(signals: number[], t0: number, t1: number, gridAt = t0): Promise<TimeRead[]> {
     const h = this.header;
     const dur = h.recordDuration;
     const empty = () => signals.map((i) => ({ t0, sampleRate: h.signals[i].sampleRate, data: new Float32Array(0) }));
     if (h.recordCount === 0 || t1 <= t0 || dur <= 0) return empty();
     const first = this.recordAt(t0);
+    const anchor = this.recordOnsets[this.recordAt(gridAt)];
     let last = this.recordAt(t1);
     // A record that starts at or after t1 is not needed, unless it starts within the contiguity tolerance of t1:
     // with a rounded duration field the grid's last sample can fall a hair before that record's onset.
@@ -195,8 +199,6 @@ export class EdfRecording {
       const s = h.signals[i];
       const fs = s.sampleRate;
       const spr = s.samplesPerRecord;
-      // Grid anchored on the sample times of the first record touched.
-      const anchor = this.recordOnsets[first];
       const startIdx = Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
       const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - GRID_TOLERANCE));
