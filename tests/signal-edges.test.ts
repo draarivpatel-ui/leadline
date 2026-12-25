@@ -64,3 +64,25 @@ it('keeps filtered frames on the same sample grid across chunks with a fractiona
     Engine.CHUNK_S = chunk;
   }
 });
+
+it('keeps filtered and raw frames on the same samples hours into a recording', async () => {
+  const count = 43;
+  const records = Array.from({ length: count }, (_, r) => Array.from({ length: 1000 }, (_, i) => (r * 1000 + i) % 37));
+  const stamps = annotationSignal(records.map((_, r) => `+${r === 0 ? 0 : 20000 + r}\x14\x14\0`));
+  const e = await Engine.open(synthSource({ reserved: 'EDF+D', signals: [eegSignal(1000, records), stamps], records: count }));
+  const chunk = Engine.CHUNK_S;
+  try {
+    Engine.CHUNK_S = 2;
+    const raw = await e.spectrogram({ derivation: 0, start: 20001, duration: 40, filtered: false });
+    // Each filter reads another margin before a chunk, so its first sample lands on another rounding error.
+    for (const highpass of [0.3, 0.5, 0.7, 1, 1.6, 2.2, 3.1]) {
+      e.setSettings({ filters: { highpass } });
+      const filtered = await e.spectrogram({ derivation: 0, start: 20001, duration: 40, filtered: true });
+      expect(filtered.ntime).toBe(raw.ntime);
+      const late = Array.from(filtered.times).filter((time, i) => Math.abs(time - raw.times[i]) > 1e-4);
+      expect(late, `highpass ${highpass}`).toEqual([]);
+    }
+  } finally {
+    Engine.CHUNK_S = chunk;
+  }
+});

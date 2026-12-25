@@ -34,6 +34,12 @@ export interface TimeRead {
 }
 
 /**
+ * In samples. A time that is hours into a file carries rounding errors above 1e-9 samples; without room for
+ * them a read starts one sample late.
+ */
+export const GRID_TOLERANCE = 1e-6;
+
+/**
  * Tolerance for treating record boundaries as contiguous: half a sample of the fastest signal, at least 1e-7 s.
  * The 8-character duration field cannot hold every duration exactly (1/30 s is written "0.033333"), so an exact
  * TAL onset can miss the rounded record end by far more than 1e-7 s while still being the next sample. Records
@@ -191,9 +197,9 @@ export class EdfRecording {
       const spr = s.samplesPerRecord;
       // Grid anchored on the sample times of the first record touched.
       const anchor = this.recordOnsets[first];
-      const startIdx = Math.ceil((t0 - anchor) * fs - 1e-9);
+      const startIdx = Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
-      const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - 1e-9));
+      const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - GRID_TOLERANCE));
       const out = new Float32Array(len).fill(Number.NaN);
       const breaks: number[] = [];
       for (let r = first; r <= last; r++) {
