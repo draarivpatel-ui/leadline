@@ -5,6 +5,7 @@
  */
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
+import { addAnnotations } from './annotations';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
@@ -124,23 +125,13 @@ async function openFiles(files: File[], allowTruncated = false) {
       if ((e as { code?: string }).code !== 'ANNOTATIONS_ONLY') throw e;
       if (!S.info) throw new Error('It holds only annotations (for example a hypnogram). Open it together with its recording by selecting both files.');
       // A recording is open: add these annotations to it.
-      for (const f of sorted) {
-        const r = await eeg.addAnnotationFile(f, f.name);
-        fileNotes.push(`${f.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).`);
-      }
+      const message = await addAnnotations(eeg, sorted, fileNotes);
       await refreshAnnotations();
-      showToast(`Added the annotations of ${sorted.map((f) => f.name).join(', ')}`);
+      showToast(message);
       return;
     }
     const notes: string[] = [];
-    for (const extra of sorted.slice(1)) {
-      try {
-        const r = await eeg.addAnnotationFile(extra, extra.name);
-        notes.push(`${extra.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).`);
-      } catch (e) {
-        notes.push(`${extra.name} was not added: ${(e as Error).message}`);
-      }
-    }
+    await addAnnotations(eeg, sorted.slice(1), notes);
     await loaded(info, notes, workerBefore);
   } catch (e) {
     const err = e as { message: string; code?: string };
@@ -244,11 +235,6 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   layout();
   requestWindow();
   loadSpectrogram();
-}
-
-function formatOffset(s: number) {
-  if (s === 0) return 'same start';
-  return `starts ${hms(Math.abs(s))} ${s < 0 ? 'before' : 'after'} the recording`;
 }
 
 async function refreshAnnotations() {
