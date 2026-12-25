@@ -74,7 +74,7 @@ function isEyeElectrode({ stem, reference }: ReturnType<typeof splitLabelReferen
 export function channelKind(label: string, unit: string, sampleRate: number): ChannelKind {
   if (!isEegLike({ unit, sampleRate })) return 'other';
   const l = label.trim().replace(/^EEG\s+/i, ''); // TUH-style "EEG EKG1-REF", "EEG LOC-REF"
-  if (NOT_EEG.test(l)) return 'other';
+  if (NOT_EEG.test(l) || SLEEP_ONLY.test(l)) return 'other';
   if (EOG.test(l) || isEyeElectrode(splitLabelReference(label))) return 'eog';
   return 'eeg';
 }
