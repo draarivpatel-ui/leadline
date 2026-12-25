@@ -39,3 +39,28 @@ it('separates filter runs and spectral frames across a gap shorter than a slow s
   expect(filtered.db.slice(0, filtered.nfreq).every(Number.isNaN)).toBe(true);
   expect(filtered.db.slice(filtered.nfreq).every(Number.isFinite)).toBe(true);
 });
+
+it('keeps filtered frames on the same sample grid across chunks with a fractional EDF+ start', async () => {
+  const records = Array.from({ length: 6 }, (_, r) => Array.from({ length: 100 }, (_, i) => (r * 100 + i) % 37));
+  const stamps = annotationSignal(records.map((_, r) => `+${r}.008\x14\x14\0`));
+  const e = await Engine.open(synthSource({ reserved: 'EDF+C', signals: [eegSignal(100, records), stamps], records: 6 }));
+  e.setSettings({ filters: { highpass: 1 } });
+  const req = { derivation: 0, start: 0, duration: 6, filtered: true };
+  const whole = await e.spectrogram(req);
+  const chunk = Engine.CHUNK_S;
+  try {
+    Engine.CHUNK_S = 2;
+    const split = await e.spectrogram(req);
+    // SciPy sosfiltfilt (order 2), then spectrogram with a 200-sample Hann, hop 100 and nfft 256.
+    const bin7 = [-30.80796157, -30.82731197, -30.81409248, -30.81547627, -30.78623019];
+    for (const tile of [whole, split]) {
+      expect(tile.ntime).toBe(bin7.length);
+      bin7.forEach((power, i) => {
+        expect(tile.times[i]).toBeCloseTo(1.008 + i, 9);
+        expect(tile.db[i * tile.nfreq + 7]).toBeCloseTo(power, 4);
+      });
+    }
+  } finally {
+    Engine.CHUNK_S = chunk;
+  }
+});

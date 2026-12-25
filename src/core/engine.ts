@@ -312,7 +312,8 @@ export class Engine {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
       const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain]);
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1] only.
-      const i0 = Math.min(x.length, Math.max(0, Math.round((c0 - t0) * fs)));
+      // Match readTime's first sample at or after c0, even when a filter margin precedes it.
+      const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - 1e-9)));
       // Counted from i0: when c0 falls between two samples, rounding both ends could lose one sample and so a frame.
       const i1 = Math.min(x.length, i0 + Math.round((c1 - c0) * fs));
       const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
