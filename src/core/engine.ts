@@ -9,7 +9,7 @@ import { spectrogram as stft } from './dsp/spectrogram';
 import { cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
 import type { SignalHeader, Variant } from './edf/header';
-import { EdfRecording, type Segment } from './edf/recording';
+import { EdfRecording, GRID_TOLERANCE, type Segment } from './edf/recording';
 import { blobSource, type ByteSource } from './edf/source';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
@@ -218,6 +218,7 @@ export class Engine {
       }
       if (f.highpass > 0 && f.lowpass > 0 && f.highpass >= f.lowpass) throw new RangeError('The high-pass cutoff must be below the low-pass cutoff.');
       if (!Number.isInteger(f.order) || f.order < 1) throw new RangeError('The filter order must be a whole number above 0.');
+      if (f.notch > 0 && f.notchQ === 0) throw new RangeError('The notch quality factor must be above 0.');
       filters = f;
     }
     if (montage !== undefined) this.settings.montage = montage;
@@ -309,9 +310,10 @@ export class Engine {
     let nfreq = 0;
     for (let c0 = start; c0 + nperseg / fs <= end + 1e-9; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0 }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain]);
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain], c0);
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1] only.
-      const i0 = Math.min(x.length, Math.max(0, Math.round((c0 - t0) * fs)));
+      // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
+      const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       // Counted from i0: when c0 falls between two samples, rounding both ends could lose one sample and so a frame.
       const i1 = Math.min(x.length, i0 + Math.round((c1 - c0) * fs));
       const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
@@ -319,9 +321,14 @@ export class Engine {
         nfreq = res.freqs.findLastIndex((f) => f <= fmax + 1e-9) + 1;
         freqs = res.freqs.slice(0, nfreq);
       }
+      let gap = 0;
       for (let k = 0; k < res.times.length; k++) {
         times.push(t0 + i0 / fs + res.times[k]);
-        psd.push(res.psd.slice(k * res.nfreq, k * res.nfreq + nfreq));
+        const row = res.psd.slice(k * res.nfreq, k * res.nfreq + nfreq);
+        const first = i0 + k * step;
+        while (gap < breaks.length && breaks[gap] <= first) gap++;
+        if (gap < breaks.length && breaks[gap] < first + nperseg) row.fill(Number.NaN);
+        psd.push(row);
       }
       if (res.times.length === 0) break;
     }
@@ -358,7 +365,7 @@ export class Engine {
   }
 
   /** Physical values of the given derivations over [t0, t1), montage applied and optionally filtered. */
-  private async derive(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, given?: Chain[]) {
+  private async derive(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, given?: Chain[], gridAt?: number) {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -371,7 +378,7 @@ export class Engine {
       if (d.minus === 'average') m.averageOf.forEach((i) => need.add(i));
     }
     const ids = [...need];
-    const reads = b > a ? await this.rec.readTime(ids, a, b) : ids.map(() => ({ t0: a, sampleRate: 1, data: new Float32Array(0) }));
+    const reads = await this.rec.readTime(ids, a, b, gridAt);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
     const average = () => {
@@ -389,8 +396,9 @@ export class Engine {
       const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average() : null;
       for (let k = 0; k < x.length; k++) x[k] = ref ? plus.data[k] - (k < ref.length ? ref[k] : Number.NaN) : plus.data[k];
       const c = chains[i];
-      const y = c && c.stages.length ? filterRuns(c.stages, x) : x;
-      return { d, x: y, t0: plus.t0, skipped: c ? c.skipped : [] };
+      const breaks = plus.breaks ?? [];
+      const y = c && c.stages.length ? filterRuns(c.stages, x, breaks) : x;
+      return { d, x: y, t0: plus.t0, breaks, skipped: c ? c.skipped : [] };
     });
   }
 
@@ -428,13 +436,16 @@ interface Chain {
 }
 
 /** Filters each NaN-free run separately, so no filter ever runs across a recording gap. */
-function filterRuns(stages: Sos[], x: Float64Array): Float64Array {
+function filterRuns(stages: Sos[], x: Float64Array, breaks: number[]): Float64Array {
   const y = new Float64Array(x.length).fill(Number.NaN);
   let i = 0;
+  let gap = 0;
   while (i < x.length) {
     while (i < x.length && Number.isNaN(x[i])) i++;
+    while (gap < breaks.length && breaks[gap] <= i) gap++;
+    const end = breaks[gap] ?? x.length;
     let j = i;
-    while (j < x.length && !Number.isNaN(x[j])) j++;
+    while (j < end && !Number.isNaN(x[j])) j++;
     if (j > i) y.set(applyChain(stages, x.subarray(i, j)), i);
     i = j;
   }

@@ -29,7 +29,15 @@ export interface TimeRead {
   sampleRate: number;
   /** Physical values on a uniform grid; NaN where the recording has no data (EDF+D gaps). */
   data: Float32Array;
+  /** First sample after each discontinuity, even when the gap rounds to zero samples. */
+  breaks?: number[];
 }
+
+/**
+ * In samples. A time that is hours into a file carries rounding errors above 1e-9 samples; without room for
+ * them a read starts one sample late.
+ */
+export const GRID_TOLERANCE = 1e-6;
 
 /**
  * Tolerance for treating record boundaries as contiguous: half a sample of the fastest signal, at least 1e-7 s.
@@ -170,31 +178,39 @@ export class EdfRecording {
   /**
    * Physical values of several signals over [t0, t1) seconds, each on its own uniform sample grid. Samples that
    * fall in a recording gap are NaN. One byte-range read covers all requested signals.
+   *
+   * The grid sits on the sample times of the record at `gridAt`. Record starts are rounded to it, so a read with a
+   * margin before `gridAt` gives the same samples from there on as a read that starts at `gridAt`.
    */
-  async readTime(signals: number[], t0: number, t1: number): Promise<TimeRead[]> {
+  async readTime(signals: number[], t0: number, t1: number, gridAt = t0): Promise<TimeRead[]> {
     const h = this.header;
     const dur = h.recordDuration;
     const empty = () => signals.map((i) => ({ t0, sampleRate: h.signals[i].sampleRate, data: new Float32Array(0) }));
     if (h.recordCount === 0 || t1 <= t0 || dur <= 0) return empty();
     const first = this.recordAt(t0);
+    const anchor = this.recordOnsets[this.recordAt(gridAt)];
     let last = this.recordAt(t1);
     // A record that starts at or after t1 is not needed, unless it starts within the contiguity tolerance of t1:
     // with a rounded duration field the grid's last sample can fall a hair before that record's onset.
-    if (this.recordOnsets[last] >= t1 + contiguityTolerance(h) && last > first) last--;
+    const eps = contiguityTolerance(h);
+    if (this.recordOnsets[last] >= t1 + eps && last > first) last--;
     const bytes = await this.readRecords(first, last - first + 1);
     return signals.map((i) => {
       const s = h.signals[i];
       const fs = s.sampleRate;
       const spr = s.samplesPerRecord;
-      // Grid anchored on the sample times of the first record touched.
-      const anchor = this.recordOnsets[first];
-      const startIdx = Math.ceil((t0 - anchor) * fs - 1e-9);
+      // A margin before gridAt may start a fraction of a sample early, so that rounding never drops its first sample.
+      const startIdx = t0 < gridAt ? Math.floor((t0 - anchor) * fs + GRID_TOLERANCE) : Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
-      const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - 1e-9));
+      const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - GRID_TOLERANCE));
       const out = new Float32Array(len).fill(Number.NaN);
+      const breaks: number[] = [];
       for (let r = first; r <= last; r++) {
         const rec = bytes.subarray((r - first) * h.recordBytes, (r - first + 1) * h.recordBytes);
         const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
+        if (r > first && k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) {
+          breaks.push(k0);
+        }
         const view = new DataView(rec.buffer, rec.byteOffset + s.byteOffset, spr * h.bytesPerSample);
         for (let j = 0; j < spr; j++) {
           const k = k0 + j;
@@ -203,7 +219,7 @@ export class EdfRecording {
           out[k] = s.bitValue * (s.offset + sampleAt(view, j, h.bytesPerSample));
         }
       }
-      return { t0: gridT0, sampleRate: fs, data: out };
+      return { t0: gridT0, sampleRate: fs, data: out, breaks };
     });
   }
 }
