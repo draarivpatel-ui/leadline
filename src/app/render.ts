@@ -79,9 +79,10 @@ export interface TraceScene {
   startMs: number;
 }
 
-export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: TraceScene, P: Palette): void {
+export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: TraceScene | null, P: Palette): void {
   const H = L.rows * L.rowH;
   ctx.clearRect(0, 0, L.width, H);
+  if (!S) return;
   ctx.fillStyle = P.water;
   ctx.fillRect(0, 0, L.width, H);
   const xOf = (t: number) => ((t - S.start) / S.duration) * L.width;

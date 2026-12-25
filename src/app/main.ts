@@ -5,10 +5,13 @@
  */
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
+import { addAnnotations } from './annotations';
+import { fmtVal } from './readout';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
 import { fmtDuration, hms } from './time';
+import { displayedView } from './view';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -124,23 +127,13 @@ async function openFiles(files: File[], allowTruncated = false) {
       if ((e as { code?: string }).code !== 'ANNOTATIONS_ONLY') throw e;
       if (!S.info) throw new Error('It holds only annotations (for example a hypnogram). Open it together with its recording by selecting both files.');
       // A recording is open: add these annotations to it.
-      for (const f of sorted) {
-        const r = await eeg.addAnnotationFile(f, f.name);
-        fileNotes.push(`${f.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).`);
-      }
+      const message = await addAnnotations(eeg, sorted, fileNotes);
       await refreshAnnotations();
-      showToast(`Added the annotations of ${sorted.map((f) => f.name).join(', ')}`);
+      showToast(message);
       return;
     }
     const notes: string[] = [];
-    for (const extra of sorted.slice(1)) {
-      try {
-        const r = await eeg.addAnnotationFile(extra, extra.name);
-        notes.push(`${extra.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).`);
-      } catch (e) {
-        notes.push(`${extra.name} was not added: ${(e as Error).message}`);
-      }
-    }
+    await addAnnotations(eeg, sorted.slice(1), notes);
     await loaded(info, notes, workerBefore);
   } catch (e) {
     const err = e as { message: string; code?: string };
@@ -246,11 +239,6 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   loadSpectrogram();
 }
 
-function formatOffset(s: number) {
-  if (s === 0) return 'same start';
-  return `starts ${hms(Math.abs(s))} ${s < 0 ? 'before' : 'after'} the recording`;
-}
-
 async function refreshAnnotations() {
   S.annotations = await eeg.annotations();
   const h = await eeg.hypnogram();
@@ -328,7 +316,10 @@ function requestWindow() {
 }
 
 async function pump() {
-  if (inflight || opening > 0 || !S.info || served === wanted) return;
+  if (inflight || opening > 0 || !S.info || served === wanted) {
+    releaseIdle();
+    return;
+  }
   inflight = true;
   const ticket = wanted;
   const gen = S.settingsGen;
@@ -350,20 +341,26 @@ async function pump() {
   } catch (e) {
     // An error for a request from older settings (say a start beyond the end of the new file) is not shown; the
     // request is simply asked again under the current settings.
-    if (gen === S.settingsGen) {
-      showToast((e as Error).message);
+    if (gen === S.settingsGen && ticket === wanted) {
       served = ticket;
+      S.win = null;
+      showToast((e as Error).message);
+      draw();
     }
   } finally {
     inflight = false;
     if (served !== wanted) pump();
-    else for (const r of idleWaiters.splice(0)) r();
+    else releaseIdle();
   }
 }
 const idleWaiters: (() => void)[] = [];
-/** Resolves once the latest requested window has been drawn. */
+/** The latest requested window has been drawn or failed, and no file is being opened. */
+const isIdle = () => !inflight && opening === 0 && served === wanted && served > 0;
+function releaseIdle() {
+  if (isIdle()) for (const r of idleWaiters.splice(0)) r();
+}
 function whenIdle(): Promise<void> {
-  if (!inflight && served === wanted && S.win) return Promise.resolve();
+  if (isIdle()) return Promise.resolve();
   return new Promise((r) => idleWaiters.push(r));
 }
 
@@ -509,16 +506,10 @@ function syncLabelScroll() {
   labels.style.transform = `translateY(${-tracesWrap.scrollTop}px)`;
 }
 
-function fmtVal(v: number, unit: string) {
-  if (!Number.isFinite(v)) return '';
-  const a = Math.abs(v);
-  const s = a >= 100 ? v.toFixed(0) : a >= 10 ? v.toFixed(1) : v.toFixed(2);
-  return `${s.replace('-', '−')} ${unitOf(unit)}`.trim();
-}
-
 function updateLabelValues() {
   const rows = labels.querySelectorAll<HTMLElement>('.row-label');
   const win = S.win;
+  const view = displayedView(S);
   rows.forEach((row, i) => {
     const el = row.querySelector<HTMLElement>('.val')!;
     const sc = row.querySelector<HTMLElement>('.scale')!;
@@ -527,6 +518,8 @@ function updateLabelValues() {
     if (!c) {
       el.textContent = '';
       sc.textContent = '';
+      row.classList.remove('hot');
+      row.querySelector<HTMLElement>('.scalebar')!.title = '';
       return;
     }
     // The bar is half a row tall, so it measures exactly this much signal.
@@ -541,7 +534,7 @@ function updateLabelValues() {
       row.classList.remove('hot');
       return;
     }
-    const t = S.start + (S.cursorX / tracesWrap.clientWidth) * S.span;
+    const t = view.start + (S.cursorX / tracesWrap.clientWidth) * view.duration;
     let v = Number.NaN;
     if (c.mode === 'raw') {
       const k = Math.round((t - c.t0) / c.dt);
@@ -550,7 +543,7 @@ function updateLabelValues() {
       const k = Math.floor((t - c.t0) / c.dt);
       if (k >= 0 && k < c.columns) v = (c.data[2 * k] + c.data[2 * k + 1]) / 2;
     }
-    el.textContent = fmtVal(v, c.unit);
+    el.textContent = fmtVal(v, unitOf(c.unit));
     row.classList.add('hot');
   });
 }
@@ -588,35 +581,34 @@ function draw() {
   const n = Math.max(1, S.channels.length);
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
   const win = S.win;
-  if (win) {
-    drawTraces(
-      ctx,
-      { width: w, rowH, rows: n, groupStarts: groupStarts() },
-      {
-        start: win.start,
-        duration: win.duration,
-        channels: win.channels,
-        scales: S.scales,
-        offsets: S.offsets,
-        gain: S.gain,
-        tight: S.tight,
-        grid: S.grid,
-        annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
-        cursorX: S.cursorX,
-        startMs: S.info.startMs,
-      },
-      P,
-    );
-  }
+  drawTraces(
+    ctx,
+    { width: w, rowH, rows: n, groupStarts: groupStarts() },
+    win && {
+      start: win.start,
+      duration: win.duration,
+      channels: win.channels,
+      scales: S.scales,
+      offsets: S.offsets,
+      gain: S.gain,
+      tight: S.tight,
+      grid: S.grid,
+      annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
+      cursorX: S.cursorX,
+      startMs: S.info.startMs,
+    },
+    P,
+  );
   drawChart();
   updateLabelValues();
-  $('clock').textContent = clockAt(S.start);
-  $('clock').title = `${hms(S.start)} after the recording start`;
+  const view = displayedView(S);
+  $('clock').textContent = clockAt(view.start);
+  $('clock').title = `${hms(view.start)} after the recording start`;
   $('gain-out').textContent = `${S.gain >= 10 ? S.gain.toFixed(0) : S.gain.toFixed(1)}x`;
   depthCanvas.setAttribute('aria-valuemax', String(Math.round(S.info.duration)));
   depthCanvas.setAttribute('aria-valuenow', String(Math.round(S.start)));
   depthCanvas.setAttribute('aria-valuetext', clockAt(S.start));
-  markCurrentAnnotations();
+  markCurrentAnnotations(view.start, view.duration);
 }
 
 function drawChart() {
@@ -821,12 +813,12 @@ function renderAnnotations() {
   }
 }
 
-function markCurrentAnnotations() {
+function markCurrentAnnotations(start: number, duration: number) {
   $('ann-list')
     .querySelectorAll<HTMLButtonElement>('button[data-onset]')
     .forEach((b) => {
       const o = Number(b.dataset.onset);
-      b.setAttribute('aria-current', String(o >= S.start && o < S.start + S.span));
+      b.setAttribute('aria-current', String(o >= start && o < start + duration));
     });
 }
 

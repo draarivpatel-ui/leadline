@@ -1,0 +1,19 @@
+import { expect, it } from 'vitest';
+import { addAnnotations } from '../src/app/annotations';
+import { Engine } from '../src/core/engine';
+import { annotationSignal, eegSignal, synthBytes, synthSource } from './synth';
+
+it('keeps annotations on both sides of a failed import and names the rejected file', async () => {
+  const engine = await Engine.open(synthSource({ signals: [eegSignal(4)], recordCount: 2 }));
+  const mark = (name: string) => {
+    const bytes = synthBytes({ reserved: 'EDF+C', signals: [annotationSignal([`+0\x14\x14${name}\x14\x00`])], recordCount: 1 });
+    return new File([bytes.slice()], `${name}.edf`);
+  };
+  const broken = new File([new Uint8Array(mark('a').size)], 'bad.edf');
+  const notes: string[] = [];
+  const message = await addAnnotations(engine, [mark('a'), broken, mark('b')], notes);
+  expect(engine.annotations().map((a) => a.text)).toEqual(['a', 'b']);
+  expect(notes[1]).toMatch(/^bad.edf was not added:/);
+  expect(message).toContain('Added the annotations of a.edf, b.edf');
+  expect(message).toContain('Not added: bad.edf');
+});
