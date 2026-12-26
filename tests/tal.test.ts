@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 import { EdfRecording } from '../src/core/edf/recording';
 import { parseTals } from '../src/core/edf/tal';
-import { bytesSource } from '../src/core/edf/source';
 import { annotationSignal, eegSignal, synthSource } from './synth';
 
 const TAL = (s: string) => new TextEncoder().encode(s);
