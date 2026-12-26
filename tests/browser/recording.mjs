@@ -61,3 +61,18 @@ for (const id of ['traces-wrap', 'depth']) {
     assert.notEqual(afterFirst, start);
   });
 }
+
+test('expanded controls leave traces and the sleep chart reachable in landscape', async (t) => {
+  const page = await recording(t, { width: 667, height: 320 });
+  await page.click('.start-samples [data-sample="sleep"]');
+  await page.waitForFunction(() => window.__leadline.ready);
+  await page.click('#settings-toggle');
+  const visible = await page.evaluate(() => {
+    const traces = document.getElementById('traces-wrap').getBoundingClientRect();
+    const chart = document.getElementById('chart').getBoundingClientRect();
+    return Math.min(traces.bottom, chart.top) - traces.top;
+  });
+  assert.ok(visible >= 100, `${visible} px available for traces above the chart`);
+  await page.locator('#chart').evaluate((el) => el.scrollIntoView());
+  assert.ok(await page.locator('#chart').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1));
+});
