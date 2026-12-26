@@ -2,7 +2,6 @@
 // closed, absurd claims stay bounded, and exported API surfaces reject bad
 // arguments instead of poisoning later calls.
 import { describe, expect, it } from 'vitest';
-import { EdfRecording } from '../src/core/edf/recording';
 import { Engine } from '../src/core/engine';
 import { parseTals } from '../src/core/edf/tal';
 import { chooseTickStep } from '../src/app/ticks';
