@@ -1,6 +1,7 @@
 // Run after npm run build and npx playwright-core install chromium.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { chromium } from 'playwright-core';
 import { preview } from 'vite';
 
@@ -76,6 +77,23 @@ test('expanded controls leave traces and the sleep chart reachable in landscape'
   assert.ok(visible >= 100, `${visible} px available for traces above the chart`);
   await page.locator('#chart').evaluate((el) => el.scrollIntoView());
   assert.ok(await page.locator('#chart').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1));
+});
+
+test('the offer to open a short recording can scroll to Dismiss in a small window', async (t) => {
+  const page = await recording(t, { width: 360, height: 320 });
+  await page.click('.start-samples [data-sample="motor"]');
+  await page.waitForFunction(() => window.__leadline.ready);
+  const bytes = readFileSync('public/samples/S001R03.edf');
+  await page.setInputFiles('#file-input', {
+    name: 'cut-short.edf', mimeType: 'application/octet-stream', buffer: bytes.subarray(0, Math.floor(bytes.length * 0.6)),
+  });
+  const dismiss = page.getByRole('button', { name: 'Dismiss', exact: true });
+  await dismiss.waitFor();
+  assert.ok(await page.locator('#busy').evaluate((box) =>
+    box.getBoundingClientRect().bottom <= box.parentElement.getBoundingClientRect().bottom
+  ), 'the message fits inside the viewer');
+  await dismiss.click();
+  assert.ok(await page.locator('#busy').isHidden());
 });
 
 test('the vertical wheel scrolls a short page over the traces without moving through time', async (t) => {
