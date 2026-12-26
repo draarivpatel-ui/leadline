@@ -1022,14 +1022,16 @@ for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-file', 'pane-file']] a
 }
 
 /* ---------------- pointer and keys on the traces ---------------- */
-let drag: { x: number; start: number } | null = null;
+let drag: { pointerId: number; x: number; start: number } | null = null;
+let depthDrag: { pointerId: number; offset: number } | null = null;
 tracesWrap.addEventListener('pointerdown', (e) => {
-  if (!S.info || e.button !== 0 || (e.target as HTMLElement).closest('#busy')) return;
-  drag = { x: e.clientX, start: S.start };
+  if (drag || depthDrag || !S.info || e.button !== 0 || (e.target as HTMLElement).closest('#busy')) return;
+  drag = { pointerId: e.pointerId, x: e.clientX, start: S.start };
   tracesWrap.setPointerCapture(e.pointerId);
   tracesWrap.classList.add('dragging');
 });
 tracesWrap.addEventListener('pointermove', (e) => {
+  if (drag && drag.pointerId !== e.pointerId) return;
   const r = tracesWrap.getBoundingClientRect();
   S.cursorX = e.clientX - r.left;
   if (drag) {
@@ -1040,12 +1042,14 @@ tracesWrap.addEventListener('pointermove', (e) => {
   }
   draw();
 });
-function endDrag() {
+function endDrag(e: PointerEvent) {
+  if (drag?.pointerId !== e.pointerId) return;
   drag = null;
   tracesWrap.classList.remove('dragging');
 }
 tracesWrap.addEventListener('pointerup', endDrag);
 tracesWrap.addEventListener('pointercancel', endDrag);
+tracesWrap.addEventListener('lostpointercapture', endDrag);
 tracesWrap.addEventListener('pointerleave', () => {
   if (drag) return;
   S.cursorX = null;
@@ -1095,20 +1099,23 @@ function depthToTime(clientX: number) {
   const r = depthCanvas.getBoundingClientRect();
   return ((clientX - r.left) / r.width) * (S.info?.duration ?? 0);
 }
-let depthDrag: { offset: number } | null = null;
 depthCanvas.addEventListener('pointerdown', (e) => {
-  if (!S.info) return;
+  if (drag || depthDrag || !S.info) return;
   const t = depthToTime(e.clientX);
   const inside = t >= S.start && t <= S.start + S.span;
-  depthDrag = { offset: inside ? t - S.start : S.span / 2 };
+  depthDrag = { pointerId: e.pointerId, offset: inside ? t - S.start : S.span / 2 };
   depthCanvas.setPointerCapture(e.pointerId);
   goTo(snapped(t - depthDrag.offset));
 });
 depthCanvas.addEventListener('pointermove', (e) => {
-  if (depthDrag) goTo(snapped(depthToTime(e.clientX) - depthDrag.offset));
+  if (depthDrag?.pointerId === e.pointerId) goTo(snapped(depthToTime(e.clientX) - depthDrag.offset));
 });
-depthCanvas.addEventListener('pointerup', () => (depthDrag = null));
-depthCanvas.addEventListener('pointercancel', () => (depthDrag = null));
+function endDepthDrag(e: PointerEvent) {
+  if (depthDrag?.pointerId === e.pointerId) depthDrag = null;
+}
+depthCanvas.addEventListener('pointerup', endDepthDrag);
+depthCanvas.addEventListener('pointercancel', endDepthDrag);
+depthCanvas.addEventListener('lostpointercapture', endDepthDrag);
 depthCanvas.addEventListener('keydown', (e) => {
   if (!S.info) return;
   const big = S.info.duration / 20;

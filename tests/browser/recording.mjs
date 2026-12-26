@@ -32,3 +32,32 @@ test('a rejected font load does not stop a recording from opening', async (t) =>
   });
   assert.deepEqual(state, [true, 64, false]);
 });
+
+for (const id of ['traces-wrap', 'depth']) {
+  test(`${id} ignores a second finger until the first drag ends`, async (t) => {
+    const page = await recording(t);
+    const [start, afterSecond, afterFirst] = await page.evaluate(async (id) => {
+      const api = window.__leadline;
+      await api.openSample('sleep');
+      await api.whenIdle();
+      const el = document.getElementById(id);
+      const rect = el.getBoundingClientRect();
+      // Synthetic pointers do not have native capture.
+      el.setPointerCapture = () => {};
+      const send = (type, pointerId, x) => el.dispatchEvent(new PointerEvent(type, {
+        pointerId, pointerType: 'touch', clientX: rect.left + x * rect.width,
+      }));
+      send('pointerdown', 1, 0.5);
+      const start = api.state.start;
+      send('pointerdown', 2, 0.8);
+      send('pointermove', 2, 0.6);
+      send('pointerup', 2, 0.6);
+      const afterSecond = api.state.start;
+      send('pointermove', 1, 0.25);
+      send('pointerup', 1, 0.25);
+      return [start, afterSecond, api.state.start];
+    }, id);
+    assert.equal(afterSecond, start);
+    assert.notEqual(afterFirst, start);
+  });
+}
