@@ -80,6 +80,12 @@ body {
   overflow: hidden;
 }
 
+/* Let short windows scroll rather than squeezing the traces out of the grid. */
+body.has-file {
+  grid-template-rows: max-content minmax(126px, 1fr) auto;
+  overflow-y: auto;
+}
+
 ::selection {
   background: var(--depth-2);
   color: var(--ink);
