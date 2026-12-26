@@ -476,8 +476,6 @@ body.has-file .before-file {
   left: 0;
   right: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: 'name bar';
   align-items: center;
   column-gap: 6px;
   padding: 0 8px 0 12px;
@@ -502,10 +500,6 @@ body.has-file .before-file {
   width: 3px;
   background: var(--ink-2);
   border-radius: 1px;
-}
-
-.row-label .scale {
-  display: none;
 }
 
 .row-label:not(.tall) {
@@ -558,6 +552,7 @@ body.has-file .before-file {
 }
 
 .row-label .scale {
+  display: none;
   grid-area: scale;
   font: 400 var(--t-xs) / 1 var(--face-ui);
   color: var(--ink-2);
@@ -957,9 +952,6 @@ body.has-file .before-file {
     border-left: 0;
     border-top: 1px solid var(--land-rule);
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
-  }
-  .viewer:not(.panel-hidden) .panel {
-    display: grid;
   }
   .row-label {
     padding: 0 6px 0 8px;
