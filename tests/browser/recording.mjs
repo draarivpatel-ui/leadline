@@ -107,10 +107,11 @@ test('the recording still fits and the wheel still moves time after the window g
   await page.waitForFunction(() => window.__leadline.ready);
   await page.setViewportSize({ width: 1280, height: 700 });
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-  assert.equal(await page.evaluate(() => {
-    const root = document.documentElement;
-    return root.scrollHeight - root.clientHeight;
-  }), 0);
+  const [traces, chart] = await page.evaluate(() => [
+    document.getElementById('traces-wrap').getBoundingClientRect().bottom,
+    document.getElementById('chart').getBoundingClientRect().top,
+  ]);
+  assert.ok(traces <= chart + 1, `traces end at ${traces}, the chart starts at ${chart}`);
   await page.locator('#traces-wrap').hover();
   const start = await page.evaluate(() => window.__leadline.state.start);
   await page.mouse.wheel(0, 100);
@@ -130,5 +131,14 @@ test('many channels scroll inside the traces, together with their names', async 
     return [scrollY, wrap.scrollTop, wrap.getBoundingClientRect().top - first.getBoundingClientRect().top];
   });
   assert.equal(pageScroll, 0);
+  const inside = await page.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const busy = document.getElementById('busy');
+    wrap.scrollTop = wrap.scrollHeight;
+    busy.hidden = false;
+    const [a, b] = [wrap.getBoundingClientRect(), busy.getBoundingClientRect()];
+    return b.top >= a.top && b.right <= a.right && b.bottom < a.top + 100 && b.left > a.left + a.width / 2;
+  });
+  assert.ok(inside, 'the note stays at the top right of the traces');
   assert.ok(Math.abs(rows - names) <= 1);
 });

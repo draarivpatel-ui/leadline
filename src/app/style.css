@@ -460,8 +460,9 @@ body.has-file .before-file {
   display: grid;
   grid-template-columns: var(--labels-w) minmax(0, 1fr) var(--panel-w);
   grid-template-rows: minmax(0, 1fr);
+  position: relative;
   min-height: 0;
-  overflow: hidden;
+  overflow: clip;
 }
 
 .viewer.panel-hidden {
@@ -592,6 +593,10 @@ body.has-file .before-file {
   touch-action: pan-y;
 }
 
+.traces:focus-visible {
+  outline-offset: -2px;
+}
+
 .traces.dragging {
   cursor: grabbing;
 }
@@ -602,6 +607,7 @@ body.has-file .before-file {
 
 .busy {
   position: absolute;
+  grid-column: 2 / 3;
   right: 12px;
   top: 10px;
   padding: 3px 8px;

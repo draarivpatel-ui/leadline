@@ -1029,7 +1029,7 @@ for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-file', 'pane-file']] a
 let drag: { pointerId: number; x: number; start: number } | null = null;
 let depthDrag: { pointerId: number; offset: number } | null = null;
 tracesWrap.addEventListener('pointerdown', (e) => {
-  if (drag || depthDrag || !S.info || e.button !== 0 || (e.target as HTMLElement).closest('#busy')) return;
+  if (drag || depthDrag || !S.info || e.button !== 0) return;
   drag = { pointerId: e.pointerId, x: e.clientX, start: S.start };
   tracesWrap.setPointerCapture(e.pointerId);
   tracesWrap.classList.add('dragging');
