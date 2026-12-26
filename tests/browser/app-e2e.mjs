@@ -38,8 +38,8 @@ async function newPage(viewport, scale = 1) {
   return page;
 }
 
-/** A one minute EDF+ recording: one silent EEG channel and n annotations spread over it. */
-function manyAnnotations(n) {
+/** A one minute EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
+function manyAnnotations(n, extra = []) {
   const f = (v, w) => String(v).padEnd(w, ' ');
   const per = n / 60;
   const spr = [10, 1500];
@@ -52,6 +52,7 @@ function manyAnnotations(n) {
   for (let r = 0; r < 60; r++) {
     let tal = `+${r}\x14\x14\0`;
     for (let k = 0; k < per; k++) tal += `+${(r + k / per).toFixed(3)}\x14event ${r * per + k}\x14\0`;
+    if (r === 0) for (const [onset, duration, text] of extra) tal += `+${onset}${duration ? `\x15${duration}` : ''}\x14${text}\x14\0`;
     const record = Buffer.alloc(2 * (spr[0] + spr[1]));
     record.write(tal, 2 * spr[0], 'latin1');
     records.push(record);
@@ -421,6 +422,25 @@ try {
   const manyList = await many.evaluate(() => ({ count: document.getElementById('ann-count').textContent, rows: document.querySelectorAll('#ann-list button').length, last: document.getElementById('ann-list').lastElementChild.textContent }));
   check('a cut annotation list says so', manyList.count === '6000' && manyList.rows === 5000 && /first 5000 of 6000/.test(manyList.last), JSON.stringify(manyList));
   await many.close();
+
+  // A mark counts as current while any of it is on the traces.
+  const marks = await newPage({ width: 1440, height: 900 });
+  await marks.setInputFiles('#file-input', { name: 'marks.edf', mimeType: 'application/octet-stream',
+    buffer: manyAnnotations(0, [[7, 3, 'ends at 10'], [8, 5, 'crosses 10'], [10, 0, 'point at 10'], [20, 5, 'starts at 20']]) });
+  await ready(marks);
+  await marks.selectOption('#span', '10');
+  await ready(marks);
+  const current = async (key) => {
+    await marks.focus('#traces-wrap');
+    await marks.keyboard.press(key);
+    await ready(marks);
+    await settle(marks);
+    return marks.evaluate(() => `${window.__leadline.state.start}: ${[...document.querySelectorAll('#ann-list button[aria-current="true"] .text')].map((t) => t.firstChild.data).join(', ')}`);
+  };
+  const pages = [await current('Home'), await current('PageDown'), await current('PageUp')];
+  const early = '0: ends at 10, crosses 10';
+  check('a mark is current while any of it is in view', pages.join(' | ') === `${early} | 10: crosses 10, point at 10 | ${early}`, pages.join(' | '));
+  await marks.close();
 
   // The request counter sees the worker that reads the file, and counts past the 250 entries a browser keeps.
   const proof = await newPage({ width: 1024, height: 700 });
