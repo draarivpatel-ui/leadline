@@ -186,7 +186,12 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
       }
     } else {
       let pen = false;
+      let gap = 0;
       for (let i = 0; i < c.data.length; i++) {
+        if (i === c.breaks?.[gap]) {
+          pen = false;
+          gap++;
+        }
         const v = c.data[i];
         if (Number.isNaN(v)) {
           pen = false;
@@ -197,7 +202,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
         else {
           ctx.moveTo(x, y(v));
           // A sample with a gap on both sides has no line to its neighbours: a dot, or it would not be seen at all.
-          if (Number.isNaN(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
+          if (i + 1 === c.breaks?.[gap] || Number.isNaN(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
         }
         pen = true;
       }

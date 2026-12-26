@@ -2,7 +2,7 @@
 import { expect, it, vi } from 'vitest';
 import { drawDepth, drawTraces, specAxis, type Palette, type TraceScene } from '../src/app/render';
 import { Engine } from '../src/core/engine';
-import { synthSource } from './synth';
+import { annotationSignal, eegSignal, synthSource } from './synth';
 import { buildHypnogram } from '../src/core/hypnogram';
 
 it('erases the previous traces when no window is available on the same canvas', () => {
@@ -58,7 +58,7 @@ it('breaks the depth profile across missing epochs but connects adjacent ones', 
   expect(strokes.some(([from, to]) => Math.abs(from - 105) < 0.001 && to === 105)).toBe(true);
 });
 
-it('draws a sample that has a gap on both sides', () => {
+function traceStrokes(scene: TraceScene) {
   const strokes: number[][] = [];
   let at = [0, 0];
   const ctx = new Proxy({} as CanvasRenderingContext2D, {
@@ -69,12 +69,28 @@ it('draws a sample that has a gap on both sides', () => {
     },
     set: () => true,
   });
+  drawTraces(ctx, { width: 700, rowH: 40, rows: 1, groupStarts: new Set() }, scene, {} as Palette);
+  return strokes;
+}
+
+it('draws a sample that has a gap on both sides', () => {
   // Oximetry at one sample a second in one-second records with gaps between them.
   const data = Float32Array.of(95, NaN, NaN, 90, NaN, 96, 97);
   const scene: TraceScene = {
     start: 0, duration: 7, scales: [10], offsets: [95], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
     channels: [{ label: 'SpO2', unit: '%', sampleRate: 1, kind: 'other', mode: 'raw', t0: 0, dt: 1, columns: 700, data, skippedFilters: [] }],
   };
-  drawTraces(ctx, { width: 700, rowH: 40, rows: 1, groupStarts: new Set() }, scene, {} as Palette);
-  expect(strokes).toEqual([[0, 20, 1, 20], [300, 30, 301, 30], [500, 18, 600, 16]]);
+  expect(traceStrokes(scene)).toEqual([[0, 20, 1, 20], [300, 30, 301, 30], [500, 18, 600, 16]]);
+});
+
+it('does not join slow samples across a recording gap that rounds to zero samples', async () => {
+  const slow = { label: 'SpO2', unit: '%', spr: 1, dmin: 0, dmax: 100, pmin: 0, pmax: 100, records: [[95], [90], [96], [97]] };
+  const stamps = annotationSignal(['+0\x14\x14\0', '+1\x14\x14\0', '+2.4\x14\x14\0', '+3.4\x14\x14\0']);
+  const e = await Engine.open(synthSource({ reserved: 'EDF+D', signals: [slow, eegSignal(100), stamps], records: 4 }));
+  expect(e.info().segments).toHaveLength(2);
+  const view = { start: 1, duration: 2 };
+  const { channels } = await e.readWindow({ ...view, width: 700, derivations: [0] });
+  const strokes = traceStrokes({ ...view, channels, scales: [10], offsets: [95], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0 });
+  // First sample is isolated in this window. The last two are neighbours.
+  expect(strokes).toEqual([[0, 30, 1, 30], [350, 18, 700, 16]]);
 });
