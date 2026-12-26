@@ -966,6 +966,9 @@ document.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) => b.a
 
 /* ---------------- controls ---------------- */
 $('controls').addEventListener('submit', (e) => e.preventDefault());
+for (const id of ['open-files', 'choose-files']) {
+  $(id).addEventListener('click', () => $('file-input').click());
+}
 $('file-input').addEventListener('change', (e) => {
   const input = e.target as HTMLInputElement;
   openFiles([...(input.files ?? [])]);

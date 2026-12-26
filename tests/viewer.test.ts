@@ -12,6 +12,7 @@ vi.mock('../src/app/render', async (load) => ({
 }));
 
 class Control extends EventTarget {
+  click = vi.fn();
   dataset = {};
   value = '';
   files: File[] = [];
@@ -79,6 +80,16 @@ async function viewer() {
   };
   return { ...api, select, get, bytes, current: () => engine.info().fileName };
 }
+
+it('activates the file picker from both open buttons', async () => {
+  const v = await viewer();
+  const picker = v.get('file-input');
+  for (const id of ['open-files', 'choose-files']) {
+    picker.click.mockClear();
+    v.get(id).dispatchEvent(new Event('click'));
+    expect(picker.click).toHaveBeenCalledOnce();
+  }
+});
 
 it('opens a small recording with its larger scoring file instead of adding the scores to the previous recording', async () => {
   const v = await viewer();
