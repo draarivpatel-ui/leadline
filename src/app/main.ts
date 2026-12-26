@@ -203,6 +203,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   fileNotes = notes;
   S.start = 0;
   S.win = null;
+  specTicket++;
   S.spec = null;
   S.specImage = null;
   S.rescale = true;
@@ -694,6 +695,11 @@ let specTicket = 0;
 async function loadSpectrogram() {
   if (!S.info) return;
   const ticket = ++specTicket;
+  // Never label a previous channel's power or frequency scale with the new selection.
+  S.spec = null;
+  S.specImage = null;
+  renderAxes();
+  drawChart();
   const derivation = Number($<HTMLSelectElement>('spec-channel').value) || 0;
   const c = S.channels[derivation];
   if (!c) return;

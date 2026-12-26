@@ -1,5 +1,6 @@
 import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
+import { drawSpectrogram } from '../src/app/render';
 import { Engine, type EngineClient, type RecordingInfo, type SpectrogramTile } from '../src/core';
 import { synthBytes } from './synth';
 
@@ -98,4 +99,21 @@ it('does not replace a local recording with a sample fetched after it', async ()
   await sample;
   await v.whenIdle();
   expect([v.current(), v.state.info.fileName]).toEqual(['local.edf', 'local.edf']);
+});
+
+it('clears the old spectrogram and its axis while another channel loads', async () => {
+  const v = await viewer();
+  v.select('two.edf');
+  await v.whenIdle();
+  await vi.waitFor(() => expect(v.state.spec?.label).toBe('C3'));
+  const channel = v.get('spec-channel');
+  const axis = v.get('spec-axis');
+  expect(axis.options.length).toBeGreaterThan(0);
+  channel.value = '1';
+  channel.dispatchEvent(new Event('change'));
+  expect(v.state.spec?.label).toBeUndefined();
+  expect(v.state.specImage).toBeNull();
+  expect(axis.options).toHaveLength(0);
+  expect(vi.mocked(drawSpectrogram).mock.lastCall?.slice(4, 6)).toEqual([null, null]);
+  await vi.waitFor(() => expect(v.state.spec?.label).toBe('C4'));
 });
