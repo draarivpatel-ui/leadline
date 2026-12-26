@@ -11,7 +11,7 @@ import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeC
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
 import { fmtDuration, hms } from './time';
-import { displayedView } from './view';
+import { displayedView, markInView } from './view';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -808,6 +808,7 @@ function renderAnnotations() {
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.onset = String(a.onset);
+    b.dataset.duration = String(a.duration ?? 0);
     const t = document.createElement('time');
     t.textContent = clockAt(a.onset);
     const tx = document.createElement('span');
@@ -836,8 +837,8 @@ function markCurrentAnnotations(start: number, duration: number) {
   $('ann-list')
     .querySelectorAll<HTMLButtonElement>('button[data-onset]')
     .forEach((b) => {
-      const o = Number(b.dataset.onset);
-      b.setAttribute('aria-current', String(o >= start && o < start + duration));
+      const mark = { onset: Number(b.dataset.onset), duration: Number(b.dataset.duration) };
+      b.setAttribute('aria-current', String(markInView(mark, { start, duration })));
     });
 }
 
