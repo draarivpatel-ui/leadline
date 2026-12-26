@@ -240,6 +240,23 @@ try {
     check(`${span} s Window choice matches the drawn duration`,
       view.selected === span && view.span === Number(span) && view.drawn === Number(span), JSON.stringify(view));
   }
+  // The position slider ends at the last start that navigation can reach.
+  const sliderAt = async (span, key) => {
+    await page.selectOption('#span', span);
+    await ready(page);
+    await page.focus('#depth');
+    await page.keyboard.press(key);
+    await ready(page);
+    await settle(page);
+    return page.getAttribute('#depth', 'aria-valuenow').then(async (now) => `${now} of ${await page.getAttribute('#depth', 'aria-valuemax')}`);
+  };
+  const slider = [];
+  for (const [span, key] of [['30', 'End'], ['300', 'End'], ['30', 'Home'], ['30', 'End']]) slider.push(await sliderAt(span, key));
+  check('the position slider ends at the last window', slider.join() === '95 of 95,0 of 0,0 of 95,95 of 95', slider.join());
+  await page.keyboard.press('Home');
+  await ready(page);
+  await page.selectOption('#span', '120');
+  await ready(page);
   await openWindowSample('sleep');
   view = await windowView();
   check('a supported 2 min choice persists on opening Sleep night',
