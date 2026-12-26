@@ -105,6 +105,28 @@ it('opens a small recording with its larger scoring file instead of adding the s
   expect(await v.eeg.annotations()).toMatchObject([{ text: 'note', source: 'scores.edf' }]);
 });
 
+it.each([null, 'previous.edf'])('names a damaged recording chosen with a larger scoring file (already open: %s)', async (open) => {
+  const v = await viewer();
+  if (open) {
+    v.select(open);
+    await v.whenIdle();
+  }
+  const scores = synthBytes({ reserved: 'EDF+C', records: 1, signals: [annotationSignal(['+0\x14\x14note\x14\0'])] });
+  const input = v.get('file-input');
+  input.files = [new File([new Uint8Array(120)], 'broken.edf'), new File([scores.slice()], 'scores.edf')];
+  input.dispatchEvent(new Event('change'));
+  const message = () => (v.get(open ? 'busy' : 'start-error') as unknown as { textContent: string }).textContent;
+  await vi.waitFor(() => expect(message()).toMatch(/\S.*edf/));
+  expect(message()).toMatch(/^broken\.edf could not be opened\./);
+  expect(message()).not.toContain('only annotations');
+  if (open) {
+    expect(v.current()).toBe(open);
+    expect(await v.eeg.annotations()).toEqual([]);
+  } else {
+    expect(v.state.info).toBeNull();
+  }
+});
+
 it('keeps the last selection in both the worker and the page when the first read is slow', async () => {
   const v = await viewer();
   let release!: () => void;

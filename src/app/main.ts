@@ -130,6 +130,7 @@ async function readFiles(files: File[], allowTruncated: boolean) {
   let candidate = sorted[0];
   try {
     let info: RecordingInfo | undefined;
+    let failed: { file: File; error: unknown } | undefined;
     // From here until the file is fully set up, no window is asked for, and replies to earlier ones are dropped:
     // the worker may already hold the new file while the page still shows the old one.
     // Not a settings change: if the current filters were announced, they stay announced (no repeat on the next pan).
@@ -144,9 +145,15 @@ async function readFiles(files: File[], allowTruncated: boolean) {
       } catch (e) {
         const code = (e as { code?: string }).code;
         if (code === 'ANNOTATIONS_ONLY') continue;
-        // Keep the original open error or recovery offer. Other bad companions are reported by addAnnotations.
         if (file === sorted[0] || code === 'TRUNCATED') throw e;
+        // Another kind of file dropped with a scoring file is only named by addAnnotations.
+        if (/\.(edf|bdf|rec)$/i.test(file.name)) failed ??= { file, error: e };
       }
+    }
+    if (!info && failed) {
+      // The recording itself is damaged: say why, and keep its scoring off the recording that is open.
+      candidate = failed.file;
+      throw failed.error;
     }
     if (!info) {
       if (!S.info) throw new Error('It holds only annotations (for example a hypnogram). Open it together with its recording by selecting both files.');
