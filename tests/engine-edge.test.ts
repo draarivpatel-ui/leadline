@@ -19,9 +19,11 @@ describe('open guards', () => {
   });
 
   it('refuses a file with neither signals nor annotations', async () => {
-    // An annotation-only file with zero records: no ordinary signals and no annotations exist.
-    const p = Engine.open(synthSource({ reserved: 'EDF+C', signals: [annotationSignal([])], recordCount: 0, records: 0 }));
-    await expect(p).rejects.toMatchObject({ code: 'NO_SIGNALS' });
+    // A complete record can contain just a time stamp without any annotation text.
+    for (const tals of [[], ['+0\x14\x14\x00']]) {
+      const p = Engine.open(synthSource({ reserved: 'EDF+C', signals: [annotationSignal(tals)], records: tals.length }));
+      await expect(p).rejects.toMatchObject({ code: 'NO_SIGNALS' });
+    }
   });
 
   it('opens an annotation-only EDF+ file', async () => {
