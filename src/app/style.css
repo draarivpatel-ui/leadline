@@ -82,7 +82,7 @@ body {
 
 /* Let short windows scroll rather than squeezing the traces out of the grid. */
 body.has-file {
-  grid-template-rows: auto minmax(126px, 1fr) auto;
+  grid-template-rows: max-content minmax(126px, 1fr) auto;
   overflow-y: auto;
 }
 

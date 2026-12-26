@@ -70,7 +70,8 @@ test('expanded controls leave traces and the sleep chart reachable in landscape'
   const visible = await page.evaluate(() => {
     const traces = document.getElementById('traces-wrap').getBoundingClientRect();
     const chart = document.getElementById('chart').getBoundingClientRect();
-    return Math.min(traces.bottom, chart.top) - traces.top;
+    const controls = document.getElementById('controls').getBoundingClientRect();
+    return Math.min(traces.bottom, chart.top) - Math.max(traces.top, controls.bottom);
   });
   assert.ok(visible >= 100, `${visible} px available for traces above the chart`);
   await page.locator('#chart').evaluate((el) => el.scrollIntoView());
