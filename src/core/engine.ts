@@ -85,6 +85,8 @@ export interface ChannelWindow {
   dt: number;
   columns: number;
   data: Float32Array;
+  /** Raw sample indices where a new recording segment starts, even without an intervening NaN. */
+  breaks?: number[];
   /**
    * Chosen filters this row was drawn without: a cutoff at or above its Nyquist frequency, every filter on a row
    * that is not EEG ("all filters (not an EEG channel)"), or an EOG high-pass above 0.3 Hz. Empty when the row
@@ -280,9 +282,14 @@ export class Engine {
       rates.map((fs) => this.derive(m, chosen.filter((d) => d.sampleRate === fs), req.start - 1 / fs, req.start + req.duration + 1 / fs, true)),
     );
     const derived = chosen.map((d) => read[rates.indexOf(d.sampleRate)].shift()!);
-    const channels: ChannelWindow[] = derived.map(({ d, x, t0, skipped }) => {
+    const channels: ChannelWindow[] = derived.map(({ d, x, t0, breaks, skipped }) => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
-      return { label: d.label, unit: d.unit, sampleRate: d.sampleRate, group: d.group, kind: d.kind, ...dec, skippedFilters: skipped };
+      const channel: ChannelWindow = { label: d.label, unit: d.unit, sampleRate: d.sampleRate, group: d.group, kind: d.kind, ...dec, skippedFilters: skipped };
+      if (dec.mode === 'raw' && breaks.length) {
+        const first = Math.round((dec.t0 - t0) * d.sampleRate);
+        channel.breaks = breaks.map((i) => i - first).filter((i) => i > 0 && i < dec.data.length);
+      }
+      return channel;
     });
     return { start: req.start, duration: req.duration, channels, elapsedMs: now() - t };
   }

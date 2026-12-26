@@ -47,6 +47,11 @@ describe('content security policy', () => {
 });
 
 describe('keyboard accessibility', () => {
+  it('offers keyboard buttons for both ways to open local files', () => {
+    const openers = html.match(/<button\b[^>]*>[^]*?<\/button>/g)?.filter((b) => /<span>(Open|Choose files)<\/span>/.test(b));
+    expect(openers).toHaveLength(2);
+  });
+
   it('the trace area is focusable so printable-key shortcuts have a focus gate (WCAG 2.1.4)', () => {
     expect(html).toMatch(/id="traces-wrap"[^>]*tabindex="0"/);
     expect(main).toContain("t.closest('#traces-wrap')");

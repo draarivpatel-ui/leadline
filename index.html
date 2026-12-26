@@ -34,9 +34,9 @@
     <header class="bar">
       <a class="mark" href="./" aria-label="Leadline home"><span class="mark-dot" aria-hidden="true">&#xE000;</span>Leadline</a>
       <div class="bar-file">
-        <label class="btn btn-primary" for="file-input">
+        <button class="btn btn-primary" type="button" id="open-files">
           <svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Open</span>
-        </label>
+        </button>
         <input id="file-input" type="file" accept=".edf,.bdf,.rec,.EDF,.BDF" multiple hidden />
         <div class="menu" id="samples-menu">
           <button class="btn" type="button" aria-haspopup="true" aria-expanded="false" id="samples-btn">
@@ -89,7 +89,7 @@
         <div class="start-inner">
           <h1 id="start-title">Open an EDF, EDF+ or BDF recording</h1>
           <div class="start-actions">
-            <label class="btn btn-primary btn-large" for="file-input"><svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Choose files</span></label>
+            <button class="btn btn-primary btn-large" type="button" id="choose-files"><svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Choose files</span></button>
           </div>
           <ul class="start-samples" aria-label="Open sample recordings">
             <li><button type="button" data-sample="sleep"><b>Sleep night</b><span>Sleep-EDF SC4001 with its technician-scored hypnogram. 6.8 hours, 7 signals at 100 Hz and 1 Hz.</span><img class="preview" src="./samples/sleep-preview.svg" alt="" width="320" height="54" /></button></li>
