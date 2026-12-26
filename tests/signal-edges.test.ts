@@ -110,3 +110,24 @@ it('gives filtered and raw spectrograms the same frames across records that fall
     expect(Array.from(filtered.db).every(Number.isFinite)).toBe(true);
   }
 });
+
+it('keeps the last full spectrogram frame when the request ends between samples', async () => {
+  const e = await Engine.open(synthSource({ signals: [eegSignal(64)], records: 3 }));
+  e.setSettings({ filters: { highpass: 1 } });
+  // The final sample is at 2.984375 s. A cut at 2.99 s still contains all 192 samples.
+  const req = { derivation: 0, start: 0, duration: 2.99, segment: 2 };
+  const chunk = Engine.CHUNK_S;
+  try {
+    for (const seconds of [chunk, 1]) {
+      Engine.CHUNK_S = seconds;
+      for (const filtered of [false, true]) {
+        const tile = await e.spectrogram({ ...req, filtered });
+        expect(Array.from(tile.times)).toEqual([1, 2]);
+        const shorter = await e.spectrogram({ ...req, filtered, duration: 2.984375 });
+        expect(Array.from(shorter.times)).toEqual([1]);
+      }
+    }
+  } finally {
+    Engine.CHUNK_S = chunk;
+  }
+});

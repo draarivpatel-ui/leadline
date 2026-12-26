@@ -1029,7 +1029,7 @@ for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-file', 'pane-file']] a
 let drag: { pointerId: number; x: number; start: number } | null = null;
 let depthDrag: { pointerId: number; offset: number } | null = null;
 tracesWrap.addEventListener('pointerdown', (e) => {
-  if (drag || depthDrag || !S.info || e.button !== 0 || (e.target as HTMLElement).closest('#busy')) return;
+  if (drag || depthDrag || !S.info || e.button !== 0) return;
   drag = { pointerId: e.pointerId, x: e.clientX, start: S.start };
   tracesWrap.setPointerCapture(e.pointerId);
   tracesWrap.classList.add('dragging');
@@ -1065,7 +1065,9 @@ tracesWrap.addEventListener(
     if (!S.info) return;
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
     const canScrollRows = tracesWrap.scrollHeight > tracesWrap.clientHeight + 1;
-    if (!horizontal && canScrollRows) return;
+    const root = document.documentElement;
+    const canScrollPage = root.scrollHeight > root.clientHeight + 1;
+    if (!horizontal && (canScrollRows || canScrollPage)) return;
     e.preventDefault();
     const d = horizontal ? e.deltaX || e.deltaY : e.deltaY;
     goTo(S.start + (d / tracesWrap.clientWidth) * S.span);

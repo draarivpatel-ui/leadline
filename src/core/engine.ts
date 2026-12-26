@@ -308,14 +308,15 @@ export class Engine {
     let psd: Float64Array[] = [];
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
-    for (let c0 = start; c0 + nperseg / fs <= end + 1e-9; c0 += (framesPerChunk * step) / fs) {
+    // The last sample of a frame can be in range even if the next sample falls past the end.
+    for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
       const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain], c0);
-      // A filtered read carries settle margins on both sides; the frames come from [c0, c1] only.
+      // A filtered read carries settle margins on both sides; the frames come from [c0, c1) only.
       // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
-      // Counted from i0: when c0 falls between two samples, rounding both ends could lose one sample and so a frame.
-      const i1 = Math.min(x.length, i0 + Math.round((c1 - c0) * fs));
+      // Like readTime, stop at the first sample at or after the exclusive end.
+      const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
       if (nfreq === 0) {
         nfreq = res.freqs.findLastIndex((f) => f <= fmax + 1e-9) + 1;
