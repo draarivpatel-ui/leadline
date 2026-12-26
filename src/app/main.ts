@@ -1039,10 +1039,12 @@ tracesWrap.addEventListener('pointermove', (e) => {
   }
   draw();
 });
-tracesWrap.addEventListener('pointerup', () => {
+function endDrag() {
   drag = null;
   tracesWrap.classList.remove('dragging');
-});
+}
+tracesWrap.addEventListener('pointerup', endDrag);
+tracesWrap.addEventListener('pointercancel', endDrag);
 tracesWrap.addEventListener('pointerleave', () => {
   if (drag) return;
   S.cursorX = null;
@@ -1105,6 +1107,7 @@ depthCanvas.addEventListener('pointermove', (e) => {
   if (depthDrag) goTo(snapped(depthToTime(e.clientX) - depthDrag.offset));
 });
 depthCanvas.addEventListener('pointerup', () => (depthDrag = null));
+depthCanvas.addEventListener('pointercancel', () => (depthDrag = null));
 depthCanvas.addEventListener('keydown', (e) => {
   if (!S.info) return;
   const big = S.info.duration / 20;

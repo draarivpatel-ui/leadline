@@ -23,6 +23,8 @@ class Control extends EventTarget {
   append(...items: Control[]) { this.options.push(...items); }
   setAttribute() {}
   closest(selector: string) { return selector === 'label' ? this : null; }
+  getBoundingClientRect() { return { left: 0, width: this.clientWidth }; }
+  setPointerCapture() {}
   querySelectorAll() { return []; }
 }
 
@@ -116,4 +118,19 @@ it('clears the old spectrogram and its axis while another channel loads', async 
   expect(axis.options).toHaveLength(0);
   expect(vi.mocked(drawSpectrogram).mock.lastCall?.slice(4, 6)).toEqual([null, null]);
   await vi.waitFor(() => expect(v.state.spec?.label).toBe('C4'));
+});
+
+it.each(['traces-wrap', 'depth'])('ends a cancelled drag on %s before the next pointer move', async (id) => {
+  const v = await viewer();
+  v.select('pan.edf');
+  await v.whenIdle();
+  const target = v.get(id);
+  const pointer = (type: string, clientX: number) =>
+    target.dispatchEvent(Object.assign(new Event(type), { clientX, button: 0, pointerId: 1 }));
+  pointer('pointerdown', 300);
+  pointer('pointercancel', 300);
+  const start = v.state.start;
+  pointer('pointermove', id === 'depth' ? 500 : 100);
+  await v.whenIdle();
+  expect(v.state.start).toBe(start);
 });
