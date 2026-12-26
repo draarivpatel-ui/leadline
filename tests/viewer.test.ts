@@ -2,7 +2,7 @@ import { setImmediate } from 'node:timers/promises';
 import { afterEach, expect, it, vi } from 'vitest';
 import { drawSpectrogram } from '../src/app/render';
 import { Engine, type EngineClient, type RecordingInfo, type SpectrogramTile } from '../src/core';
-import { synthBytes } from './synth';
+import { annotationSignal, synthBytes } from './synth';
 
 // Exercise the page's event handlers in Node. No layout or canvas pixels are simulated.
 vi.mock('../src/app/render', async (load) => ({
@@ -12,6 +12,7 @@ vi.mock('../src/app/render', async (load) => ({
 }));
 
 class Control extends EventTarget {
+  dataset = {};
   value = '';
   files: File[] = [];
   clientWidth = 600;
@@ -47,6 +48,7 @@ async function viewer() {
     fonts: { ready: Promise.resolve(), load: async () => [] }, baseURI: 'https://example.org/',
   }));
   vi.stubGlobal('Worker', EventTarget);
+  vi.stubGlobal('requestAnimationFrame', vi.fn());
   vi.stubGlobal('ResizeObserver', class { observe() {} });
   vi.stubGlobal('PerformanceObserver', class { observe() {} takeRecords() { return []; } });
   await import('../src/app/main');
@@ -56,10 +58,15 @@ async function viewer() {
   } }).__leadline;
   let engine: Engine;
   Object.assign(api.eeg, {
-    open: async (file) => {
-      engine = await Engine.open(file);
+    open: async (file, options) => {
+      const next = await Engine.open(file, undefined, options);
+      if (options?.requireSignals && !next.info().signals.length) {
+        throw Object.assign(new Error('Only annotations'), { code: 'ANNOTATIONS_ONLY' });
+      }
+      engine = next;
       return engine.info();
     },
+    addAnnotationFile: (file, name) => engine.addAnnotationFile(file, name),
     channels: async () => engine.channels(), annotations: async () => engine.annotations(), hypnogram: async () => engine.hypnogram(),
     setSettings: async (s) => engine.setSettings(s), readWindow: (r) => engine.readWindow(r),
     spectrogram: (r) => engine.spectrogram(r),
@@ -72,6 +79,20 @@ async function viewer() {
   };
   return { ...api, select, get, bytes, current: () => engine.info().fileName };
 }
+
+it('opens a small recording with its larger scoring file instead of adding the scores to the previous recording', async () => {
+  const v = await viewer();
+  v.select('previous.edf');
+  await v.whenIdle();
+  const signal = synthBytes({ records: 10, signals: [{ label: 'Temp', spr: 1 }] });
+  const scores = synthBytes({ reserved: 'EDF+C', records: 1, signals: [annotationSignal(['+0\x14\x14note\x14\0'])] });
+  const input = v.get('file-input');
+  input.files = [new File([signal.slice()], 'short.edf'), new File([scores.slice()], 'scores.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect([v.current(), v.state.info.fileName]).toEqual(['short.edf', 'short.edf']);
+  expect(await v.eeg.annotations()).toMatchObject([{ text: 'note', source: 'scores.edf' }]);
+});
 
 it('keeps the last selection in both the worker and the page when the first read is slow', async () => {
   const v = await viewer();

@@ -126,19 +126,29 @@ async function readFiles(files: File[], allowTruncated: boolean) {
   setBusy(true);
   // The worker has the file before the page is set up, so its requests count from here.
   const workerBefore = workerRequests;
+  const sorted = [...files].sort((a, b) => b.size - a.size);
+  let candidate = sorted[0];
   try {
-    // The largest file is the recording; the rest are annotation files (a hypnogram, a scoring).
-    const sorted = [...files].sort((a, b) => b.size - a.size);
-    let info: RecordingInfo;
+    let info: RecordingInfo | undefined;
     // From here until the file is fully set up, no window is asked for, and replies to earlier ones are dropped:
     // the worker may already hold the new file while the page still shows the old one.
     // Not a settings change: if the current filters were announced, they stay announced (no repeat on the next pan).
     if (S.announcedGen === S.settingsGen) S.announcedGen++;
     S.settingsGen++;
-    try {
-      info = await eeg.open(sorted[0], { requireSignals: true, allowTruncated });
-    } catch (e) {
-      if ((e as { code?: string }).code !== 'ANNOTATIONS_ONLY') throw e;
+    // A short recording can be smaller than its scoring. Look for signals before adding anything to the old file.
+    for (const file of sorted) {
+      candidate = file;
+      try {
+        info = await eeg.open(file, { requireSignals: true, allowTruncated });
+        break;
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        if (code === 'ANNOTATIONS_ONLY') continue;
+        // Keep the original open error or recovery offer. Other bad companions are reported by addAnnotations.
+        if (file === sorted[0] || code === 'TRUNCATED') throw e;
+      }
+    }
+    if (!info) {
       if (!S.info) throw new Error('It holds only annotations (for example a hypnogram). Open it together with its recording by selecting both files.');
       // A recording is open: add these annotations to it.
       const message = await addAnnotations(eeg, sorted, fileNotes);
@@ -147,20 +157,20 @@ async function readFiles(files: File[], allowTruncated: boolean) {
       return;
     }
     const notes: string[] = [];
-    await addAnnotations(eeg, sorted.slice(1), notes);
+    await addAnnotations(eeg, sorted.filter((file) => file !== candidate), notes);
     await loaded(info, notes, workerBefore);
   } catch (e) {
     const err = e as { message: string; code?: string };
     if (err.code === 'TRUNCATED') {
       // Common after a crash or a full disk: offer the complete records instead of refusing the file.
       const complete = Number(/only (\d+) complete/.exec(err.message)?.[1] ?? Number.NaN);
-      const msg = `${sorted0Name(files)} ends early. ${err.message}${complete === 0 ? ' No complete record is left to show.' : ''}`;
+      const msg = `${candidate.name} ends early. ${err.message}${complete === 0 ? ' No complete record is left to show.' : ''}`;
       const action = complete === 0 ? undefined : { label: complete > 0 ? `Open the ${complete} complete ${complete === 1 ? 'record' : 'records'}` : 'Open the complete records', run: () => openFiles(files, true) };
       if (S.info) showToast(msg, action);
       else showError(msg, action);
       return;
     }
-    const msg = `${sorted0Name(files)} could not be opened. ${err.message} Choose another EDF, EDF+ or BDF file.`;
+    const msg = `${candidate.name} could not be opened. ${err.message} Choose another EDF, EDF+ or BDF file.`;
     if (S.info) {
       // Keep the recording that is open; the worker still holds it.
       showToast(msg);
@@ -168,10 +178,6 @@ async function readFiles(files: File[], allowTruncated: boolean) {
       showError(msg);
     }
   }
-}
-
-function sorted0Name(files: File[]) {
-  return [...files].sort((a, b) => b.size - a.size)[0].name;
 }
 
 async function openSample(key: string) {
