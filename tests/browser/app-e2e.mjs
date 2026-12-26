@@ -432,12 +432,35 @@ try {
   check('truncated page: no page errors', trunc.errors.length === 0, trunc.errors.join(' | '));
   await trunc.close();
 
-  // 6000 annotations: the list holds the first 5000 and says so.
+  // 6000 annotations: the list shows 5000 at a time, and paging leaves the traces where they are.
   const many = await newPage({ width: 1024, height: 700 });
   await many.setInputFiles('#file-input', { name: 'many-events.edf', mimeType: 'application/octet-stream', buffer: manyAnnotations(6000) });
   await ready(many);
-  const manyList = await many.evaluate(() => ({ count: document.getElementById('ann-count').textContent, rows: document.querySelectorAll('#ann-list button').length, last: document.getElementById('ann-list').lastElementChild.textContent }));
-  check('a cut annotation list says so', manyList.count === '6000' && manyList.rows === 5000 && /first 5000 of 6000/.test(manyList.last), JSON.stringify(manyList));
+  const manyList = () => many.evaluate(() => {
+    const rows = [...document.querySelectorAll('#ann-list button')];
+    const name = (b) => b?.querySelector('.text').firstChild.data;
+    return [rows.length, name(rows[0]), name(rows.at(-1)), document.getElementById('ann-range').textContent,
+      document.getElementById('ann-prev').disabled, document.getElementById('ann-next').disabled,
+      document.getElementById('ann-pager').hidden, window.__leadline.state.start, document.activeElement.id].join();
+  });
+  const firstPage = await manyList();
+  check('a long annotation list starts at its first 5000 marks', firstPage.startsWith('5000,event 0,event 4999,1 to 5000 of 6000,true,false,false,0'), firstPage);
+  await many.click('#ann-next');
+  const secondPage = await manyList();
+  check('Next shows the rest without moving the traces', secondPage === '1000,event 5000,event 5999,5001 to 6000 of 6000,false,true,false,0,ann-prev', secondPage);
+  await many.click('#ann-list li:last-child button');
+  await ready(many);
+  await settle(many);
+  const lastMark = await many.evaluate(() => ({ start: window.__leadline.state.start, current: document.querySelector('#ann-list li:last-child button').getAttribute('aria-current') }));
+  check('the last mark can be clicked and becomes current', lastMark.start > 0 && lastMark.current === 'true', JSON.stringify(lastMark));
+  await many.click('#ann-prev');
+  const backAgain = await manyList();
+  check('Previous returns to the first mark without moving the traces', backAgain === `5000,event 0,event 4999,1 to 5000 of 6000,true,false,false,${lastMark.start},ann-next`, backAgain);
+  await many.click('#ann-next');
+  await many.setInputFiles('#file-input', { name: 'few-events.edf', mimeType: 'application/octet-stream', buffer: manyAnnotations(60) });
+  await many.waitForFunction(() => document.getElementById('ann-count').textContent === '60', null, { timeout: 20000 });
+  const small = await manyList();
+  check('a shorter list has no page buttons and starts at its first mark', small.startsWith('60,event 0,event 59,') && small.split(',')[6] === 'true' && !(await many.isVisible('#ann-pager')), small);
   await many.close();
 
   // A mark counts as current while any of it is on the traces.

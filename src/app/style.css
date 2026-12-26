@@ -692,6 +692,25 @@ body.has-file .before-file {
   accent-color: var(--ink);
 }
 
+.ann-pager {
+  position: sticky;
+  top: -10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -12px 6px;
+  padding: 6px 12px;
+  background: var(--water);
+  border-bottom: 1px solid var(--land-rule);
+  font-size: var(--t-xs);
+  color: var(--ink-2);
+}
+
+.ann-pager[hidden] {
+  display: none;
+}
+
 .ann-list {
   list-style: none;
   margin: 0;

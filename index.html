@@ -113,6 +113,11 @@
           </div>
           <div class="pane" id="pane-ann" role="tabpanel" aria-labelledby="tab-ann">
             <label class="check"><input type="checkbox" id="ann-stages" /> <span id="ann-stages-label">Show sleep stage marks</span></label>
+            <div class="ann-pager" id="ann-pager" role="group" aria-label="Annotation list pages" hidden>
+              <button class="btn" type="button" id="ann-prev">Previous</button>
+              <span id="ann-range" role="status"></span>
+              <button class="btn" type="button" id="ann-next">Next</button>
+            </div>
             <ol class="ann-list" id="ann-list"></ol>
           </div>
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
