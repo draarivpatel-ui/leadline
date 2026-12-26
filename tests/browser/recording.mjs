@@ -77,3 +77,26 @@ test('expanded controls leave traces and the sleep chart reachable in landscape'
   await page.locator('#chart').evaluate((el) => el.scrollIntoView());
   assert.ok(await page.locator('#chart').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight + 1));
 });
+
+test('the vertical wheel scrolls a short page over the traces without moving through time', async (t) => {
+  const page = await recording(t, { width: 667, height: 320 });
+  await page.click('.start-samples [data-sample="sleep"]');
+  await page.waitForFunction(() => window.__leadline.ready);
+  const traces = page.locator('#traces-wrap');
+  await traces.hover();
+  const start = await page.evaluate(() => window.__leadline.state.start);
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction((start) => scrollY > 0 || window.__leadline.state.start !== start, start);
+  assert.equal(await page.evaluate(() => window.__leadline.state.start), start);
+  assert.ok(await page.evaluate(() => scrollY > 0));
+
+  await traces.hover();
+  await page.mouse.wheel(100, 0);
+  await page.waitForFunction((start) => window.__leadline.state.start > start, start);
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await traces.hover();
+  const later = await page.evaluate(() => window.__leadline.state.start);
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction((later) => window.__leadline.state.start > later, later);
+});
