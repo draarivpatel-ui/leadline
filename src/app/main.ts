@@ -207,7 +207,8 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.spec = null;
   S.specImage = null;
   S.rescale = true;
-  await Promise.all(['500 12px Sounding', '600 12px Sounding', 'italic 500 12px Sounding'].map((f) => document.fonts.load(f)));
+  // A missing face can use the chart's fallback font without losing the recording.
+  await Promise.allSettled(['500 12px Sounding', '600 12px Sounding', 'italic 500 12px Sounding'].map((f) => document.fonts.load(f)));
   pageRequests += pageObserver.takeRecords().length;
   S.requestBaseline = pageRequests + workerBefore;
   updateProof();
