@@ -55,7 +55,8 @@ npm run build      # static site in dist/, works from any sub-path
 Open a file with **Open** or drop it on the page. To add a hypnogram, select the recording and its
 `*-Hypnogram.edf` together.
 
-Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End, `+` and `-` for gain.
+Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
+Focus the traces before using `+` and `-` for gain.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.
 
 ## How it works
@@ -72,8 +73,8 @@ File (Blob) --slice--> Web Worker ----------------------------> page
 
 - **Reading.** Only the byte range a window needs is read (`Blob.slice`), so a large file never sits in memory.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
-- **Windowed filtering.** A margin is read on each side of the window, sized from the filter's pole radii so the
-  response has decayed to 1e-6, then discarded. The result matches filtering the whole recording. Filters run on
+- **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
+  It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on
   each gap-free stretch of an EDF+D file separately.
 - **The engine API** (`src/core/index.ts`) is plain async methods on transferable data. It runs as is in Node
   (the tests use it there) or in a Worker through `createEngineClient`.
