@@ -1066,7 +1066,7 @@ tracesWrap.addEventListener(
     const horizontal = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
     const canScrollRows = tracesWrap.scrollHeight > tracesWrap.clientHeight + 1;
     const root = document.documentElement;
-    const canScrollPage = root.scrollHeight > root.clientHeight;
+    const canScrollPage = root.scrollHeight > root.clientHeight + 1;
     if (!horizontal && (canScrollRows || canScrollPage)) return;
     e.preventDefault();
     const d = horizontal ? e.deltaX || e.deltaY : e.deltaY;

@@ -100,3 +100,35 @@ test('the vertical wheel scrolls a short page over the traces without moving thr
   await page.mouse.wheel(0, 100);
   await page.waitForFunction((later) => window.__leadline.state.start > later, later);
 });
+
+test('the recording still fits and the wheel still moves time after the window gets shorter', async (t) => {
+  const page = await recording(t, { width: 1280, height: 900 });
+  await page.click('.start-samples [data-sample="sleep"]');
+  await page.waitForFunction(() => window.__leadline.ready);
+  await page.setViewportSize({ width: 1280, height: 700 });
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  assert.equal(await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollHeight - root.clientHeight;
+  }), 0);
+  await page.locator('#traces-wrap').hover();
+  const start = await page.evaluate(() => window.__leadline.state.start);
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction((start) => window.__leadline.state.start > start, start);
+});
+
+test('many channels scroll inside the traces, together with their names', async (t) => {
+  const page = await recording(t, { width: 1440, height: 900 });
+  await page.click('.start-samples [data-sample="motor"]');
+  await page.waitForFunction(() => window.__leadline.ready);
+  await page.locator('#traces-wrap').hover();
+  await page.mouse.wheel(0, 100);
+  await page.waitForFunction(() => document.getElementById('traces-wrap').scrollTop > 0 || scrollY > 0);
+  const [pageScroll, rows, names] = await page.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const first = document.querySelector('.row-label');
+    return [scrollY, wrap.scrollTop, wrap.getBoundingClientRect().top - first.getBoundingClientRect().top];
+  });
+  assert.equal(pageScroll, 0);
+  assert.ok(Math.abs(rows - names) <= 1);
+});

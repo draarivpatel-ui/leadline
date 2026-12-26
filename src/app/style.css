@@ -459,7 +459,9 @@ body.has-file .before-file {
   height: 100%;
   display: grid;
   grid-template-columns: var(--labels-w) minmax(0, 1fr) var(--panel-w);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  overflow: hidden;
 }
 
 .viewer.panel-hidden {
