@@ -105,8 +105,23 @@ worker.addEventListener('message', (ev: MessageEvent<Partial<RequestCount>>) => 
 });
 
 /* ---------------- opening files ---------------- */
-async function openFiles(files: File[], allowTruncated = false) {
+let selection = 0;
+let openQueue = Promise.resolve();
+function openFiles(files: File[], allowTruncated = false) {
   if (files.length === 0) return;
+  const ticket = ++selection;
+  opening++;
+  // The worker owns one recording. Finish its companion files and page setup before replacing it.
+  const run = () => readFiles(files, allowTruncated);
+  openQueue = openQueue.then(run, run).finally(() => {
+    opening--;
+    if (ticket === selection) setBusy(false);
+    pump();
+  });
+  return openQueue;
+}
+
+async function readFiles(files: File[], allowTruncated: boolean) {
   showError(null);
   setBusy(true);
   // The worker has the file before the page is set up, so its requests count from here.
@@ -120,7 +135,6 @@ async function openFiles(files: File[], allowTruncated = false) {
     // Not a settings change: if the current filters were announced, they stay announced (no repeat on the next pan).
     if (S.announcedGen === S.settingsGen) S.announcedGen++;
     S.settingsGen++;
-    opening++;
     try {
       info = await eeg.open(sorted[0], { requireSignals: true, allowTruncated });
     } catch (e) {
@@ -153,10 +167,6 @@ async function openFiles(files: File[], allowTruncated = false) {
     } else {
       showError(msg);
     }
-  } finally {
-    setBusy(false);
-    if (opening > 0) opening--;
-    pump();
   }
 }
 
@@ -165,6 +175,7 @@ function sorted0Name(files: File[]) {
 }
 
 async function openSample(key: string) {
+  const ticket = ++selection;
   const s = SAMPLES[key];
   closeMenu();
   setBusy(true);
@@ -176,8 +187,9 @@ async function openSample(key: string) {
         return new File([await r.blob()], name);
       }),
     );
-    await openFiles(files);
+    if (ticket === selection) await openFiles(files);
   } catch (e) {
+    if (ticket !== selection) return;
     showError((e as Error).message);
     setBusy(false);
   }
@@ -191,6 +203,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   fileNotes = notes;
   S.start = 0;
   S.win = null;
+  specTicket++;
   S.spec = null;
   S.specImage = null;
   S.rescale = true;
@@ -682,6 +695,11 @@ let specTicket = 0;
 async function loadSpectrogram() {
   if (!S.info) return;
   const ticket = ++specTicket;
+  // Never label a previous channel's power or frequency scale with the new selection.
+  S.spec = null;
+  S.specImage = null;
+  renderAxes();
+  drawChart();
   const derivation = Number($<HTMLSelectElement>('spec-channel').value) || 0;
   const c = S.channels[derivation];
   if (!c) return;
@@ -1021,10 +1039,12 @@ tracesWrap.addEventListener('pointermove', (e) => {
   }
   draw();
 });
-tracesWrap.addEventListener('pointerup', () => {
+function endDrag() {
   drag = null;
   tracesWrap.classList.remove('dragging');
-});
+}
+tracesWrap.addEventListener('pointerup', endDrag);
+tracesWrap.addEventListener('pointercancel', endDrag);
 tracesWrap.addEventListener('pointerleave', () => {
   if (drag) return;
   S.cursorX = null;
@@ -1087,6 +1107,7 @@ depthCanvas.addEventListener('pointermove', (e) => {
   if (depthDrag) goTo(snapped(depthToTime(e.clientX) - depthDrag.offset));
 });
 depthCanvas.addEventListener('pointerup', () => (depthDrag = null));
+depthCanvas.addEventListener('pointercancel', () => (depthDrag = null));
 depthCanvas.addEventListener('keydown', (e) => {
   if (!S.info) return;
   const big = S.info.duration / 20;
