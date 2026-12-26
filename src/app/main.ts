@@ -796,10 +796,13 @@ function annotationFact() {
   return parts.join(', ');
 }
 
-/** Every row is a button on the page, so a very long list is cut here. */
+/** Every row is a button on the page, so a very long list is shown in pages of this size. */
 const LIST_ROWS = 5000;
+let annPage = 0;
 
-function renderAnnotations() {
+/** Shows one page of the list. Whatever changes the marks starts again at the first page. */
+function renderAnnotations(page = 0) {
+  annPage = page;
   const list = $('ann-list');
   list.innerHTML = '';
   const items = S.annotations.filter((a) => S.showStageMarks || stageOf(a.text) === null);
@@ -807,6 +810,12 @@ function renderAnnotations() {
   $('ann-count').textContent = String(S.annotations.length);
   $('ann-stages').closest('label')!.hidden = stages === 0;
   $('ann-stages-label').textContent = `Show the ${stages} sleep stage marks`;
+  const from = page * LIST_ROWS;
+  const to = Math.min(from + LIST_ROWS, items.length);
+  $('ann-pager').hidden = items.length <= LIST_ROWS;
+  $('ann-range').textContent = `${from + 1} to ${to} of ${items.length}`;
+  $<HTMLButtonElement>('ann-prev').disabled = page === 0;
+  $<HTMLButtonElement>('ann-next').disabled = to === items.length;
   if (items.length === 0) {
     if (stages === 0) {
       const p = document.createElement('p');
@@ -816,7 +825,7 @@ function renderAnnotations() {
     }
     return;
   }
-  for (const a of items.slice(0, LIST_ROWS)) {
+  for (const a of items.slice(from, to)) {
     const li = document.createElement('li');
     const b = document.createElement('button');
     b.type = 'button';
@@ -838,12 +847,15 @@ function renderAnnotations() {
     li.append(b);
     list.append(li);
   }
-  if (items.length > LIST_ROWS) {
-    const p = document.createElement('p');
-    p.className = 'ann-empty';
-    p.textContent = `The list holds the first ${LIST_ROWS} of ${items.length}. The traces show every mark.`;
-    list.append(p);
-  }
+}
+
+function turnAnnotationPage(step: 1 | -1) {
+  renderAnnotations(annPage + step);
+  $('pane-ann').scrollTop = 0;
+  // A button that was just disabled drops the keyboard focus.
+  const [used, other] = step === 1 ? ['ann-next', 'ann-prev'] : ['ann-prev', 'ann-next'];
+  if ($<HTMLButtonElement>(used).disabled) $(other).focus();
+  draw();
 }
 
 function markCurrentAnnotations(start: number, duration: number) {
@@ -1014,6 +1026,8 @@ $('ann-stages').addEventListener('change', (e) => {
   renderAnnotations();
   draw();
 });
+$('ann-prev').addEventListener('click', () => turnAnnotationPage(-1));
+$('ann-next').addEventListener('click', () => turnAnnotationPage(1));
 $('settings-toggle').addEventListener('click', () => {
   const c = $('controls');
   const open = !c.classList.contains('open');
