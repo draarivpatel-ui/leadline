@@ -619,7 +619,7 @@ function draw() {
   $('clock').textContent = clockAt(view.start);
   $('clock').title = `${hms(view.start)} after the recording start`;
   $('gain-out').textContent = `${S.gain >= 10 ? S.gain.toFixed(0) : S.gain.toFixed(1)}x`;
-  depthCanvas.setAttribute('aria-valuemax', String(Math.round(S.info.duration)));
+  depthCanvas.setAttribute('aria-valuemax', String(Math.round(lastStart())));
   depthCanvas.setAttribute('aria-valuenow', String(Math.round(S.start)));
   depthCanvas.setAttribute('aria-valuetext', clockAt(S.start));
   markCurrentAnnotations(view.start, view.duration);
@@ -850,9 +850,12 @@ function clockAt(t: number) {
 }
 
 /* ---------------- navigation ---------------- */
+function lastStart() {
+  return Math.max(0, (S.info?.duration ?? 0) - S.span);
+}
+
 function clampStart(t: number) {
-  const max = Math.max(0, (S.info?.duration ?? 0) - S.span);
-  return Math.min(max, Math.max(0, t));
+  return Math.min(lastStart(), Math.max(0, t));
 }
 
 function goTo(t: number) {
