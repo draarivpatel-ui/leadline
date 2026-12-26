@@ -346,7 +346,7 @@ async function pump() {
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
       if (S.rescale) autoscale(win);
-      else updateOffsets(win, true);
+      else updateOffsets(win);
       served = ticket;
       announceSkipped(win, gen);
       draw();
@@ -391,8 +391,8 @@ function robust(c: WindowResult['channels'][number]) {
     for (const v of c.data) if (!Number.isNaN(v)) mids.push(v);
   }
   if (mids.length === 0) return { median: 0, spread: 1, peak: 1 };
-  const sorted = [...mids].sort((a, b) => a - b);
-  const median = sorted[Math.floor(sorted.length / 2)];
+  mids.sort((a, b) => a - b);
+  const median = mids[Math.floor(mids.length / 2)];
   if (c.mode === 'minmax') {
     for (let i = 0; i < c.columns; i++) {
       const a = c.data[2 * i];
@@ -403,8 +403,8 @@ function robust(c: WindowResult['channels'][number]) {
     for (const v of mids) amps.push(Math.abs(v - median));
   }
   amps.sort((a, b) => a - b);
-  const spread = amps[Math.floor(amps.length * 0.98)] || amps[amps.length - 1] || 1;
   const peak = amps[amps.length - 1] || 1;
+  const spread = amps[Math.floor(amps.length * 0.98)] || peak;
   return { median, spread, peak };
 }
 
@@ -424,8 +424,8 @@ function autoscale(win: WindowResult) {
     const r = robust(c);
     S.offsets[i] = r.median;
     S.tight[i] = !isEegLike(c);
-    S.scales[i] = S.tight[i] ? r.peak * 1.1 || 1 : nice(r.spread || 1);
-    if (isEegLike(c)) byUnit.set(c.unit, [...(byUnit.get(c.unit) ?? []), i]);
+    S.scales[i] = S.tight[i] ? r.peak * 1.1 : nice(r.spread);
+    if (!S.tight[i]) byUnit.set(c.unit, [...(byUnit.get(c.unit) ?? []), i]);
   });
   for (const ids of byUnit.values()) {
     const s = ids.map((i) => S.scales[i]).sort((a, b) => a - b);
@@ -436,11 +436,11 @@ function autoscale(win: WindowResult) {
 }
 
 /** Re-centres every channel on the new window; slow non-EEG channels are also re-fitted to their row. */
-function updateOffsets(win: WindowResult, refitTight = false) {
+function updateOffsets(win: WindowResult) {
   win.channels.forEach((c, i) => {
     const r = robust(c);
     S.offsets[i] = r.median;
-    if (refitTight && S.tight[i]) S.scales[i] = r.peak * 1.1 || 1;
+    if (S.tight[i]) S.scales[i] = r.peak * 1.1;
   });
 }
 
