@@ -115,3 +115,104 @@ describe('readTime', () => {
     expect(r.data.length).toBeLessThanOrEqual(Math.ceil((2.4 - r.t0) * 4));
   });
 });
+
+// Integer ticks keep window edges exact in both the fixture and reference.
+const ticksPerSecond = 128;
+const rates = [1, 2, 4, 8];
+const physicalOffset = 8;
+
+function seededInt(seed: number) {
+  let state = seed >>> 0;
+  return (limit: number) => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return Math.floor(state * limit / 2 ** 32);
+  };
+}
+
+function referenceRead(
+  onsets: number[], records: number[][], rate: number, start: number, end: number,
+) {
+  const step = ticksPerSecond / rate;
+  let anchor = onsets[0];
+  for (const onset of onsets) {
+    if (onset <= start) anchor = onset;
+  }
+  let firstTick = anchor;
+  while (firstTick < start) firstTick += step;
+  while (firstTick - step >= start) firstTick -= step;
+
+  // Place every generated record on the grid, even if its actual onset falls after the window.
+  const placed = onsets.map((onset) => anchor + Math.round((onset - anchor) / step) * step);
+  const data: number[] = [];
+  const breaks: number[] = [];
+  for (let tick = firstTick; tick < end; tick += step) {
+    let value = Number.NaN;
+    for (const [index, onset] of placed.entries()) {
+      const sample = (tick - onset) / step;
+      if (sample >= 0 && sample < records[index].length) {
+        value = records[index][sample] + physicalOffset;
+      }
+      if (sample === 0 && index > 0 && tick > firstTick &&
+          onsets[index] - onsets[index - 1] > ticksPerSecond + ticksPerSecond / (2 * rates[3])) {
+        breaks.push(data.length);
+      }
+    }
+    data.push(value);
+  }
+  return { t0: firstTick / ticksPerSecond, sampleRate: rate, data, breaks };
+}
+
+const readCases = (['EDF', 'BDF'] as const).flatMap((format) =>
+  [0x13579bdf, 0x2468ace0, 0x7ed14355, 0xf81d0ceb].map((seed) => ({ format, seed })));
+
+describe('seeded discontinuous recordings', () => {
+  it.each(readCases)('$format+D matches a linear reader (seed $seed)', async ({ format, seed }) => {
+    const random = seededInt(seed);
+    const count = 5 + random(4);
+    const onsets = [0, ticksPerSecond + 9 + random(7)];
+    while (onsets.length < count) {
+      const gaps = [0, 1 + random(7), 9 + random(23), 64 + random(192)];
+      onsets.push(onsets[onsets.length - 1] + ticksPerSecond + gaps[random(gaps.length)]);
+    }
+    const bdf = format === 'BDF';
+    const range = bdf ? 2 ** 23 : 2 ** 15;
+    const values = rates.map((rate) => Array.from({ length: count }, () =>
+      Array.from({ length: rate }, () => random(2 * range) - range)));
+    const rec = await EdfRecording.open(synthSource({
+      format, reserved: bdf ? 'BDF+D' : 'EDF+D', recordCount: count,
+      signals: [
+        ...rates.map((rate, index) => ({
+          ...eegSignal(rate, values[index]), label: 'Signal ' + rate,
+          pmin: -range + physicalOffset, pmax: range - 1 + physicalOffset,
+        })),
+        annotationSignal(onsets.map((tick) => '+' + tick / ticksPerSecond + '\x14\x14\x00'), bdf),
+      ],
+    }));
+
+    const picked = random(count - 1);
+    const slices = [[0, count], [count - 1, 1], [picked, 1 + random(count - picked)]];
+    for (const [channel, records] of values.entries()) {
+      for (const [first, length] of slices) {
+        const digital = await rec.readDigital(channel, first, length);
+        expect(Array.from(digital), 'digital channel ' + channel + ', record ' + first)
+          .toEqual(records.slice(first, first + length).flat());
+      }
+    }
+
+    const end = onsets[count - 1] + ticksPerSecond;
+    const windows = [[-3, end + 3], [end + 1, end + 129], [0, onsets[1] - 1]];
+    for (const onset of onsets) {
+      windows.push([onset - (1 + random(83)), onset + (1 + random(19))]);
+      windows.push([onset + 1 + random(19), onset + ticksPerSecond - (1 + random(29))]);
+    }
+    const channels = rates.map((_, index) => index);
+    for (const [start, stop] of windows) {
+      const actual = await rec.readTime(channels, start / ticksPerSecond, stop / ticksPerSecond);
+      for (const [channel, rate] of rates.entries()) {
+        const { data, ...grid } = actual[channel];
+        expect({ ...grid, data: Array.from(data) }, 'time channel ' + channel + ', ticks [' + start + ', ' + stop + ')')
+          .toEqual(referenceRead(onsets, values[channel], rate, start, stop));
+      }
+    }
+  });
+});
