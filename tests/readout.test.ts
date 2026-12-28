@@ -19,3 +19,10 @@ it('shows noise around zero as zero, and never an exponent', () => {
   expect(fmtVal(0.1, 'mV')).toBe('0.10 mV');
   expect(fmtVal(-0, 'V')).toBe('0.00 V');
 });
+
+it('keeps the fallback decimals for a unit spelled like an object property', () => {
+  // toString and valueOf fit the 8-byte unit field and sit on Object.prototype, so a plain object lookup
+  // reads them as functions and the decimals become NaN instead of the fallback two.
+  expect(fmtVal(0.05, 'toString')).toBe('0.05 toString');
+  expect(fmtVal(0.05, 'valueOf')).toBe('0.05 valueOf');
+});

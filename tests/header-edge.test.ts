@@ -108,6 +108,15 @@ describe('record bookkeeping', () => {
     expect(h.warnings.some((w) => /still recording/.test(w))).toBe(true);
   });
 
+  it('does not read complete records beyond the header count, and says how many there are', async () => {
+    const signals = [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])];
+    for (const [recordCount, words] of [[1, '2 more records'], [2, '1 more record']] as const) {
+      const h = await open({ signals, recordCount, records: 3 });
+      expect(h.recordCount).toBe(recordCount);
+      expect(h.warnings).toEqual([`The file has ${(3 - recordCount) * 8} bytes after its last data record, enough for ${words} than the header counts; they are ignored.`]);
+    }
+  });
+
   it('rejects a record count below -1', async () => {
     await expect(code(open({ signals: [eegSignal(4)], recordCount: -5, records: 0 }))).resolves.toBe('BAD_FIELD');
   });
