@@ -707,7 +707,7 @@ it('shows the complete records a switched-off recorder left beyond the header co
   const facts = v.get('facts').options.map((c) => c.textContent);
   expect(facts[facts.indexOf('Records') + 1]).toBe('3 of 1 s');
   const notes = v.get('notes').options.map((n) => n.textContent).join('\n');
-  expect(notes).toContain('The header counts 1 data record but the file holds 3 complete ones');
+  expect(notes).toContain('The header counts 1 data record, but 3 complete ones were found and read.');
 });
 
 it('names a unit spelled like an object property as itself on the row label', async () => {

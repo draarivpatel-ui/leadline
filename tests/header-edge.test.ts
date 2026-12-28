@@ -109,19 +109,18 @@ describe('record bookkeeping', () => {
   });
 
   it('reads complete records beyond the header count, with a warning', async () => {
-    // A recorder that was switched off never updated the header (EDF+ item 10 asks for the correct count once
-    // the file is closed), so the file can hold more complete records than the header counts.
+    // A recorder that was switched off never wrote the final count.
     const h = await open({ signals: [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])], recordCount: 1, records: 3 });
     expect(h.recordCount).toBe(3);
     expect(h.recordCountInHeader).toBe(1);
-    expect(h.warnings.some((w) => /header counts 1 data record but the file holds 3 complete ones/.test(w))).toBe(true);
+    expect(h.warnings.some((w) => /header counts 1 data record, but 3 complete ones were found and read/.test(w))).toBe(true);
   });
 
   it('reads complete records on disk when the header counts none', async () => {
     const h = await open({ signals: [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8]])], recordCount: 0, records: 2 });
     expect(h.recordCount).toBe(2);
     expect(h.recordCountInHeader).toBe(0);
-    expect(h.warnings.some((w) => /header counts 0 data records but the file holds 2 complete ones/.test(w))).toBe(true);
+    expect(h.warnings.some((w) => /header counts 0 data records, but 2 complete ones were found and read/.test(w))).toBe(true);
   });
 
   it('rejects a record count below -1', async () => {

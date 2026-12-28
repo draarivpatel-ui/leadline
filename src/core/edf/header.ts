@@ -156,6 +156,11 @@ function subfields(raw: string, count: number): string[] {
   return [...head, parts.slice(count - 1).join(' ')];
 }
 
+/** The note for a file that holds more complete records than its header counts. */
+export function extraRecords(counted: number, found: number): string {
+  return `The header counts ${counted} data ${counted === 1 ? 'record' : 'records'}, but ${found} complete ${found === 1 ? 'one was' : 'ones were'} found and read.`;
+}
+
 /** Reads and validates the header. Throws EdfError on anything that would make the data unreadable. */
 export async function parseHeader(source: ByteSource, options: ParseOptions = {}): Promise<EdfHeader> {
   const warnings: string[] = [];
@@ -301,12 +306,10 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     recordCount = available;
     warnings.push(`The file is truncated; only ${available} of ${recordCountInHeader} data records are read.`);
   } else if (available > recordCountInHeader) {
-    // EDF+ item 10 asks for the correct count once the file is closed; a recorder that was switched off never
-    // updated the header, so the file can hold more complete records than it counts. Read them and say so.
+    // A recorder that was switched off never wrote the final count, so the complete records after it are read too.
+    // EdfRecording leaves out the ones without a valid start time.
     recordCount = available;
-    warnings.push(
-      `The header counts ${recordCountInHeader} data ${recordCountInHeader === 1 ? 'record' : 'records'} but the file holds ${available} complete ${available === 1 ? 'one' : 'ones'}; all are read.`,
-    );
+    warnings.push(extraRecords(recordCountInHeader, available));
   } else {
     const extra = source.size - headerBytes - recordCountInHeader * recordBytes;
     if (extra > 0) warnings.push(`The file has ${extra} bytes after its last data record; they are ignored.`);
