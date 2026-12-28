@@ -3,7 +3,7 @@
  * samples. Data records are read with one byte-range read per window, never the whole file.
  */
 import { EdfError } from './errors';
-import { extraRecords, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
+import { parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
 import type { ByteSource } from './source';
 import { parseTals, type Annotation } from './tal';
 
@@ -70,9 +70,9 @@ export class EdfRecording {
 
   static async open(source: ByteSource, options: OpenOptions = {}): Promise<EdfRecording> {
     const header = await parseHeader(source, options);
-    let warnings = [...header.warnings];
-    let n = header.recordCount;
-    let onsets = new Float64Array(n);
+    const warnings = [...header.warnings];
+    const n = header.recordCount;
+    const onsets = new Float64Array(n);
     const annotations: Annotation[] = [];
     const annSignals = header.signals.filter((s) => s.isAnnotation);
 
@@ -82,26 +82,18 @@ export class EdfRecording {
       const perChunk = Math.max(1, Math.floor((options.scanChunkBytes ?? 8 << 20) / header.recordBytes));
       let missing = 0;
       const problemSet = new Set<string>();
-      const eps = contiguityTolerance(header);
-      const counted = header.recordCountInHeader;
       for (let r0 = 0; r0 < n; r0 += perChunk) {
         const count = Math.min(perChunk, n - r0);
         const bytes = await source.read(header.headerBytes + r0 * header.recordBytes, count * header.recordBytes);
         for (let k = 0; k < count; k++) {
           const rec = bytes.subarray(k * header.recordBytes, (k + 1) * header.recordBytes);
-          const lists = annSignals.map((s, si) => parseTals(rec.subarray(s.byteOffset, s.byteOffset + s.samplesPerRecord * header.bytesPerSample), si === 0));
-          const onset = lists[0].recordOnset;
-          const r = r0 + k;
-          // After the count in the header, only a record with a start time that follows is one. The rest can be
-          // anything, such as space that was set aside or an older recording.
-          if (counted >= 0 && r >= counted && (onset === null || (r > 0 && onset < onsets[r - 1] + header.recordDuration - eps))) {
-            n = r;
-            break;
-          }
-          for (const res of lists) {
+          let onset: number | null = null;
+          annSignals.forEach((s, si) => {
+            const res = parseTals(rec.subarray(s.byteOffset, s.byteOffset + s.samplesPerRecord * header.bytesPerSample), si === 0);
+            if (si === 0) onset = res.recordOnset;
             for (const a of res.annotations) annotations.push(a);
             for (const p of res.problems) problemSet.add(p);
-          }
+          });
           if (onset === null) {
             missing++;
             onsets[r0 + k] = r0 + k === 0 ? 0 : onsets[r0 + k - 1] + header.recordDuration;
@@ -111,14 +103,6 @@ export class EdfRecording {
         }
         options.onProgress?.(Math.min(1, (r0 + count) / n));
       }
-      if (n < header.recordCount) {
-        warnings = warnings.filter((w) => w !== extraRecords(counted, header.recordCount));
-        if (n > counted) warnings.push(extraRecords(counted, n));
-        const rest = source.size - header.headerBytes - n * header.recordBytes;
-        warnings.push(`The file has ${rest} bytes after its last data record; they are ignored.`);
-        header.recordCount = n;
-        onsets = onsets.slice(0, n);
-      }
       for (const p of problemSet) warnings.push(p);
       if (missing > 0) {
         if (header.discontinuous) {
@@ -126,6 +110,7 @@ export class EdfRecording {
         }
         warnings.push(`${missing} data records have no time-keeping annotation; contiguous timing was assumed for them.`);
       }
+      const eps = contiguityTolerance(header);
       if (!header.discontinuous && header.recordDuration > 0) {
         let gaps = 0;
         for (let r = 1; r < n; r++) {

@@ -115,9 +115,7 @@ onset is within half a sample of the fastest signal (at least 1e-7 s) of the pre
 | `NO_TIMEKEEPING` | an EDF+/BDF+ file with no annotation signal, or EDF+D records without time-keeping |
 | `BAD_TAL` | records that go back in time |
 
-Warnings (opens, but says so): record count -1 (count taken from the file size), more complete records than
-the header counts (a recorder that was switched off never wrote the final count; in a file with start times only the
-records that follow in time are read), bytes after the last record,
+Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
 digital range wider than the sample width, EDF+ recording field without `Startdate`, malformed TALs.
 
 ## 6. Signal processing

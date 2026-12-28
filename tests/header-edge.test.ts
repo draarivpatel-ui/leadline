@@ -108,19 +108,13 @@ describe('record bookkeeping', () => {
     expect(h.warnings.some((w) => /still recording/.test(w))).toBe(true);
   });
 
-  it('reads complete records beyond the header count, with a warning', async () => {
-    // A recorder that was switched off never wrote the final count.
-    const h = await open({ signals: [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])], recordCount: 1, records: 3 });
-    expect(h.recordCount).toBe(3);
-    expect(h.recordCountInHeader).toBe(1);
-    expect(h.warnings.some((w) => /header counts 1 data record, but 3 complete ones were found and read/.test(w))).toBe(true);
-  });
-
-  it('reads complete records on disk when the header counts none', async () => {
-    const h = await open({ signals: [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8]])], recordCount: 0, records: 2 });
-    expect(h.recordCount).toBe(2);
-    expect(h.recordCountInHeader).toBe(0);
-    expect(h.warnings.some((w) => /header counts 0 data records, but 2 complete ones were found and read/.test(w))).toBe(true);
+  it('does not read complete records beyond the header count, and says how many there are', async () => {
+    const signals = [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]])];
+    for (const [recordCount, words] of [[1, '2 more records'], [2, '1 more record']] as const) {
+      const h = await open({ signals, recordCount, records: 3 });
+      expect(h.recordCount).toBe(recordCount);
+      expect(h.warnings).toEqual([`The file has ${(3 - recordCount) * 8} bytes after its last data record, enough for ${words} than the header counts; they are ignored.`]);
+    }
   });
 
   it('rejects a record count below -1', async () => {

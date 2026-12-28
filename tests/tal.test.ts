@@ -115,39 +115,3 @@ describe('TALs inside a recording', () => {
     expect(hits.length).toBe(1);
   });
 });
-
-describe('records after the count in the header', () => {
-  const open = (reserved: string, tals: string[], recordCount: number) =>
-    EdfRecording.open(synthSource({
-      reserved,
-      signals: [eegSignal(4, tals.map((_, r) => [r, r, r, r])), annotationSignal(tals)],
-      recordCount,
-      records: tals.length,
-    }));
-  const at = (t: number, text = '') => `+${t}\x14\x14\x00${text && `+${t}\x14${text}\x14\x00`}`;
-
-  it.each(['EDF+C', 'EDF+D'])('reads the ones whose start times follow in %s', async (reserved) => {
-    const rec = await open(reserved, [at(0), at(1), at(2, 'Late')], 1);
-    expect(rec.header.recordCount).toBe(3);
-    expect(Array.from(rec.recordOnsets)).toEqual([0, 1, 2]);
-    expect(rec.annotations.map((a) => a.text)).toEqual(['Late']);
-    expect(rec.warnings).toEqual(['The header counts 1 data record, but 3 complete ones were found and read.']);
-  });
-
-  it.each(['EDF+C', 'EDF+D'])('stops at the first one that is no record in %s', async (reserved) => {
-    // An older recording that was left in the file, and space that was set aside and never written.
-    for (const rest of [[at(0, 'Old'), at(1)], ['', '']]) {
-      const some = await open(reserved, [at(0), at(1), at(2), ...rest], 2);
-      expect(some.header.recordCount).toBe(3);
-      expect(some.duration).toBe(3);
-      expect(some.annotations).toEqual([]);
-      expect(some.warnings[0]).toBe('The header counts 2 data records, but 3 complete ones were found and read.');
-      expect(some.warnings[1]).toMatch(/^The file has \d+ bytes after its last data record; they are ignored\.$/);
-
-      const none = await open(reserved, [at(0), at(1), ...rest], 2);
-      expect(none.header.recordCount).toBe(2);
-      expect(none.warnings).toHaveLength(1);
-      expect(none.warnings[0]).toMatch(/they are ignored/);
-    }
-  });
-});

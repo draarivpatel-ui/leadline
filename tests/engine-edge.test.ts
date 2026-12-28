@@ -18,13 +18,6 @@ describe('open guards', () => {
     }
   });
 
-  it('opens the complete records on disk when the header counts none', async () => {
-    // A recorder switched off before it wrote the count leaves 0 in the header; the records are still there.
-    const e = await Engine.open(synthSource({ signals: [eegSignal(4, [[1, 2, 3, 4], [5, 6, 7, 8]])], recordCount: 0, records: 2 }));
-    expect(e.info().recordCount).toBe(2);
-    expect(e.info().duration).toBe(2);
-  });
-
   it('refuses a file with neither signals nor annotations', async () => {
     // A complete record can contain just a time stamp without any annotation text.
     for (const tals of [[], ['+0\x14\x14\x00']]) {
