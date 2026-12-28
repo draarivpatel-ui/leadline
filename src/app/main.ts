@@ -482,7 +482,11 @@ function updateOffsets(win: WindowResult) {
 
 /* ---------------- labels and units ---------------- */
 const UNIT: Record<string, string> = { uV: '\u00b5V', UV: '\u00b5V', uv: '\u00b5V', mV: 'mV', mv: 'mV', V: 'V', degC: '\u00b0C', DegC: '\u00b0C', degc: '\u00b0C' };
-const unitOf = (u: string) => UNIT[unitKey(u)] ?? u;
+/** Own keys only: a unit spelled like an Object prototype property (toString, valueOf) must read as itself. */
+const unitOf = (u: string) => {
+  const key = unitKey(u);
+  return Object.hasOwn(UNIT, key) ? UNIT[key] : u;
+};
 /** File labels as shown: trailing padding dots (PhysioNet motor imagery) trimmed; the title keeps the original. */
 const shown = (label: string) => label.replace(/\.+$/, '');
 
