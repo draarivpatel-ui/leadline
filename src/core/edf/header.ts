@@ -300,6 +300,13 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     }
     recordCount = available;
     warnings.push(`The file is truncated; only ${available} of ${recordCountInHeader} data records are read.`);
+  } else if (available > recordCountInHeader) {
+    // EDF+ item 10 asks for the correct count once the file is closed; a recorder that was switched off never
+    // updated the header, so the file can hold more complete records than it counts. Read them and say so.
+    recordCount = available;
+    warnings.push(
+      `The header counts ${recordCountInHeader} data ${recordCountInHeader === 1 ? 'record' : 'records'} but the file holds ${available} complete ${available === 1 ? 'one' : 'ones'}; all are read.`,
+    );
   } else {
     const extra = source.size - headerBytes - recordCountInHeader * recordBytes;
     if (extra > 0) warnings.push(`The file has ${extra} bytes after its last data record; they are ignored.`);

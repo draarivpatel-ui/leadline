@@ -688,3 +688,23 @@ it('measures a quiet but real signal on the first window and keeps it', async ()
   await v.whenIdle();
   expect(v.state.scales).toEqual([5, 5]);
 });
+
+it('shows the complete records a switched-off recorder left beyond the header count', async () => {
+  const v = await viewer();
+  // The header counts 1 record but 3 complete ones are on disk, as after a recorder was switched off.
+  const row = { unit: 'uV', spr: 4, pmin: -100, pmax: 100, dmin: -32768, dmax: 32767 };
+  const data = synthBytes({
+    recordCount: 1,
+    records: 3,
+    signals: [{ ...row, label: 'C3', records: [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]] }],
+  });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'stopped.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(v.state.info.recordCount).toBe(3);
+  const facts = v.get('facts').options.map((c) => c.textContent);
+  expect(facts[facts.indexOf('Records') + 1]).toBe('3 of 1 s');
+  const notes = v.get('notes').options.map((n) => n.textContent).join('\n');
+  expect(notes).toContain('The header counts 1 data record but the file holds 3 complete ones');
+});
