@@ -198,6 +198,7 @@ export class EdfRecording {
       const s = h.signals[i];
       const fs = s.sampleRate;
       const spr = s.samplesPerRecord;
+      const { bitValue, offset } = s;
       // A margin before gridAt may start a fraction of a sample early, so that rounding never drops its first sample.
       const startIdx = t0 < gridAt ? Math.floor((t0 - anchor) * fs + GRID_TOLERANCE) : Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
@@ -205,17 +206,18 @@ export class EdfRecording {
       const out = new Float32Array(len).fill(Number.NaN);
       const breaks: number[] = [];
       for (let r = first; r <= last; r++) {
-        const rec = bytes.subarray((r - first) * h.recordBytes, (r - first + 1) * h.recordBytes);
         const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
         if (r > first && k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) {
           breaks.push(k0);
         }
-        const view = new DataView(rec.buffer, rec.byteOffset + s.byteOffset, spr * h.bytesPerSample);
-        for (let j = 0; j < spr; j++) {
-          const k = k0 + j;
-          if (k < 0) continue;
-          if (k >= len) break;
-          out[k] = s.bitValue * (s.offset + sampleAt(view, j, h.bytesPerSample));
+        // Straight from the bytes: a page can hold tens of millions of samples, and a DataView for each record is slow.
+        const k1 = Math.min(len, k0 + spr);
+        let k = Math.max(0, k0);
+        let p = (r - first) * h.recordBytes + s.byteOffset + (k - k0) * h.bytesPerSample;
+        if (h.bytesPerSample === 2) {
+          for (; k < k1; k++, p += 2) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8)) << 16) >> 16));
+        } else {
+          for (; k < k1; k++, p += 3) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16)) << 8) >> 8));
         }
       }
       return { t0: gridT0, sampleRate: fs, data: out, breaks };
