@@ -375,7 +375,7 @@ async function pump() {
     if (gen === S.settingsGen && ticket === wanted) {
       served = ticket;
       S.win = null;
-      showToast((e as Error).message);
+      if (!sayUnreadable(e)) showToast((e as Error).message);
       draw();
     }
   } finally {
@@ -764,7 +764,7 @@ async function loadSpectrogram() {
     if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
     S.spec = null;
     S.specImage = null;
-    showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
+    if (!sayUnreadable(e)) showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
   }
   renderAxes();
   drawChart();
@@ -947,6 +947,13 @@ function showToast(msg: string, action?: Action) {
   } else {
     toastTimer = window.setTimeout(() => (el.hidden = true), 5000);
   }
+}
+
+/** The chart stays empty until the file is opened again, so the reason stays too. */
+function sayUnreadable(e: unknown) {
+  if ((e as { code?: string }).code !== 'UNREADABLE') return false;
+  showToast(`${S.info!.fileName}: ${(e as Error).message} Open it again to go on.`, { label: 'Open', run: () => $('file-input').click() });
+  return true;
 }
 
 function actionButton(a: Action, close: () => void) {
