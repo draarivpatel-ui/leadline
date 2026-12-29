@@ -3,6 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { EdfError } from '../src/core/edf/errors';
 import { parseHeader } from '../src/core/edf/header';
+import { EdfRecording } from '../src/core/edf/recording';
 import { bytesSource } from '../src/core/edf/source';
 import { Engine } from '../src/core/engine';
 import { annotationSignal, eegSignal, synthBytes, synthSource, type SynthSignal } from './synth';
@@ -77,8 +78,11 @@ describe('signal field validation', () => {
     await expect(code(parseHeader(one({ spr: -2 })))).resolves.toBe('BAD_SIGNAL');
   });
 
-  it('rejects a digital maximum below the minimum', async () => {
-    await expect(code(parseHeader(one({ dmin: 100, dmax: 50 })))).resolves.toBe('BAD_SIGNAL');
+  it('reads a digital maximum below the minimum as a negative gain', async () => {
+    // CAP Sleep Database n12.edf: physical -50 to 50, digital 410 to -410.
+    const rec = await EdfRecording.open(synthSource({ signals: [{ label: 'CHIN', unit: 'uV', pmin: -50, pmax: 50, dmin: 410, dmax: -410, spr: 3, records: [[410, 0, -410]] }], recordCount: 1, records: 1 }));
+    expect(Array.from(await rec.readPhysical(0, 0, 1), (v) => Number(v.toFixed(9)))).toEqual([-50, 0, 50]);
+    expect(rec.warnings).toEqual(['The digital maximum is below the minimum for: 1 (CHIN). The values follow these limits, with a negative gain.']);
   });
 
   it('rejects equal limits when no other signal is left', async () => {

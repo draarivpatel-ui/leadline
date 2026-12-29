@@ -243,6 +243,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const annotationLabel = bytesPerSample === 2 ? 'EDF Annotations' : 'BDF Annotations';
   const signals: SignalHeader[] = [];
   const unscaled: { name: string; problem: string }[] = [];
+  const reversed: string[] = [];
   let byteOffset = 0;
   for (let i = 0; i < ns; i++) {
     const label = field(base.label, 16, i);
@@ -261,7 +262,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       physicalMax = num(field(base.pmax, 8, i), `physical maximum of ${at}`);
       digitalMin = int(field(base.dmin, 8, i), `digital minimum of ${at}`);
       digitalMax = int(field(base.dmax, 8, i), `digital maximum of ${at}`);
-      if (digitalMax < digitalMin) throw new EdfError('BAD_SIGNAL', `The digital maximum of ${at} is not larger than its minimum.`);
+      if (digitalMax < digitalMin) reversed.push(`${i + 1} (${label || 'no label'})`);
       if (digitalMax === digitalMin) noScale = `The digital maximum of ${at} is not larger than its minimum.`;
       else if (physicalMax === physicalMin) noScale = `The physical minimum and maximum of ${at} are equal.`;
       if (noScale) unscaled.push({ name: `${i + 1} (${label || 'no label'})`, problem: noScale });
@@ -303,6 +304,9 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     const [are, their] = unscaled.length === 1 ? ['signal is', 'its'] : ['signals are', 'their'];
     warnings.push(`${unscaled.length} ${are} not shown, because the limits in the header give ${their} values no scale: ${unscaled.map((s) => s.name).join(', ')}.`);
   }
+
+  // The two pairs of limits still give one straight line, so the values are clear: a gain below 0.
+  if (reversed.length > 0) warnings.push(`The digital maximum is below the minimum for: ${reversed.join(', ')}. The values follow these limits, with a negative gain.`);
 
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
   // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.
