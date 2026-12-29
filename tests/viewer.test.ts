@@ -571,6 +571,29 @@ it('keeps a mostly flat window provisional when a filter pre-echoes a later onse
   expect(scales).toEqual([scales[0], scales[0], scales[0], scales[0]]);
 });
 
+it('does not measure what the filters spread through a whole window before the signal starts', async () => {
+  // PhysioNet's Sleep-EDF telemetry night ST7011J0 is flat for its first 18.6 s. A window of 5 or 10 s then holds only
+  // what the high-pass spreads ahead of the signal, in every column: far above the rounding noise, far below the EEG.
+  const v = await viewer();
+  v.get('hp').value = '0.3';
+  v.get('hp').dispatchEvent(new Event('change'));
+  v.get('span').value = '10';
+  v.get('span').dispatchEvent(new Event('change'));
+  const row = { unit: 'uV', spr: 100, pmin: -100, pmax: 100, dmin: -32768, dmax: 32767 };
+  const flat = Array.from({ length: 20 }, () => Array(100).fill(0));
+  const signal = Array.from({ length: 40 }, () => Array.from({ length: 100 }, (_, i) => Math.round(16384 * Math.sin((2 * Math.PI * 8 * i) / 100))));
+  const data = synthBytes({ records: 60, signals: ['Fpz-Cz', 'Pz-Oz'].map((label) => ({ ...row, label, records: [...flat, ...signal] })) });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'flat-start.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  for (const start of [10, 20, 30, 40]) {
+    v.goTo(start);
+    await v.whenIdle();
+    if (start > 10) expect(v.state.scales, `at ${start} s`).toEqual([50, 50]);
+  }
+});
+
 it('fits a short signal at the end of a flat window, so its waves stay in their rows', async () => {
   const v = await viewer();
   for (const id of ['hp', 'lp', 'notch']) {

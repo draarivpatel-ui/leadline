@@ -97,6 +97,11 @@ export interface ChannelWindow {
   skippedFilters: string[];
   /** Rounding noise the filters can leave on a row that never changes, in its unit. 0 for a row without filters. */
   noise: number;
+  /**
+   * Set when the recorded signal keeps one value for more than 98 percent of the window. The amplitude of a filtered row
+   * (98 percent of its values are below it) is then what the filters spread from a signal further on or back.
+   */
+  still?: boolean;
 }
 
 export interface WindowResult {
@@ -293,9 +298,11 @@ export class Engine {
     // first await: they take the same filters.
     const m = this.montage();
     const rates = [...new Set(chosen.map((d) => d.sampleRate))];
-    const draw = ({ d, x, t0, breaks, skipped, noise }: DerivedRow): ChannelWindow => {
+    const draw = ({ d, x, raw, t0, breaks, skipped, noise }: DerivedRow): ChannelWindow => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
       const channel: ChannelWindow = { label: d.label, unit: d.unit, sampleRate: d.sampleRate, group: d.group, kind: d.kind, ...dec, skippedFilters: skipped, noise };
+      const from = Math.max(0, Math.ceil((req.start - t0) * d.sampleRate - GRID_TOLERANCE));
+      if (isStill(raw, from, Math.min(raw.length, from + Math.round(req.duration * d.sampleRate)))) channel.still = true;
       if (dec.mode === 'raw' && breaks.length) {
         const first = Math.round((dec.t0 - t0) * d.sampleRate);
         channel.breaks = breaks.map((i) => i - first).filter((i) => i > 0 && i < dec.data.length);
@@ -446,7 +453,7 @@ export class Engine {
       const xs = rows.map(unfiltered);
       const { t0: first, breaks = [] } = byId.get(rows[0].plus)!;
       const ys = c?.stages.length ? filterRuns(c.stages, xs, breaks) : xs;
-      rows.forEach((d, k) => out.push(use({ d, x: ys[k], t0: first, breaks, skipped: c ? c.skipped : [], noise: c?.noise ? c.noise * largestOf(xs[k]) : 0 })));
+      rows.forEach((d, k) => out.push(use({ d, x: ys[k], raw: xs[k], t0: first, breaks, skipped: c ? c.skipped : [], noise: c?.noise ? c.noise * largestOf(xs[k]) : 0 })));
       i = end;
     }
     return out;
@@ -484,6 +491,8 @@ export class Engine {
 interface DerivedRow {
   d: Derivation;
   x: Float32Array | Float64Array;
+  /** The same before the filters. */
+  raw: Float32Array | Float64Array;
   /** Time of the first sample. */
   t0: number;
   breaks: number[];
@@ -525,6 +534,27 @@ function runsOf(x: Float32Array | Float64Array, breaks: number[]): [number, numb
     i = j;
   }
   return runs;
+}
+
+/** Whether one value fills more than 98 percent of the samples from `from` to before `end`; those in a gap do not count. */
+function isStill(x: Float32Array | Float64Array, from: number, end: number): boolean {
+  // Majority vote: a value with more than half of the votes is the one that is left.
+  let value = Number.NaN;
+  let votes = 0;
+  for (let k = from; k < end; k++) {
+    if (Number.isNaN(x[k])) continue;
+    if (votes === 0) value = x[k];
+    votes += x[k] === value ? 1 : -1;
+  }
+  if (votes <= 0) return false;
+  let same = 0;
+  let all = 0;
+  for (let k = from; k < end; k++) {
+    if (Number.isNaN(x[k])) continue;
+    all++;
+    if (x[k] === value) same++;
+  }
+  return same > 0.98 * all;
 }
 
 function largestOf(x: Float32Array | Float64Array): number {

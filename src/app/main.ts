@@ -458,8 +458,8 @@ function autoscale(win: WindowResult) {
 function shareScales(win: WindowResult, stats: ReturnType<typeof robust>[]) {
   for (const unit of S.unmeasured) {
     const ids = win.channels.flatMap((c, i) => (!S.tight[i] && unitKey(c.unit) === unit ? [i] : []));
-    // A flat row has no amplitude to contribute, only what the filters leave on it.
-    const steady = ids.filter((i) => stats[i].typical > win.channels[i].noise);
+    // A flat row has no amplitude to contribute, only what the filters leave on it or spread into it.
+    const steady = ids.filter((i) => !win.channels[i].still && stats[i].typical > win.channels[i].noise);
     if (steady.length) S.unmeasured.delete(unit);
     const s = (steady.length ? steady : ids.filter((i) => stats[i].spread > win.channels[i].noise))
       .map((i) => stats[i].spread)
