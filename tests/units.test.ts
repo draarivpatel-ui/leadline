@@ -195,7 +195,11 @@ describe('unitKey', () => {
     expect(unitKey('uV')).toBe('uV');
     expect(unitKey('\u00b5V')).toBe('uV'); // micro sign, as a latin-1 header byte decodes it
     expect(unitKey('\u03bcV')).toBe('uV'); // greek small letter mu
+    expect(unitKey('UV')).toBe('uV');
+    expect(unitKey('uv')).toBe('uV');
     expect(unitKey('mV')).toBe('mV');
+    expect(unitKey('mv')).toBe('mV');
+    expect(unitKey('MV')).toBe('MV'); // could mean megavolt, so it is not grouped with mV
     expect(unitKey('V')).toBe('V');
   });
 });

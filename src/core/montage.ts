@@ -152,7 +152,11 @@ export const DOUBLE_BANANA: [string, string, string][] = [
 
 /** A comparison key for equivalent spellings, without converting between physical units. */
 export function unitKey(unit: string): string {
-  return unit === 'µV' || unit === 'μV' ? 'uV' : unit;
+  // 'UV'/'uv' and 'mv' are the spellings the display table already shows as µV and mV, so they
+  // group with 'uV' and 'mV'. 'MV' stays alone: it could mean megavolt.
+  if (unit === 'µV' || unit === 'μV' || unit === 'UV' || unit === 'uv') return 'uV';
+  if (unit === 'mv') return 'mV';
+  return unit;
 }
 
 export function buildMontages(signals: SignalHeader[]): Montage[] {

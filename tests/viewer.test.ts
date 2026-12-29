@@ -500,6 +500,27 @@ it('shares one scale across the uV and micro-sign spellings of one unit', async 
   expect(v.state.scales[0]).toBeLessThanOrEqual(100);
 });
 
+it('shares one scale across the uV and UV spellings of one unit', async () => {
+  const v = await viewer();
+  // As above, but C4 spells the unit 'UV': both rows display as µV, so they must share one scale
+  // instead of taking scales 10 and 50 as separate groups.
+  const row = { spr: 64, pmin: -100, pmax: 100, dmin: -32768, dmax: 32767 };
+  const wave = (microvolts: number) => {
+    const digital = Math.round((microvolts * 65535) / 200);
+    return Array.from({ length: 64 }, (_, i) => Math.round(digital * Math.sin((2 * Math.PI * 8 * i) / 64)));
+  };
+  const data = synthBytes({ records: 12, signals: [
+    { ...row, label: 'C3', unit: 'uV', records: Array.from({ length: 12 }, () => wave(10)) },
+    { ...row, label: 'C4', unit: 'UV', records: Array.from({ length: 12 }, () => wave(30)) },
+  ] });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'uv-spellings.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(v.state.scales.length).toBe(2);
+  expect(v.state.scales[0]).toBe(v.state.scales[1]);
+});
+
 it('keeps a mostly flat window provisional when a filter pre-echoes a later onset', async () => {
   const v = await viewer();
   // Default display filters (1 Hz high-pass). The zero-phase filter reads ahead into the onset at 20 s and

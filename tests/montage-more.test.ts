@@ -158,7 +158,7 @@ describe('buildMontages', () => {
     expect(bip.derivations.map((d) => d.label)).toEqual(['F3-C3', 'C3-P3', 'P3-O1']);
   });
 
-  it.each([['uV', 'µV'], ['µV', 'μV'], ['μV', 'uV']])('pairs %s with %s and keeps the active unit', (unit, other) => {
+  it.each([['uV', 'µV'], ['µV', 'μV'], ['μV', 'uV'], ['uV', 'UV'], ['uV', 'uv'], ['mV', 'mv']])('pairs %s with %s and keeps the active unit', (unit, other) => {
     const [, bip] = buildMontages([sig(0, 'Fp1', { unit }), sig(1, 'F7', { unit: other })]);
     expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 0, minus: 1, unit }]);
   });
@@ -172,7 +172,7 @@ describe('buildMontages', () => {
     expect(avg.derivations.map((d) => d.unit)).toEqual(units);
   });
 
-  it.each([['uV', 'V'], ['uV', 'mV'], ['mV', 'V'], ['uV', 'UV'], ['uV', 'xV'], ['uV', 'uV ']])('keeps %s separate from %s', (unit, other) => {
+  it.each([['uV', 'V'], ['uV', 'mV'], ['mV', 'V'], ['mV', 'MV'], ['uV', 'xV'], ['uV', 'uV ']])('keeps %s separate from %s', (unit, other) => {
     const [, bip, avg] = buildMontages([sig(0, 'Fp1', { unit }), sig(1, 'F7', { unit: other }), sig(2, 'Cz', { unit })]);
     expect(bip.derivations).toEqual([]);
     expect(avg.averageOf).toEqual([]);
