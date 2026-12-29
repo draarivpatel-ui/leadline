@@ -725,11 +725,7 @@ function renderAxes() {
   // that would push half of it outside the axis and widen the page. Pull it back
   // only as far as needed to keep it inside; labels that already fit stay put.
   const last = tl.lastElementChild as HTMLElement | null;
-  if (!last) return;
-  last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
-  // Pulled back it can reach the label before it. Then that one is enough.
-  const before = last.previousElementSibling;
-  if (before && before.getBoundingClientRect().right + 4 > last.getBoundingClientRect().left) last.remove();
+  if (last) last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
 }
 
 /* ---------------- spectrogram ---------------- */
