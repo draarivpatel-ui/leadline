@@ -12,6 +12,7 @@ vi.mock('../src/app/render', async (load) => ({
 }));
 
 class Control extends EventTarget {
+  checked = false;
   click = vi.fn();
   dataset = {};
   value = '';
@@ -79,6 +80,21 @@ async function viewer() {
   };
   return { ...api, select, get, bytes, current: () => engine.info().fileName };
 }
+
+it('shows the sleep stage marks when the box is still ticked after a reload', async () => {
+  // Firefox restores the box, but the page starts anew and no change is reported to it.
+  const v = await viewer();
+  v.get('ann-stages').checked = true;
+  const bytes = synthBytes({
+    reserved: 'EDF+C', records: 2,
+    signals: [{ label: 'C3', spr: 64 }, annotationSignal(['+0\x14\x14\0+0\x1530\x14Sleep stage W\x14\0', '+1\x14\x14\0'])],
+  });
+  const input = v.get('file-input');
+  input.files = [new File([bytes.slice()], 'night.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(v.get('ann-list').options).toHaveLength(1);
+});
 
 it('activates the file picker from both open buttons', async () => {
   const v = await viewer();

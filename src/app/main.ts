@@ -249,6 +249,8 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.annotations = await eeg.annotations();
   S.hyp = await eeg.hypnogram();
   if (S.hyp.epochs.length === 0) S.hyp = null;
+  // Firefox keeps the tick over a reload.
+  S.showStageMarks = $<HTMLInputElement>('ann-stages').checked;
   if (!S.filtersTouched) setFilterControls(isSleepRecording(S.channels, !!S.hyp) ? SLEEP_FILTERS : EEG_FILTERS);
   await applyFilters(false);
   S.announcedGen = S.settingsGen; // the row marks say it on open; the toast is for changes
