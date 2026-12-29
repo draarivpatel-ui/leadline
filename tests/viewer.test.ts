@@ -18,6 +18,7 @@ class Control extends EventTarget {
   value = '';
   textContent = '';
   title = '';
+  hidden = false;
   files: File[] = [];
   clientWidth = 600;
   clientHeight = 100;
@@ -225,9 +226,31 @@ it('says nothing when a spectrogram is stopped, and says when one fails', async 
   await vi.waitFor(() => expect(make).toHaveBeenCalledOnce());
   await setImmediate();
   expect(v.get('busy').textContent).not.toMatch(/spectrogram/);
+  expect(v.get('spec-empty').hidden).toBe(true);
   make.mockRejectedValueOnce(new Error('The drive is gone.'));
   v.get('spec-channel').dispatchEvent(new Event('change'));
   await vi.waitFor(() => expect(v.get('busy').textContent).toBe('No spectrogram for C3: The drive is gone.'));
+  expect(v.get('spec-empty').hidden).toBe(false);
+  expect(v.get('spec-empty').textContent).toBe('The spectrogram could not be computed.');
+});
+
+it('keeps saying when a spectrogram has too few samples to compute', async () => {
+  const v = await viewer();
+  const data = synthBytes({
+    recordCount: 5,
+    recordDuration: 100,
+    signals: [{ label: 'Temp', unit: 'uV', spr: 1, records: Array.from({ length: 5 }, (_, r) => [r * 1000]) }],
+  });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'five-samples.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  await vi.waitFor(() => expect(v.get('spec-empty').textContent).toBe('The spectrogram could not be computed.'));
+  expect(v.get('spec-empty').hidden).toBe(false);
+  v.goTo(300);
+  await v.whenIdle();
+  expect(v.get('spec-empty').hidden).toBe(false);
+  expect(v.get('spec-empty').textContent).toBe('The spectrogram could not be computed.');
 });
 
 it.each(['traces-wrap', 'depth'])('ends a cancelled drag on %s before the next pointer move', async (id) => {

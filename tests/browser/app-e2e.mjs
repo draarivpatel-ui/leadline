@@ -420,6 +420,53 @@ try {
     `${JSON.stringify(beforeRefit)} -> ${JSON.stringify(afterRefit)}`,
   );
   await refitPage.close();
+  // A long but very slow recording can have too few samples for even one spectrogram segment. Paging still works,
+  // so the empty strip has to keep saying why.
+  const sparseEdf = () => {
+    const f = (v, w) => String(v).padEnd(w, ' ');
+    const records = 5;
+    const head =
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.2000.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(100, 8) + f(1, 4) +
+      f('Temp', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(1, 8) + f('', 32);
+    const parts = [Buffer.from(head, 'latin1')];
+    for (let r = 0; r < records; r++) {
+      const rec = Buffer.alloc(2);
+      rec.writeInt16LE(r * 1000);
+      parts.push(rec);
+    }
+    return Buffer.concat(parts);
+  };
+  const sparse = await newPage({ width: 1440, height: 900 });
+  await sparse.setInputFiles('#file-input', { name: 'five-samples.edf', mimeType: 'application/octet-stream', buffer: sparseEdf() });
+  await ready(sparse);
+  await sparse.waitForFunction(
+    () => window.__leadline.state.spec !== null || Boolean(document.getElementById('spec-empty') && !document.getElementById('spec-empty').hidden),
+    null,
+    { timeout: 20000 },
+  );
+  await sparse.evaluate(() => window.__leadline.goTo(300));
+  await sparse.waitForFunction(() => window.__leadline.state.start === 300 && window.__leadline.ready, null, { timeout: 20000 });
+  await settle(sparse);
+  const sparseNote = await sparse.evaluate(() => {
+    const el = document.getElementById('spec-empty');
+    return el && !el.hidden ? el.textContent.trim() : '';
+  });
+  const sparsePlace = await sparse.evaluate(() => {
+    const canvas = document.getElementById('spec').getBoundingClientRect();
+    const note = document.getElementById('spec-empty')?.getBoundingClientRect();
+    if (!note) return { inside: false, width: canvas.width, height: canvas.height };
+    const x = (note.left + note.right) / 2;
+    const y = (note.top + note.bottom) / 2;
+    return { inside: x >= canvas.left && x <= canvas.right && y >= canvas.top && y <= canvas.bottom, width: canvas.width, height: canvas.height };
+  });
+  check(
+    'a spectrogram with too few samples to compute says so after another page is drawn',
+    sparseNote === 'The spectrogram could not be computed.' && sparsePlace.inside && sparsePlace.width > 100 && sparsePlace.height > 20,
+    `${sparseNote || 'nothing is said'} ${JSON.stringify(sparsePlace)}`,
+  );
+  await sparse.screenshot({ path: join(out, 'desktop-spectrogram-empty.png') });
+  check('sparse page: no page errors', sparse.errors.length === 0, sparse.errors.join(' | '));
+  await sparse.close();
   const cut = Buffer.from(motorBytes.subarray(0, Math.floor(motorBytes.length * 0.6)));
   await page.setInputFiles('#file-input', { name: 'cut-short.edf', mimeType: 'application/octet-stream', buffer: cut });
   await page.waitForFunction(() => /ends early/.test(document.getElementById('busy').textContent), null, { timeout: 20000 });
@@ -439,6 +486,7 @@ try {
   await ready(changing);
   await changing.waitForTimeout(1100); // file times can count in whole seconds
   writeFileSync(night, silent(20, 1024, 2400, '08.00.00'), { flag: 'r+' });
+  await changing.locator('#spec-channel').selectOption({ index: 1 });
   await changing.evaluate(() => window.__leadline.goTo(1800));
   await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 });
   await changing.waitForTimeout(5500); // longer than a plain toast lives
@@ -448,6 +496,13 @@ try {
   await changing.evaluate(() => window.__leadline.goTo(0));
   await changing.waitForFunction(() => window.__leadline.state.win?.start === 0, null, { timeout: 20000 });
   const cleared = await changing.evaluate(() => document.getElementById('busy').hidden);
+  const specShown = await changing
+    .waitForFunction(() => Boolean(document.getElementById('spec-empty') && !document.getElementById('spec-empty').hidden), null, { timeout: 10000 })
+    .then(() => true, () => false);
+  const specWord = await changing.evaluate(() => document.getElementById('spec-empty')?.textContent || '');
+  check('an unreadable spectrogram still says so after another page is drawn', specShown && specWord === 'The spectrogram could not be computed.', `${specShown} ${specWord}`);
+  await settle(changing);
+  await changing.screenshot({ path: join(out, 'desktop-spectrogram-unreadable.png') });
   await changing.evaluate(() => window.__leadline.goTo(1800));
   const returned = await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 }).then(() => true, () => false);
   check('the message goes when a page can be drawn, and comes back with an empty chart', cleared && returned, `hidden ${cleared}, back ${returned}`);
