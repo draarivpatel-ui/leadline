@@ -72,6 +72,7 @@ File (Blob) --slice--> Web Worker ----------------------------> page
 ```
 
 - **Reading.** Only the byte range a window needs is read (`Blob.slice`), so a large file never sits in memory.
+  Opening an EDF+ or BDF+ file finds the annotations of every record. In files over 64 MB, the samples of large records are skipped.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
 - **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
   It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on

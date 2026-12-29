@@ -1,10 +1,15 @@
 import type { ByteSource } from './source';
 
+const BLOCK_BYTES = 1 << 20;
+const MAX_BLOCKS = 64;
+/** What the cache holds at its usual size. */
+export const CACHE_BYTES = BLOCK_BYTES * MAX_BLOCKS;
+
 /**
  * Serves reads from aligned blocks kept in a small least-recently-used cache, so scrolling back and forth over a
  * recording re-reads nothing. Reads larger than the cache bypass it.
  */
-export function cachedSource(inner: ByteSource, blockBytes = 1 << 20, maxBlocks = 64): ByteSource {
+export function cachedSource(inner: ByteSource, blockBytes = BLOCK_BYTES, maxBlocks = MAX_BLOCKS): ByteSource {
   const blocks = new Map<number, Promise<Uint8Array>>();
   const get = (b: number) => {
     let p = blocks.get(b);
