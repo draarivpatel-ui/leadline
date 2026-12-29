@@ -447,10 +447,10 @@ try {
   // The first page is still in memory, so it can be drawn. The message would be wrong over it.
   await changing.evaluate(() => window.__leadline.goTo(0));
   await changing.waitForFunction(() => window.__leadline.state.win?.start === 0, null, { timeout: 20000 });
-  const quiet = await changing.evaluate(() => document.getElementById('busy').hidden);
+  const cleared = await changing.evaluate(() => document.getElementById('busy').hidden);
   await changing.evaluate(() => window.__leadline.goTo(1800));
-  const back = await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 }).then(() => true, () => false);
-  check('the message goes when a page can be drawn, and comes back with an empty chart', quiet && back, `hidden ${quiet}, back ${back}`);
+  const returned = await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 }).then(() => true, () => false);
+  check('the message goes when a page can be drawn, and comes back with an empty chart', cleared && returned, `hidden ${cleared}, back ${returned}`);
   const chooser = changing.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
   await changing.locator('#busy button').first().click({ timeout: 5000 }).catch(() => {});
   await (await chooser)?.setFiles(night);
