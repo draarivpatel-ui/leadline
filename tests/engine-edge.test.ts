@@ -32,6 +32,25 @@ describe('open guards', () => {
     expect(e.info().annotationCount).toBe(1);
   });
 
+  it('adds the events of a file whose records have no duration', async () => {
+    // As ResMed machines write them (EVE.edf): EDF+D, record duration 0, a checksum with one sample per record.
+    const events = synthSource({
+      reserved: 'EDF+D',
+      time: '00.00.01',
+      recordDuration: '0.00',
+      signals: [annotationSignal(['+0\x14\x14\x00+0\x150\x14Recording starts\x14\x00', '+0\x14\x14\x00+1\x1517\x14Central Apnea\x14\x00']), { label: 'Crc16', spr: 1, records: [[-10348], [30874]] }],
+      recordCount: 2,
+      records: 2,
+    });
+    await expect(Engine.open(events, 'EVE.edf', { requireSignals: true })).rejects.toMatchObject({ code: 'ANNOTATIONS_ONLY' });
+    const e = await openPlain();
+    await expect(e.addAnnotationFile(events, 'EVE.edf')).resolves.toEqual({ added: 2, offset: 1 });
+    expect(e.annotations().map((a) => [a.onset, a.duration, a.text])).toEqual([[1, 0, 'Recording starts'], [2, 17, 'Central Apnea']]);
+    const alone = (await Engine.open(events)).info();
+    expect(alone.signals).toEqual([]);
+    expect(alone.warnings).toEqual(['The records of this file have no duration, so only its annotations are read, not its signals: 2 (Crc16).']);
+  });
+
   it('truncated files stay refused unless allowTruncated is passed', async () => {
     const src = synthSource({ signals: [eegSignal(4, [[0, 1, 2, 3]])], recordCount: 4, records: 1 });
     await expect(Engine.open(src)).rejects.toMatchObject({ code: 'TRUNCATED' });

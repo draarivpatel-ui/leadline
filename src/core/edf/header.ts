@@ -291,6 +291,14 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     warnings.push(`${unscaled.length} ${are} not shown, because the limits in the header give ${their} values no scale: ${unscaled.map((s) => s.name).join(', ')}.`);
   }
 
+  // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
+  // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.
+  const ordinary = signals.filter(isOrdinary);
+  if (recordDuration === 0 && discontinuous && signals.some((s) => s.isAnnotation) && ordinary.length > 0 && ordinary.every((s) => s.samplesPerRecord === 1)) {
+    for (const s of ordinary) s.unusable = true;
+    warnings.push(`The records of this file have no duration, so only its annotations are read, not its signals: ${ordinary.map((s) => `${s.index + 1} (${s.label || 'no label'})`).join(', ')}.`);
+  }
+
   const hasOrdinary = signals.some(isOrdinary);
   if (hasOrdinary && !(recordDuration > 0)) {
     throw new EdfError('BAD_RECORD_DURATION', `The data record duration is ${recordDuration} s; it must be above 0 when the file has signals.`);
