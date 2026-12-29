@@ -760,7 +760,8 @@ async function loadSpectrogram() {
     S.spec = tile;
     S.specImage = spectrogramImage(tile, P).canvas;
   } catch (e) {
-    if (ticket !== specTicket) return;
+    // Stopped by the worker, for another file whose spectrogram comes next.
+    if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
     S.spec = null;
     S.specImage = null;
     showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);

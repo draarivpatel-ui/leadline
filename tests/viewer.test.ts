@@ -200,6 +200,20 @@ it('clears the old spectrogram and its axis while another channel loads', async 
   await vi.waitFor(() => expect(v.state.spec?.label).toBe('C4'));
 });
 
+it('says nothing when a spectrogram is stopped, and says when one fails', async () => {
+  const v = await viewer();
+  const make = vi.spyOn(v.eeg, 'spectrogram');
+  make.mockRejectedValueOnce(new DOMException('This operation was aborted', 'AbortError'));
+  v.select('one.edf');
+  await v.whenIdle();
+  await vi.waitFor(() => expect(make).toHaveBeenCalledOnce());
+  await setImmediate();
+  expect(v.get('busy').textContent).not.toMatch(/spectrogram/);
+  make.mockRejectedValueOnce(new Error('The drive is gone.'));
+  v.get('spec-channel').dispatchEvent(new Event('change'));
+  await vi.waitFor(() => expect(v.get('busy').textContent).toBe('No spectrogram for C3: The drive is gone.'));
+});
+
 it.each(['traces-wrap', 'depth'])('ends a cancelled drag on %s before the next pointer move', async (id) => {
   const v = await viewer();
   v.select('pan.edf');

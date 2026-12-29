@@ -1,9 +1,10 @@
-// What a long spectrogram reads.
-import { describe, expect, it } from 'vitest';
+// What a long spectrogram reads, that pages come in between, and that it stops when it is no longer wanted.
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CACHE_BYTES } from '../src/core/edf/cached';
 import { EdfRecording, SKIP_BYTES } from '../src/core/edf/recording';
 import { bytesSource, type ByteSource } from '../src/core/edf/source';
 import { Engine } from '../src/core/engine';
+import type { Request, Response } from '../src/core/protocol';
 import { annotationSignal, synthBytes, type SynthOpts, type SynthSignal } from './synth';
 
 const MB = 1 << 20;
@@ -12,12 +13,12 @@ const MB = 1 << 20;
 function largeSource(o: SynthOpts, fails = Number.POSITIVE_INFINITY) {
   const header = synthBytes({ ...o, records: 0 });
   const size = header.length + o.recordCount! * o.signals.reduce((n, s) => n + 2 * s.spr, 0);
-  const seen = { bytes: 0, reads: 0, waiting: 0, mostWaiting: 0, mostBytes: 0, bytesWaiting: 0 };
+  const seen = { bytes: 0, reads: 0, waiting: 0, mostWaiting: 0, mostBytes: 0, bytesWaiting: 0, reached: [0, () => {}] as [number, () => void] };
   const source: ByteSource = {
     size,
     async read(offset, length) {
       const out = new Uint8Array(Math.max(0, Math.min(length, size - offset)));
-      seen.reads++;
+      if (++seen.reads === seen.reached[0]) seen.reached[1]();
       seen.bytes += out.length;
       seen.mostWaiting = Math.max(seen.mostWaiting, ++seen.waiting);
       seen.mostBytes = Math.max(seen.mostBytes, (seen.bytesWaiting += out.length));
@@ -42,8 +43,16 @@ async function openWide(fails?: number) {
   expect(source.size).toBeGreaterThan(2 * CACHE_BYTES);
   const engine = await Engine.open(source, 'wide.edf');
   Object.assign(seen, { bytes: 0, reads: 0 });
-  return { engine, seen };
+  /** Resolves when the engine asks for the 40th of the 600 pieces. */
+  const under = new Promise<void>((go) => (seen.reached = [40, go]));
+  return { engine, seen, under };
 }
+
+afterEach(() => {
+  Engine.CHUNK_S = 600;
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
 
 describe('a spectrogram of a large file', () => {
   it('reads only its own signal when the records are large', async () => {
@@ -71,6 +80,29 @@ describe('a spectrogram of a large file', () => {
     await engine.spectrogram({ ...night, duration: 20000 });
     const { reads } = seen;
     await engine.readWindow({ start: 0, duration: 30, width: 500 });
+    expect(seen.reads).toBe(reads);
+  });
+
+  it('answers a window in the middle of its arithmetic', async () => {
+    const engine = await Engine.open(bytesSource(synthBytes({ recordCount: 300, signals: [{ label: 'C3', spr: 8192 }] })), 'fast.edf');
+    const order: string[] = [];
+    const tile = engine.spectrogram(night).then(() => order.push('spectrogram'));
+    await new Promise((done) => setTimeout(done));
+    await engine.readWindow({ start: 0, duration: 1, width: 100 }).then(() => order.push('window'));
+    await tile;
+    expect(order).toEqual(['window', 'spectrogram']);
+  });
+
+  it('reads nothing more once it is stopped', async () => {
+    const { engine, seen, under } = await openWide();
+    const stop = new AbortController();
+    const tile = engine.spectrogram(night, stop.signal);
+    await Promise.race([under, tile]);
+    stop.abort();
+    await expect(tile).rejects.toMatchObject({ name: 'AbortError' });
+    const { reads } = seen;
+    expect(reads).toBeLessThan(320);
+    await later();
     expect(seen.reads).toBe(reads);
   });
 
@@ -102,4 +134,46 @@ it.each(['EDF', 'BDF'] as const)('reads the same samples from %s+D records with 
       expect(reads[k].breaks).toEqual([24]);
     }
   }
+});
+
+describe('the worker', () => {
+  async function start() {
+    const replies = new Map<number, Response>();
+    const scope = { postMessage: (r: Response) => replies.set(r.id, r), onmessage: (_: { data: Request }) => {} };
+    vi.stubGlobal('self', scope);
+    vi.stubGlobal('PerformanceObserver', class { observe() {} });
+    await import('../src/core/worker');
+    const file = (o: SynthOpts, name: string) => new File([synthBytes(o).slice()], name);
+    // Long enough to be still at work when the next message arrives.
+    const long = file({ recordCount: 1200, signals: [{ label: 'C3', spr: 2048 }, { label: 'C4', spr: 2048 }] }, 'long.edf');
+    const send = (r: Request) => scope.onmessage({ data: r });
+    const reply = async (id: number) => {
+      await vi.waitFor(() => expect(replies.has(id)).toBe(true), { timeout: 5000, interval: 2 });
+      return replies.get(id);
+    };
+    const make = (id: number, derivation: number) => send({ id, type: 'call', method: 'spectrogram', args: [{ ...night, duration: 1200, derivation }] });
+    send({ id: 1, type: 'open', file: long, name: 'long.edf' });
+    expect(await reply(1)).toMatchObject({ ok: true });
+    make(2, 0);
+    return { send, reply, make, replies, file };
+  }
+  const stopped = { ok: false, error: { name: 'AbortError' } };
+
+  it('stops a spectrogram for a newer one', async () => {
+    const w = await start();
+    w.make(3, 1);
+    expect(await w.reply(2)).toMatchObject(stopped);
+    expect(await w.reply(3)).toMatchObject({ ok: true, value: { label: 'C4' } });
+  });
+
+  it('stops a spectrogram for another file, but not for one that does not open', async () => {
+    const w = await start();
+    w.send({ id: 3, type: 'open', file: new File(['no recording'], 'no.edf'), name: 'no.edf' });
+    expect(await w.reply(3)).toMatchObject({ ok: false });
+    expect(await w.reply(2)).toMatchObject({ ok: true, value: { label: 'C3' } });
+    w.make(4, 0);
+    w.send({ id: 5, type: 'open', file: w.file({ recordCount: 1, signals: [{ label: 'C3', spr: 64 }] }, 'short.edf'), name: 'short.edf' });
+    expect(await w.reply(5)).toMatchObject({ ok: true });
+    expect(await w.reply(4)).toMatchObject(stopped);
+  });
 });

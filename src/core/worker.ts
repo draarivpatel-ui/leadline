@@ -6,6 +6,13 @@ import { Engine } from './engine';
 import type { Request, RequestCount, Response } from './protocol';
 
 let engine: Engine | null = null;
+/** Stops the spectrogram that is being made. The page shows one: a newer one, or another file, takes its place. */
+let making = new AbortController();
+function stopSpectrogram(): AbortSignal {
+  making.abort();
+  making = new AbortController();
+  return making.signal;
+}
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 function transferables(value: unknown, out: Transferable[] = [], seen = new Set<unknown>()): Transferable[] {
@@ -31,15 +38,17 @@ scope.onmessage = async (ev: MessageEvent<Request>) => {
         allowTruncated: req.allowTruncated, requireSignals: req.requireSignals,
         onProgress: (p) => reply({ id: req.id, progress: p }),
       });
+      stopSpectrogram();
       reply({ id: req.id, ok: true, value: engine.info() });
     } else if (req.type === 'close') {
       engine = null;
+      stopSpectrogram();
       reply({ id: req.id, ok: true, value: null });
     } else {
       if (!engine) throw new Error('No recording is open.');
       const fn = (engine as any)[req.method] as (...a: unknown[]) => unknown;
       if (typeof fn !== 'function') throw new Error(`Unknown method ${req.method}.`);
-      const value = await fn.apply(engine, req.args);
+      const value = await fn.apply(engine, req.method === 'spectrogram' ? [req.args[0], stopSpectrogram()] : req.args);
       reply({ id: req.id, ok: true, value }, transferables(value));
     }
   } catch (e) {

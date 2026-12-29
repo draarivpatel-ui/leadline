@@ -30,6 +30,8 @@ export interface OpenOptions extends ParseOptions {
 export interface ReadOptions {
   /** Read past a source that keeps what it reads. */
   past?: boolean;
+  /** Ends the read once it aborts. */
+  signal?: AbortSignal;
 }
 
 export interface TimeRead {
@@ -219,7 +221,7 @@ export class EdfRecording {
    * The grid sits on the sample times of the record at `gridAt`. Record starts are rounded to it, so a read with a
    * margin before `gridAt` gives the same samples from there on as a read that starts at `gridAt`.
    */
-  async readTime(signals: number[], t0: number, t1: number, gridAt = t0, { past = false }: ReadOptions = {}): Promise<TimeRead[]> {
+  async readTime(signals: number[], t0: number, t1: number, gridAt = t0, { past = false, signal }: ReadOptions = {}): Promise<TimeRead[]> {
     const h = this.header;
     const dur = h.recordDuration;
     const empty = () => signals.map((i) => ({ t0, sampleRate: h.signals[i].sampleRate, data: new Float32Array(0) }));
@@ -285,6 +287,7 @@ export class EdfRecording {
         turn = 0;
         r0 = end;
       }
+      signal?.throwIfAborted();
     }
     return rows.map(({ t0, sampleRate, data, breaks }) => ({ t0, sampleRate, data, breaks }));
   }

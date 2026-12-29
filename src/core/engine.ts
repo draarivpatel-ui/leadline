@@ -150,6 +150,8 @@ const MAX_MARGIN_S = 120;
 /** Longest window one readWindow call draws, seconds, and the widest, in columns. */
 export const MAX_WINDOW_S = 600;
 export const MAX_WIDTH = 8192;
+/** Long work is cut into steps of about this many milliseconds, so that a request for a window waits no longer. */
+const STEP_MS = 8;
 
 export class Engine {
   /** Seconds of signal one spectrogram chunk reads. Tests lower it to cover several chunks in a short file. */
@@ -307,7 +309,11 @@ export class Engine {
     return { start: req.start, duration: req.duration, channels, elapsedMs: now() - t };
   }
 
-  async spectrogram(req: SpectrogramRequest): Promise<SpectrogramTile> {
+  /**
+   * Works in short steps, and a readWindow is answered between them. After `signal` aborts it reads nothing more and
+   * rejects with the reason.
+   */
+  async spectrogram(req: SpectrogramRequest, signal?: AbortSignal): Promise<SpectrogramTile> {
     // The montage and filters are read once, so a settings change while the night is being read cannot mix two.
     const m = this.montage();
     const d = m.derivations[req.derivation];
@@ -329,10 +335,11 @@ export class Engine {
     const { freqs: wanted, density } = segments({ fs, nperseg, noverlap, fmax });
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
+    let since = now();
     // The last sample of a frame can be in range even if the next sample falls past the end.
     for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0, { past: true });
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0, { past: true, signal });
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1) only.
       // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
@@ -351,6 +358,11 @@ export class Engine {
         while (gap < breaks.length && breaks[gap] <= first) gap++;
         if (gap < breaks.length && breaks[gap] < first + nperseg) row.fill(Number.NaN);
         psd.push(row);
+        if (now() - since > STEP_MS) {
+          await nextTask();
+          signal?.throwIfAborted();
+          since = now();
+        }
       }
       if (count === 0) break;
     }
@@ -535,6 +547,18 @@ function signalInfo(s: SignalHeader): SignalInfo {
     physicalMin: s.physicalMin,
     physicalMax: s.physicalMax,
   };
+}
+
+/** Resolves after the messages that have already arrived are handled. */
+function nextTask(): Promise<void> {
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
 }
 
 function now(): number {
