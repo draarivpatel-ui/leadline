@@ -1,11 +1,12 @@
 /**
  * A parsed recording: header, record start times, annotations, and windowed reads of digital or physical
- * samples. Data records are read with one byte-range read per window, never the whole file. Opening an EDF+ or BDF+
- * file reads the annotations of every record, and skips the samples between them where that is faster.
+ * samples. A window reads the byte ranges of its own signals, never the whole file. Opening an EDF+ or BDF+ file reads
+ * the annotations of every record. Both skip the bytes between the ranges where that is faster.
  */
+import { CACHE_BYTES } from './cached';
 import { EdfError } from './errors';
 import { isOrdinary, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
-import type { ByteSource } from './source';
+import { readAhead, type ByteSource } from './source';
 import { parseTals, type Annotation } from './tal';
 
 export interface Segment {
@@ -21,9 +22,14 @@ export interface Segment {
 export interface OpenOptions extends ParseOptions {
   /** Bytes read per step while scanning annotations. */
   scanChunkBytes?: number;
-  /** Where the scan reads, when `source` keeps what it reads and the scan would push everything else out of it. */
-  scanSource?: ByteSource;
+  /** Where long reads go, when `source` keeps what it reads and they would push everything else out of it. */
+  bulkSource?: ByteSource;
   onProgress?: (fraction: number) => void;
+}
+
+export interface ReadOptions {
+  /** Read past a source that keeps what it reads. */
+  past?: boolean;
 }
 
 export interface TimeRead {
@@ -37,13 +43,17 @@ export interface TimeRead {
 }
 
 /**
- * With this many bytes or more between the annotations of two records, each record's are read on their own. In
- * Chrome one more read of a File takes about as long as 256 kB more in a read that is made anyway.
+ * This many bytes or more that nobody needs are skipped: what is before and after them is read on its own. In Chrome
+ * one more read of a File takes about as long as 256 kB more in a read that is made anyway.
  */
-export const SCAN_SKIP_BYTES = 256 << 10;
-/** Reads of the scan that may wait at once, and the bytes they may hold together. */
-const SCAN_READS = 16;
-const SCAN_BYTES = 32 << 20;
+export const SKIP_BYTES = 256 << 10;
+/** Whole records are read together up to this size. */
+const READ_BYTES = 8 << 20;
+/**
+ * Reads of a window or spectrogram that may wait at once. More than while opening: they go on while a page is filtered,
+ * so a spectrogram also gets on when page follows page.
+ */
+const WINDOW_READS = 256;
 
 /**
  * In samples. A time that is hours into a file carries rounding errors above 1e-9 samples; without room for
@@ -65,14 +75,16 @@ export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number 
 export class EdfRecording {
   readonly header: EdfHeader;
   readonly source: ByteSource;
+  private readonly bulk: ByteSource;
   /** Start time of every data record, seconds after the header start. */
   readonly recordOnsets: Float64Array;
   readonly annotations: Annotation[];
   readonly segments: Segment[];
   readonly warnings: string[];
 
-  private constructor(source: ByteSource, header: EdfHeader, onsets: Float64Array, annotations: Annotation[], warnings: string[]) {
+  private constructor(source: ByteSource, bulk: ByteSource, header: EdfHeader, onsets: Float64Array, annotations: Annotation[], warnings: string[]) {
     this.source = source;
+    this.bulk = bulk;
     this.header = header;
     this.recordOnsets = onsets;
     this.annotations = annotations;
@@ -81,6 +93,7 @@ export class EdfRecording {
   }
 
   static async open(source: ByteSource, options: OpenOptions = {}): Promise<EdfRecording> {
+    const bulk = options.bulkSource ?? source;
     const header = await parseHeader(source, options);
     const warnings = [...header.warnings];
     const n = header.recordCount;
@@ -91,29 +104,18 @@ export class EdfRecording {
     if (annSignals.length === 0) {
       for (let r = 0; r < n; r++) onsets[r] = r * header.recordDuration;
     } else {
-      const scan = options.scanSource ?? source;
       const size = header.recordBytes;
       const ends = annSignals.map((s) => s.byteOffset + s.samplesPerRecord * header.bytesPerSample);
       // The part of a record from its first annotation signal to the end of its last one.
       const from = annSignals[0].byteOffset;
       const length = ends[ends.length - 1] - from;
-      const perRead = size - length >= SCAN_SKIP_BYTES ? 1 : Math.max(1, Math.floor((options.scanChunkBytes ?? 8 << 20) / size));
-      const readBytes = (perRead - 1) * size + length;
-      const waiting = Math.min(SCAN_READS, Math.max(1, Math.floor(SCAN_BYTES / Math.max(1, readBytes))));
-      const reads: Promise<Uint8Array>[] = [];
+      const perRead = size - length >= SKIP_BYTES ? 1 : Math.max(1, Math.floor((options.scanChunkBytes ?? READ_BYTES) / size));
+      const ranges = recordRanges(header, 0, n, perRead, [{ from, end: from + length }]);
       let missing = 0;
-      let next = 0;
       let percent = 0;
       const problemSet = new Set<string>();
-      for (let r0 = 0; r0 < n; r0 += perRead) {
-        for (; next < n && reads.length < waiting; next += perRead) {
-          const count = Math.min(perRead, n - next);
-          const read = scan.read(header.headerBytes + next * size + from, (count - 1) * size + length);
-          // A failure is reported when its turn comes. Without this, one behind it would count as unhandled.
-          read.catch(() => {});
-          reads.push(read);
-        }
-        const bytes = await reads.shift()!;
+      let r0 = 0;
+      for await (const bytes of readAhead(bulk, ranges)) {
         const count = Math.min(perRead, n - r0);
         for (let k = 0; k < count; k++) {
           let onset: number | null = null;
@@ -135,6 +137,7 @@ export class EdfRecording {
           percent = done;
           options.onProgress?.((r0 + count) / n);
         }
+        r0 += count;
       }
       for (const p of problemSet) warnings.push(p);
       if (missing > 0) {
@@ -158,7 +161,7 @@ export class EdfRecording {
       }
     }
     annotations.sort((a, b) => a.onset - b.onset);
-    return new EdfRecording(source, header, onsets, annotations, warnings);
+    return new EdfRecording(source, bulk, header, onsets, annotations, warnings);
   }
 
   /** The signals that can be drawn: no annotation signals, and none without a scale. */
@@ -210,51 +213,88 @@ export class EdfRecording {
 
   /**
    * Physical values of several signals over [t0, t1) seconds, each on its own uniform sample grid. Samples that
-   * fall in a recording gap are NaN. One byte-range read covers all requested signals.
+   * fall in a recording gap are NaN. Only the bytes of these signals are read, and what lies between them where that
+   * is less than SKIP_BYTES. The bytes are decoded as they come, so a long read never has all of them in memory.
    *
    * The grid sits on the sample times of the record at `gridAt`. Record starts are rounded to it, so a read with a
    * margin before `gridAt` gives the same samples from there on as a read that starts at `gridAt`.
    */
-  async readTime(signals: number[], t0: number, t1: number, gridAt = t0): Promise<TimeRead[]> {
+  async readTime(signals: number[], t0: number, t1: number, gridAt = t0, { past = false }: ReadOptions = {}): Promise<TimeRead[]> {
     const h = this.header;
     const dur = h.recordDuration;
     const empty = () => signals.map((i) => ({ t0, sampleRate: h.signals[i].sampleRate, data: new Float32Array(0) }));
-    if (h.recordCount === 0 || t1 <= t0 || dur <= 0) return empty();
+    if (h.recordCount === 0 || t1 <= t0 || dur <= 0 || signals.length === 0) return empty();
     const first = this.recordAt(t0);
     const anchor = this.recordOnsets[this.recordAt(gridAt)];
     // The first record after t1 can round onto a sample inside the requested interval. Read it and let the
     // per-sample bounds below decide whether it contributes; records further away cannot round back into range.
     const last = Math.min(h.recordCount - 1, this.recordAt(t1) + 1);
     const eps = contiguityTolerance(h);
-    const bytes = await this.readRecords(first, last - first + 1);
-    return signals.map((i) => {
+    const rows = signals.map((i) => {
       const s = h.signals[i];
       const fs = s.sampleRate;
-      const spr = s.samplesPerRecord;
-      const { bitValue, offset } = s;
       // A margin before gridAt may start a fraction of a sample early, so that rounding never drops its first sample.
       const startIdx = t0 < gridAt ? Math.floor((t0 - anchor) * fs + GRID_TOLERANCE) : Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
       const len = Math.max(0, Math.ceil((t1 - gridT0) * fs - GRID_TOLERANCE));
-      const out = new Float32Array(len).fill(Number.NaN);
       const breaks: number[] = [];
-      for (let r = first; r <= last; r++) {
+      for (let r = first + 1; r <= last; r++) {
         const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
-        if (r > first && k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) {
-          breaks.push(k0);
-        }
-        // Straight from the bytes: a page can hold tens of millions of samples, and a DataView for each record is slow.
-        const k1 = Math.min(len, k0 + spr);
-        let k = Math.max(0, k0);
-        let p = (r - first) * h.recordBytes + s.byteOffset + (k - k0) * h.bytesPerSample;
-        if (h.bytesPerSample === 2) {
-          for (; k < k1; k++, p += 2) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8)) << 16) >> 16));
-        } else {
-          for (; k < k1; k++, p += 3) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16)) << 8) >> 8));
-        }
+        if (k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) breaks.push(k0);
       }
-      return { t0: gridT0, sampleRate: fs, data: out, breaks };
+      return { s, t0: gridT0, sampleRate: fs, data: new Float32Array(len).fill(Number.NaN), breaks };
     });
+    const decode = ({ s, t0: gridT0, sampleRate: fs, data: out }: (typeof rows)[0], bytes: Uint8Array, r: number, at: number) => {
+      const { bitValue, offset } = s;
+      const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
+      // Straight from the bytes: a page can hold tens of millions of samples, and a DataView for each record is slow.
+      const k1 = Math.min(out.length, k0 + s.samplesPerRecord);
+      let k = Math.max(0, k0);
+      let p = at + (k - k0) * h.bytesPerSample;
+      if (h.bytesPerSample === 2) {
+        for (; k < k1; k++, p += 2) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8)) << 16) >> 16));
+      } else {
+        for (; k < k1; k++, p += 3) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16)) << 8) >> 8));
+      }
+    };
+    // Signals with little between them share a range.
+    const parts: { from: number; end: number; rows: typeof rows }[] = [];
+    for (const row of [...rows].sort((a, b) => a.s.byteOffset - b.s.byteOffset)) {
+      const from = row.s.byteOffset;
+      const end = from + row.s.samplesPerRecord * h.bytesPerSample;
+      const part = parts.at(-1);
+      if (part && from - part.end < SKIP_BYTES) {
+        part.end = Math.max(part.end, end);
+        part.rows.push(row);
+      } else {
+        parts.push({ from, end, rows: [row] });
+      }
+    }
+    // The bytes from the last range of a record to the first one of the next.
+    const between = h.recordBytes - parts[parts.length - 1].end + parts[0].from;
+    const perRead = parts.length > 1 || between >= SKIP_BYTES ? 1 : Math.max(1, Math.floor(READ_BYTES / h.recordBytes));
+    // Records are decoded in their order: where two overlap by a sample, the later one counts.
+    let r0 = first;
+    let turn = 0;
+    const source = past || (last - first + 1) * h.recordBytes > CACHE_BYTES / 2 ? this.bulk : this.source;
+    for await (const bytes of readAhead(source, recordRanges(h, first, last + 1, perRead, parts), WINDOW_READS)) {
+      const { from, rows: here } = parts[turn];
+      const end = Math.min(last + 1, r0 + perRead);
+      for (let r = r0; r < end; r++) for (const row of here) decode(row, bytes, r, (r - r0) * h.recordBytes + row.s.byteOffset - from);
+      if (++turn === parts.length) {
+        turn = 0;
+        r0 = end;
+      }
+    }
+    return rows.map(({ t0, sampleRate, data, breaks }) => ({ t0, sampleRate, data, breaks }));
+  }
+}
+
+/** The bytes to read for `parts` of the records from `first` to before `end`, with `perRead` records in a range. */
+function* recordRanges(h: EdfHeader, first: number, end: number, perRead: number, parts: { from: number; end: number }[]) {
+  for (let r = first; r < end; r += perRead) {
+    const others = (Math.min(perRead, end - r) - 1) * h.recordBytes;
+    for (const part of parts) yield { offset: h.headerBytes + r * h.recordBytes + part.from, length: others + part.end - part.from };
   }
 }
 

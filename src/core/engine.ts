@@ -9,7 +9,7 @@ import { spectrogram as stft } from './dsp/spectrogram';
 import { CACHE_BYTES, cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
-import { EdfRecording, GRID_TOLERANCE, type Segment } from './edf/recording';
+import { EdfRecording, GRID_TOLERANCE, type ReadOptions, type Segment } from './edf/recording';
 import { blobSource, type ByteSource } from './edf/source';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
@@ -173,7 +173,7 @@ export class Engine {
     const cached = cachedSource(raw);
     // A file that fits into the cache is scanned through it, so the first pages find their bytes there. A larger one
     // would only pass through and be copied on the way.
-    const rec = await EdfRecording.open(cached, { ...options, scanSource: raw.size > CACHE_BYTES ? raw : cached });
+    const rec = await EdfRecording.open(cached, { ...options, bulkSource: raw.size > CACHE_BYTES ? raw : cached });
     if (rec.header.recordCount === 0) {
       throw new EdfError('NO_SIGNALS', 'The file contains no complete data records.');
     }
@@ -331,7 +331,7 @@ export class Engine {
     // The last sample of a frame can be in range even if the next sample falls past the end.
     for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0);
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0, { past: true });
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1) only.
       // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
@@ -390,7 +390,7 @@ export class Engine {
    * sample rate. `use` gets each row and returns what to keep of it, so the full rows of a long window are never in
    * memory together.
    */
-  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number): Promise<T[]> {
+  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number, how?: ReadOptions): Promise<T[]> {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -403,7 +403,7 @@ export class Engine {
       if (d.minus === 'average') m.averageOf.forEach((i) => need.add(i));
     }
     const ids = [...need];
-    const reads = await this.rec.readTime(ids, a, b, gridAt);
+    const reads = await this.rec.readTime(ids, a, b, gridAt, how);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
     const average = () => {
