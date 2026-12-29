@@ -788,6 +788,81 @@ try {
     await narrow.close();
   }
 
+  // ---------- top bar at laptop widths ----------
+  // Above the narrow layout the bar is a single row. With a file open the row is
+  // tight: the page must stay as wide as the window, the proof notice must share
+  // the row with the controls and touch none of them (its text lines and boxes
+  // compared as rectangles), every control must stay hit-testable, and no notice
+  // text may be cut. From 1240 px up the notice keeps to three lines plus "Not
+  // for diagnosis", as on a wide window.
+  for (const width of [1181, 1280]) {
+    const bar = await newPage({ width, height: 800 });
+    await bar.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await bar.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
+    await settle(bar);
+    const fit = await bar.evaluate(() => {
+      const rect = (b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom });
+      const vis = (el) => {
+        const s = getComputedStyle(el);
+        return s.display !== 'none' && s.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+      };
+      const bar = document.querySelector('.bar');
+      const controls = [...bar.querySelectorAll('.mark, .bar-file > *, #settings-toggle, #controls, #controls > .field')]
+        .filter(vis)
+        .map((el) => rect(el.getBoundingClientRect()));
+      const proof = document.querySelector('.bar-proof');
+      const lines = [];
+      const ps = [...proof.querySelectorAll('p')].map((p) => {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        const rects = [...range.getClientRects()].map(rect);
+        for (const b of rects) lines.push(b);
+        const tops = new Set(rects.map((b) => Math.round(b.top)));
+        return { cls: p.className, lines: tops.size, clipped: p.scrollWidth > p.clientWidth + 1, ...rect(p.getBoundingClientRect()) };
+      });
+      // Touching or overlapping: separated by less than half a pixel on both axes.
+      let worstTouch = 99;
+      for (const l of [...lines, ...ps.map((p) => ({ left: p.left, right: p.right, top: p.top, bottom: p.bottom }))])
+        for (const c of controls) {
+          const x = Math.max(l.left - c.right, c.left - l.right);
+          const y = Math.max(l.top - c.bottom, c.top - l.bottom);
+          if (x <= 0.5 && y <= 0.5) worstTouch = Math.min(worstTouch, Math.max(x, y));
+        }
+      const hits = [...bar.querySelectorAll('button, select')].filter(vis).map((el) => {
+        const b = el.getBoundingClientRect();
+        const at = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return !!at && (at === el || el.contains(at));
+      });
+      const controlsRect = document.getElementById('controls').getBoundingClientRect();
+      const proofRect = proof.getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        win: window.innerWidth,
+        sameRow: proofRect.top < controlsRect.bottom && controlsRect.top < proofRect.bottom,
+        proofRight: proofRect.right,
+        worstTouch: Math.round(worstTouch * 10) / 10,
+        hitsOk: hits.every(Boolean),
+        ps: ps.map((p) => ({ cls: p.cls, lines: p.lines, clipped: p.clipped, right: p.right })),
+      };
+    });
+    const local = fit.ps.find((p) => p.cls.includes('local'));
+    const nodx = fit.ps.find((p) => p.cls.includes('nodx'));
+    check(
+      `${width} px: the top bar stays one row inside the window and the notice touches no control`,
+      fit.overflow <= 0 &&
+        fit.sameRow &&
+        fit.proofRight <= fit.win &&
+        fit.worstTouch > 0.5 &&
+        fit.hitsOk &&
+        fit.ps.every((p) => !p.clipped && p.right <= fit.win + 0.5) &&
+        (width < 1240 || (local.lines <= 3 && nodx.lines === 1)),
+      JSON.stringify(fit),
+    );
+    await bar.screenshot({ path: join(out, `bar-${width}.png`) });
+    check(`${width} px bar: no page errors`, bar.errors.length === 0, bar.errors.join(' | '));
+    await bar.close();
+  }
+
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);
   await hero.click('#samples-btn');
