@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fmtVal } from '../src/app/readout';
+import { fmtVal, fmtRate } from '../src/app/readout';
 
 it('distinguishes an EEG signal in volts from zero and a recording gap', () => {
   expect(fmtVal(0.000025, 'V')).toBe('0.000025 V');
@@ -25,4 +25,9 @@ it('keeps the fallback decimals for a unit spelled like an object property', () 
   // reads them as functions and the decimals become NaN instead of the fallback two.
   expect(fmtVal(0.05, 'toString')).toBe('0.05 toString');
   expect(fmtVal(0.05, 'valueOf')).toBe('0.05 valueOf');
+});
+
+it('writes sample rates without endless digits', () => {
+  // ResMed stores a checksum once in each record of 60 s; ds003574 of OpenNeuro has 1000 samples in 0.888 s.
+  expect([1 / 60, 1000 / 0.888, 256, 0.5, 16384].map(fmtRate)).toEqual(['0.0166667 Hz', '1126.13 Hz', '256 Hz', '0.5 Hz', '16384 Hz']);
 });
