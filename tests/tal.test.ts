@@ -26,6 +26,12 @@ describe('parseTals on raw bytes', () => {
     expect(r.annotations[0]).toEqual({ onset: -2.25, duration: 0.75, text: 'x' });
   });
 
+  it('reads a duration with a plus sign, and says so', () => {
+    const r = parseTals(TAL('+34.1\x15+1.9\x14Impedance Check\x14\x00+40\x15-1\x14negative\x14\x00'), true);
+    expect(r.annotations).toEqual([{ onset: 34.1, duration: 1.9, text: 'Impedance Check' }]);
+    expect(r.problems).toEqual(['A TAL duration starts with "+", which EDF+ does not allow; it is read without it.', 'A TAL duration is malformed: "-1".']);
+  });
+
   it('decodes UTF-8 annotation text', () => {
     const r = parseTals(TAL('+0\x14' + 'sleµp stage 2\x14\x00'), true);
     expect(r.annotations[0].text).toBe('sleµp stage 2');

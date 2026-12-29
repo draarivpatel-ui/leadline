@@ -22,7 +22,7 @@ export interface TalResult {
 
 const utf8 = new TextDecoder('utf-8');
 const ONSET = /^[+-](\d+\.?\d*|\.\d+)$/;
-const DURATION = /^(\d+\.?\d*|\.\d+)$/;
+const DURATION = /^\+?(\d+\.?\d*|\.\d+)$/;
 
 /** Parses the annotation bytes of one data record. Never throws; malformed TALs are reported in `problems`. */
 export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
@@ -78,6 +78,8 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
         talIndex++;
         continue;
       }
+      // EDF+ allows no sign here, but "+1.9" can only mean 1.9 seconds.
+      if (durationText.startsWith('+')) problems.push('A TAL duration starts with "+", which EDF+ does not allow; it is read without it.');
       duration = Number(durationText);
       if (!Number.isFinite(duration)) {
         problems.push(`A TAL duration is not finite: "${durationText}".`);
