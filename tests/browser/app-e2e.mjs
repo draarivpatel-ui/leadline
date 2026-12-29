@@ -863,6 +863,57 @@ try {
     await bar.close();
   }
 
+  // ---------- a long recording on a narrow window ----------
+  // The tick step must grow with the duration: on a 24 h recording at 320 px the
+  // old fallback drew 13 hour labels into about 200 px and they overlapped.
+  // Labels stay on round clock times; past midnight "00:00" stands again, as before.
+  const dayEdf = () => {
+    const f = (v, w) => String(v).padEnd(w, ' ');
+    const spr = 10;
+    const records = 86400;
+    const head =
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.8500.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+      f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(spr, 8) + f('', 32);
+    const parts = [Buffer.from(head, 'latin1')];
+    for (let r = 0; r < records; r++) {
+      const rec = Buffer.alloc(2 * spr);
+      for (let k = 0; k < spr; k++) rec.writeInt16LE((r * spr + k) % 2000 - 1000, 2 * k);
+      parts.push(rec);
+    }
+    return Buffer.concat(parts);
+  };
+  {
+    const long = await newPage({ width: 320, height: 800 });
+    await long.setInputFiles('#file-input', { name: 'day.edf', mimeType: 'application/octet-stream', buffer: dayEdf() });
+    await long.waitForFunction(
+      () => window.__leadline.state.info?.duration === 86400 &&
+        (window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden),
+      null,
+      { timeout: 90000 },
+    );
+    await settle(long);
+    const ticks = await long.evaluate(() => {
+      const spans = [...document.querySelectorAll('#timeline span')];
+      const rects = spans.map((s) => s.getBoundingClientRect());
+      let worst = 0;
+      for (let i = 1; i < rects.length; i++) worst = Math.max(worst, rects[i - 1].right - rects[i].left);
+      return {
+        labels: spans.length,
+        worstOverlap: Math.round(worst * 10) / 10,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        round: spans.every((s) => /^\d{2}:00$/.test(s.textContent)),
+      };
+    });
+    check(
+      '320 px: a 24 h recording keeps its time labels from overlapping, on round hours',
+      ticks.labels >= 2 && ticks.worstOverlap <= 0.5 && ticks.overflow <= 0 && ticks.round,
+      JSON.stringify(ticks),
+    );
+    await long.screenshot({ path: join(out, 'long-320.png') });
+    check('320 px long recording: no page errors', long.errors.length === 0, long.errors.join(' | '));
+    await long.close();
+  }
+
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);
   await hero.click('#samples-btn');
