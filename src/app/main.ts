@@ -223,6 +223,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   specTicket++;
   S.spec = null;
   S.specImage = null;
+  showSpecEmpty(false);
   S.rescale = true;
   // A missing face can use the chart's fallback font without losing the recording.
   await Promise.allSettled(['500 12px Sounding', '600 12px Sounding', 'italic 500 12px Sounding'].map((f) => document.fonts.load(f)));
@@ -736,12 +737,19 @@ function fillSpecChannels() {
 }
 
 let specTicket = 0;
+function showSpecEmpty(show: boolean) {
+  const el = $('spec-empty');
+  if (show) el.textContent = 'The spectrogram could not be computed.';
+  el.hidden = !show;
+}
+
 async function loadSpectrogram() {
   if (!S.info) return;
   const ticket = ++specTicket;
   // Never label a previous channel's power or frequency scale with the new selection.
   S.spec = null;
   S.specImage = null;
+  showSpecEmpty(false);
   renderAxes();
   drawChart();
   const derivation = Number($<HTMLSelectElement>('spec-channel').value) || 0;
@@ -761,13 +769,18 @@ async function loadSpectrogram() {
       columns: Math.min(1600, Math.max(100, specCanvas.clientWidth)),
     });
     if (ticket !== specTicket) return;
-    S.spec = tile;
-    S.specImage = spectrogramImage(tile, P).canvas;
+    if (tile.ntime === 0 || tile.nfreq === 0 || !tile.db.some(Number.isFinite)) {
+      showSpecEmpty(true);
+    } else {
+      S.spec = tile;
+      S.specImage = spectrogramImage(tile, P).canvas;
+    }
   } catch (e) {
     // Stopped by the worker, for another file whose spectrogram comes next.
     if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
     S.spec = null;
     S.specImage = null;
+    showSpecEmpty(true);
     if (!sayUnreadable(e)) showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
   }
   renderAxes();
