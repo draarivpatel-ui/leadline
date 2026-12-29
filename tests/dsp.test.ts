@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { decimateMinMax } from '../src/core/dsp/decimate';
 import { fft } from '../src/core/dsp/fft';
-import { applyChain, butter, designChain, iirnotch, roundingNoise, settleSamples, sosfiltfilt } from '../src/core/dsp/iir';
+import { applyChain, applyChainAll, butter, DEFAULT_FILTERS, defaultPadlen, designChain, iirnotch, roundingNoise, settleSamples, sosfilt, sosfiltfilt, sosfiltZi } from '../src/core/dsp/iir';
 import { spectrogram } from '../src/core/dsp/spectrogram';
 import { EdfRecording } from '../src/core/edf/recording';
 import { DATA, fileSource, hasFilterGolden } from './helpers';
@@ -180,3 +180,33 @@ it('leaves less noise on a constant row than roundingNoise says, and that is far
   // 16 bits over +/-400 uV, the page's lowest high-pass, 2 kHz: a hundredth of a step and less.
   expect(roundingNoise({ highpass: 0.1, lowpass: 0, notch: 0, order: 2, notchQ: 30 }, 2000) * 400).toBeLessThan(800 / 65535 / 100);
 });
+
+describe('several signals at once', () => {
+  it('gives each signal the values that it gets alone, to the last bit', () => {
+    let seed = 7;
+    const noise = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5;
+    const { stages } = designChain({ ...DEFAULT_FILTERS, highpass: 0.5, lowpass: 70, notch: 60 }, 256);
+    expect(stages).toHaveLength(3);
+    for (const length of [0, 1, 5, 700]) {
+      // Six signals: one group of four, and two that are left over.
+      const xs = Array.from({ length: 6 }, (_, k) => Float32Array.from({ length }, () => 100 * k + 50 * noise()));
+      const alone = xs.map((x) => {
+        const ext = Float64Array.from(x);
+        return length > 1 ? stages.reduce((y, s) => oneByOne(s, y), ext) : applyChain(stages, x);
+      });
+      applyChainAll(stages, xs).forEach((y, k) => expect(Array.from(y)).toEqual(Array.from(alone[k])));
+    }
+  });
+});
+
+/** Zero-phase filtering of one signal with sosfilt alone. */
+function oneByOne(sos: Float64Array, x: Float64Array): Float64Array {
+  const n = x.length;
+  const pad = Math.min(defaultPadlen(sos), n - 1);
+  const ext = Float64Array.from({ length: n + 2 * pad }, (_, i) => (i < pad ? 2 * x[0] - x[pad - i] : i < pad + n ? x[i - pad] : 2 * x[n - 1] - x[2 * n - 2 + pad - i]));
+  for (let pass = 0; pass < 2; pass++) {
+    sosfilt(sos, ext, sosfiltZi(sos).map((v) => v * ext[0]));
+    ext.reverse();
+  }
+  return ext.slice(pad, pad + n);
+}

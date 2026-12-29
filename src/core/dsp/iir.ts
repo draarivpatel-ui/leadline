@@ -149,6 +149,52 @@ export function sosfilt(sos: Sos, x: Float64Array, zi?: Float64Array): void {
   }
 }
 
+/**
+ * sosfilt on four signals of one length at a time. A recursive filter needs each result for the next one, so a
+ * processor mostly waits when it runs one signal; four side by side take little longer. The arithmetic of each signal
+ * is that of sosfilt, to the last bit.
+ */
+export function sosfilt4(sos: Sos, xs: Float64Array[], zis: Float64Array[]): void {
+  const [x0, x1, x2, x3] = xs;
+  const length = x0.length;
+  for (let s = 0; s < sos.length / 6; s++) {
+    const [b0, b1, b2, , a1, a2] = sos.subarray(s * 6, s * 6 + 6);
+    let [p0, p1, p2, p3] = zis.map((z) => z[s * 2]);
+    let [q0, q1, q2, q3] = zis.map((z) => z[s * 2 + 1]);
+    for (let i = 0; i < length; i++) {
+      const u0 = x0[i];
+      const u1 = x1[i];
+      const u2 = x2[i];
+      const u3 = x3[i];
+      const y0 = b0 * u0 + p0;
+      const y1 = b0 * u1 + p1;
+      const y2 = b0 * u2 + p2;
+      const y3 = b0 * u3 + p3;
+      p0 = b1 * u0 - a1 * y0 + q0;
+      p1 = b1 * u1 - a1 * y1 + q1;
+      p2 = b1 * u2 - a1 * y2 + q2;
+      p3 = b1 * u3 - a1 * y3 + q3;
+      q0 = b2 * u0 - a2 * y0;
+      q1 = b2 * u1 - a2 * y1;
+      q2 = b2 * u2 - a2 * y2;
+      q3 = b2 * u3 - a2 * y3;
+      x0[i] = y0;
+      x1[i] = y1;
+      x2[i] = y2;
+      x3[i] = y3;
+    }
+    [p0, p1, p2, p3].forEach((v, k) => (zis[k][s * 2] = v));
+    [q0, q1, q2, q3].forEach((v, k) => (zis[k][s * 2 + 1] = v));
+  }
+}
+
+/** Filters signals of one length, in place. */
+function sosfiltAll(sos: Sos, xs: Float64Array[], zis: Float64Array[]): void {
+  let k = 0;
+  for (; k + 4 <= xs.length; k += 4) sosfilt4(sos, xs.slice(k, k + 4), zis.slice(k, k + 4));
+  for (; k < xs.length; k++) sosfilt(sos, xs[k], zis[k]);
+}
+
 /** SciPy's default pad length for sosfiltfilt (also equals filtfilt's for a single biquad). */
 export function defaultPadlen(sos: Sos): number {
   const n = sos.length / 6;
@@ -166,28 +212,34 @@ export function defaultPadlen(sos: Sos): number {
  * default pad length, the pad shrinks to length - 1 (SciPy raises an error instead).
  */
 export function sosfiltfilt(sos: Sos, x: ArrayLike<number>, padlen = defaultPadlen(sos)): Float64Array {
-  const n = x.length;
-  if (n === 0) return new Float64Array(0);
+  return sosfiltfiltAll(sos, [x], padlen)[0];
+}
+
+/** sosfiltfilt on several signals of one length. */
+function sosfiltfiltAll(sos: Sos, xs: ArrayLike<number>[], padlen = defaultPadlen(sos)): Float64Array[] {
+  const n = xs[0].length;
+  if (n === 0) return xs.map(() => new Float64Array(0));
   if (n === 1) {
     // A single sample has no shape to filter; return the steady-state response (DC gain times the value).
     const g = dcGain(sos);
-    return Float64Array.of(x[0] * g * g);
+    return xs.map((x) => Float64Array.of(x[0] * g * g));
   }
   const pad = Math.min(padlen, n - 1);
-  const ext = new Float64Array(n + 2 * pad);
-  const x0 = x[0];
-  const xn = x[n - 1];
-  for (let i = 0; i < pad; i++) ext[i] = 2 * x0 - x[pad - i];
-  for (let i = 0; i < n; i++) ext[pad + i] = x[i];
-  for (let i = 0; i < pad; i++) ext[pad + n + i] = 2 * xn - x[n - 2 - i];
+  const exts = xs.map((x) => {
+    const ext = new Float64Array(n + 2 * pad);
+    const x0 = x[0];
+    const xn = x[n - 1];
+    for (let i = 0; i < pad; i++) ext[i] = 2 * x0 - x[pad - i];
+    ext.set(x, pad);
+    for (let i = 0; i < pad; i++) ext[pad + n + i] = 2 * xn - x[n - 2 - i];
+    return ext;
+  });
   const zi = sosfiltZi(sos);
-  const z = zi.map((v) => v * ext[0]);
-  sosfilt(sos, ext, z);
-  ext.reverse();
-  const z2 = zi.map((v) => v * ext[0]);
-  sosfilt(sos, ext, z2);
-  ext.reverse();
-  return ext.slice(pad, pad + n);
+  for (let pass = 0; pass < 2; pass++) {
+    sosfiltAll(sos, exts, exts.map((ext) => zi.map((v) => v * ext[0])));
+    for (const ext of exts) ext.reverse();
+  }
+  return exts.map((ext) => ext.subarray(pad, pad + n));
 }
 
 function dcGain(sos: Sos): number {
@@ -260,7 +312,13 @@ export function designChain(f: FilterSettings, fs: number): { stages: Sos[]; ski
 
 /** Applies each stage with sosfiltfilt in turn. */
 export function applyChain(stages: Sos[], x: ArrayLike<number>): Float64Array {
-  let y: Float64Array = Float64Array.from(x as ArrayLike<number>);
-  for (const s of stages) y = sosfiltfilt(s, y);
-  return y;
+  return applyChainAll(stages, [x])[0];
+}
+
+/** applyChain on several signals of one length, which is faster than one after the other. */
+export function applyChainAll(stages: Sos[], xs: ArrayLike<number>[]): Float64Array[] {
+  if (stages.length === 0) return xs.map((x) => Float64Array.from(x));
+  let ys = xs;
+  for (const s of stages) ys = sosfiltfiltAll(s, ys);
+  return ys as Float64Array[];
 }
