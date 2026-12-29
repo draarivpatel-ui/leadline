@@ -244,6 +244,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const signals: SignalHeader[] = [];
   const unscaled: { name: string; problem: string }[] = [];
   const reversed: string[] = [];
+  const bothReversed: string[] = [];
   let byteOffset = 0;
   for (let i = 0; i < ns; i++) {
     const label = field(base.label, 16, i);
@@ -262,13 +263,13 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       physicalMax = num(field(base.pmax, 8, i), `physical maximum of ${at}`);
       digitalMin = int(field(base.dmin, 8, i), `digital minimum of ${at}`);
       digitalMax = int(field(base.dmax, 8, i), `digital maximum of ${at}`);
-      if (digitalMax < digitalMin) reversed.push(`${i + 1} (${label || 'no label'})`);
       if (digitalMax === digitalMin) noScale = `The digital maximum of ${at} is not larger than its minimum.`;
       else if (physicalMax === physicalMin) noScale = `The physical minimum and maximum of ${at} are equal.`;
       if (noScale) unscaled.push({ name: `${i + 1} (${label || 'no label'})`, problem: noScale });
+      else if (digitalMax < digitalMin) (physicalMax < physicalMin ? bothReversed : reversed).push(`${i + 1} (${label || 'no label'})`);
       if (samplesPerRecord < 1) throw new EdfError('BAD_SIGNAL', `${at} has no samples in a data record.`);
       const limit = bytesPerSample === 2 ? 32768 : 8388608;
-      if (digitalMin < -limit || digitalMax > limit - 1) warnings.push(`The digital range of ${at} is wider than ${bytesPerSample * 8}-bit samples allow.`);
+      if (Math.min(digitalMin, digitalMax) < -limit || Math.max(digitalMin, digitalMax) > limit - 1) warnings.push(`The digital range of ${at} is wider than ${bytesPerSample * 8}-bit samples allow.`);
     }
     if (samplesPerRecord < 0) throw new EdfError('BAD_SIGNAL', `${at} has a negative number of samples per record.`);
     const bitValue = isAnnotation || noScale ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
@@ -307,6 +308,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
 
   // The two pairs of limits still give one straight line, so the values are clear: a gain below 0.
   if (reversed.length > 0) warnings.push(`The digital maximum is below the minimum for: ${reversed.join(', ')}. The values follow these limits, with a negative gain.`);
+  if (bothReversed.length > 0) warnings.push(`The digital and the physical maximum are below their minimum for: ${bothReversed.join(', ')}. The values follow these limits.`);
 
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
   // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.

@@ -90,7 +90,9 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
 - Malformed TALs never throw: the TAL is skipped and a warning is added (a broken annotation should not hide the
   signals). A TAL that runs to the end of its record without 0x00 is reported the same way.
 - A separate annotation file (EDF+ derived file, section 2.3, for example a Sleep-EDF hypnogram) is aligned by the
-  difference of the two header start times.
+  difference of the two header start times. When neither file gives its date, only the times of day are matched: the
+  file then starts at most 12 hours before or after the recording, and a note says so. When only one gives its date,
+  the file is refused.
 
 ### Time grid and gaps
 
@@ -119,7 +121,7 @@ onset is within half a sample of the fastest signal (at least 1e-7 s) of the pre
 | `BAD_TAL` | records that go back in time |
 
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
-digital range wider than the sample width, digital max below digital min (read as a negative gain), signals whose digital or physical limits are equal (they have no scale and
+digital range wider than the sample width, digital max below digital min (a negative gain, unless the physical limits are reversed too), signals whose digital or physical limits are equal (they have no scale and
 are left out, as in the unused `-` channels of CHB-MIT), EDF+ recording field without `Startdate`, malformed TALs.
 
 ## 6. Signal processing

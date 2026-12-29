@@ -248,19 +248,22 @@ export class Engine {
 
   /**
    * Adds the annotations of a separate EDF+ file (for example a hypnogram scored apart from the recording),
-   * shifted by the difference between the two files' header start times.
+   * shifted by the difference between the two files' header start times. `timeOnly` is set when neither file gives its
+   * date: then the times of day are matched, and the file starts at most 12 hours before or after the recording.
    */
-  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number }> {
+  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number; timeOnly?: boolean }> {
     const raw = file instanceof Blob ? blobSource(file) : file;
     const other = await EdfRecording.open(raw);
     if (other.annotations.length === 0) throw new EdfError('BAD_TAL', `${name} contains no annotations.`);
     if (Boolean(other.header.start.dateUnknown) !== Boolean(this.rec.header.start.dateUnknown)) {
       throw new EdfError('BAD_FIELD', `${name} cannot be matched in time, because only one of the two files gives its start date.`);
     }
-    const offset = (other.header.startMs - this.rec.header.startMs) / 1000;
+    const timeOnly = Boolean(other.header.start.dateUnknown);
+    let offset = (other.header.startMs - this.rec.header.startMs) / 1000;
+    if (timeOnly) offset -= 86400 * Math.round(offset / 86400);
     this.extra = this.extra.filter((a) => a.source !== name);
     for (const a of other.annotations) this.extra.push({ ...a, onset: a.onset + offset, source: name });
-    return { added: other.annotations.length, offset };
+    return { added: other.annotations.length, offset, ...(timeOnly ? { timeOnly } : {}) };
   }
 
   hypnogram(): Hypnogram {

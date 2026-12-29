@@ -85,6 +85,16 @@ describe('signal field validation', () => {
     expect(rec.warnings).toEqual(['The digital maximum is below the minimum for: 1 (CHIN). The values follow these limits, with a negative gain.']);
   });
 
+  it('names a negative gain only where there is one', async () => {
+    const both = await EdfRecording.open(synthSource({ signals: [{ label: 'CHIN', unit: 'uV', pmin: 50, pmax: -50, dmin: 410, dmax: -410, spr: 3, records: [[410, 0, -410]] }], recordCount: 1, records: 1 }));
+    expect(Array.from(await both.readPhysical(0, 0, 1), (v) => Number(v.toFixed(9)))).toEqual([50, 0, -50]);
+    expect(both.warnings).toEqual(['The digital and the physical maximum are below their minimum for: 1 (CHIN). The values follow these limits.']);
+
+    const unscaled = await EdfRecording.open(synthSource({ signals: [eegSignal(4, [[0, 0, 0, 0]]), { label: 'X', unit: 'uV', pmin: 0, pmax: 0, dmin: 410, dmax: -410, spr: 3, records: [[0, 0, 0]] }], recordCount: 1, records: 1 }));
+    expect(unscaled.warnings.some((w) => w.includes('2 (X)'))).toBe(true);
+    expect(unscaled.warnings.some((w) => w.includes('negative gain'))).toBe(false);
+  });
+
   it('rejects equal limits when no other signal is left', async () => {
     await expect(code(parseHeader(one({ pmin: 5, pmax: 5 })))).resolves.toBe('BAD_SIGNAL');
     await expect(code(parseHeader(one({ dmin: 100, dmax: 100 })))).resolves.toBe('BAD_SIGNAL');
@@ -202,7 +212,19 @@ describe('start date and time', () => {
     const scoring = (date: string) => synthSource({ reserved: 'EDF+C', recording: 'X', date, signals: [annotationSignal(['+0\x14\x14x\x14\x00'])], recordCount: 1, records: 1 });
     const engine = await Engine.open(synthSource({ signals: [eegSignal(4, [[0, 0, 0, 0]])], date: '00.00.14', recordCount: 1, records: 1 }));
     await expect(code(engine.addAnnotationFile(scoring('01.01.20')))).resolves.toBe('BAD_FIELD');
-    await expect(engine.addAnnotationFile(scoring('00.00.14'))).resolves.toEqual({ added: 1, offset: 0 });
+    await expect(engine.addAnnotationFile(scoring('00.00.14'))).resolves.toEqual({ added: 1, offset: 0, timeOnly: true });
+  });
+
+  it.each([
+    ['23.00.00', '00.30.00', 5400],
+    ['00.10.00', '23.50.00', -1200],
+    ['23.59.60', '00.00.01', 1],
+    ['22.00.00', '22.05.00', 300],
+  ])('matches two files without a date over midnight: %s and %s', async (recording, scoring, offset) => {
+    const engine = await Engine.open(synthSource({ signals: [eegSignal(4, [[0, 0, 0, 0]])], date: '00.00.14', time: recording, recordCount: 1, records: 1 }));
+    const events = synthSource({ reserved: 'EDF+C', recording: 'X', date: '00.00.14', time: scoring, signals: [annotationSignal(['+0\x14\x14\x00+60\x14x\x14\x00'])], recordCount: 1, records: 1 });
+    await expect(engine.addAnnotationFile(events)).resolves.toEqual({ added: 1, offset, timeOnly: true });
+    expect(engine.annotations().map((a) => a.onset)).toEqual([offset + 60]);
   });
 
   it('carries 60 seconds over to the next minute', async () => {
