@@ -6,7 +6,7 @@
 import { decimateMinMax } from './dsp/decimate';
 import { applyChainAll, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
 import { spectrogram as stft } from './dsp/spectrogram';
-import { cachedSource } from './edf/cached';
+import { CACHE_BYTES, cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
 import { EdfRecording, GRID_TOLERANCE, type Segment } from './edf/recording';
@@ -170,7 +170,10 @@ export class Engine {
 
   static async open(file: Blob | ByteSource, name = file instanceof Blob && 'name' in file ? String((file as File).name) : 'recording', options: OpenOptions = {}): Promise<Engine> {
     const raw = file instanceof Blob ? blobSource(file) : file;
-    const rec = await EdfRecording.open(cachedSource(raw), options);
+    const cached = cachedSource(raw);
+    // A file that fits into the cache is scanned through it, so the first pages find their bytes there. A larger one
+    // would only pass through and be copied on the way.
+    const rec = await EdfRecording.open(cached, { ...options, scanSource: raw.size > CACHE_BYTES ? raw : cached });
     if (rec.header.recordCount === 0) {
       throw new EdfError('NO_SIGNALS', 'The file contains no complete data records.');
     }

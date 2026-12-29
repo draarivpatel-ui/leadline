@@ -1,6 +1,7 @@
 /**
  * A parsed recording: header, record start times, annotations, and windowed reads of digital or physical
- * samples. Data records are read with one byte-range read per window, never the whole file.
+ * samples. Data records are read with one byte-range read per window, never the whole file. Opening an EDF+ or BDF+
+ * file reads the annotations of every record, and skips the samples between them where that is faster.
  */
 import { EdfError } from './errors';
 import { isOrdinary, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
@@ -20,6 +21,8 @@ export interface Segment {
 export interface OpenOptions extends ParseOptions {
   /** Bytes read per step while scanning annotations. */
   scanChunkBytes?: number;
+  /** Where the scan reads, when `source` keeps what it reads and the scan would push everything else out of it. */
+  scanSource?: ByteSource;
   onProgress?: (fraction: number) => void;
 }
 
@@ -32,6 +35,15 @@ export interface TimeRead {
   /** First sample after each discontinuity, even when the gap rounds to zero samples. */
   breaks?: number[];
 }
+
+/**
+ * With this many bytes or more between the annotations of two records, each record's are read on their own. In
+ * Chrome one more read of a File takes about as long as 256 kB more in a read that is made anyway.
+ */
+export const SCAN_SKIP_BYTES = 256 << 10;
+/** Reads of the scan that may wait at once, and the bytes they may hold together. */
+const SCAN_READS = 16;
+const SCAN_BYTES = 32 << 20;
 
 /**
  * In samples. A time that is hours into a file carries rounding errors above 1e-9 samples; without room for
@@ -79,17 +91,34 @@ export class EdfRecording {
     if (annSignals.length === 0) {
       for (let r = 0; r < n; r++) onsets[r] = r * header.recordDuration;
     } else {
-      const perChunk = Math.max(1, Math.floor((options.scanChunkBytes ?? 8 << 20) / header.recordBytes));
+      const scan = options.scanSource ?? source;
+      const size = header.recordBytes;
+      const ends = annSignals.map((s) => s.byteOffset + s.samplesPerRecord * header.bytesPerSample);
+      // The part of a record from its first annotation signal to the end of its last one.
+      const from = annSignals[0].byteOffset;
+      const length = ends[ends.length - 1] - from;
+      const perRead = size - length >= SCAN_SKIP_BYTES ? 1 : Math.max(1, Math.floor((options.scanChunkBytes ?? 8 << 20) / size));
+      const readBytes = (perRead - 1) * size + length;
+      const waiting = Math.min(SCAN_READS, Math.max(1, Math.floor(SCAN_BYTES / Math.max(1, readBytes))));
+      const reads: Promise<Uint8Array>[] = [];
       let missing = 0;
+      let next = 0;
+      let percent = 0;
       const problemSet = new Set<string>();
-      for (let r0 = 0; r0 < n; r0 += perChunk) {
-        const count = Math.min(perChunk, n - r0);
-        const bytes = await source.read(header.headerBytes + r0 * header.recordBytes, count * header.recordBytes);
+      for (let r0 = 0; r0 < n; r0 += perRead) {
+        for (; next < n && reads.length < waiting; next += perRead) {
+          const count = Math.min(perRead, n - next);
+          const read = scan.read(header.headerBytes + next * size + from, (count - 1) * size + length);
+          // A failure is reported when its turn comes. Without this, one behind it would count as unhandled.
+          read.catch(() => {});
+          reads.push(read);
+        }
+        const bytes = await reads.shift()!;
+        const count = Math.min(perRead, n - r0);
         for (let k = 0; k < count; k++) {
-          const rec = bytes.subarray(k * header.recordBytes, (k + 1) * header.recordBytes);
           let onset: number | null = null;
           annSignals.forEach((s, si) => {
-            const res = parseTals(rec.subarray(s.byteOffset, s.byteOffset + s.samplesPerRecord * header.bytesPerSample), si === 0);
+            const res = parseTals(bytes.subarray(k * size + s.byteOffset - from, k * size + ends[si] - from), si === 0);
             if (si === 0) onset = res.recordOnset;
             for (const a of res.annotations) annotations.push(a);
             for (const p of res.problems) problemSet.add(p);
@@ -101,7 +130,11 @@ export class EdfRecording {
             onsets[r0 + k] = onset;
           }
         }
-        options.onProgress?.(Math.min(1, (r0 + count) / n));
+        const done = Math.floor(((r0 + count) / n) * 100);
+        if (done > percent) {
+          percent = done;
+          options.onProgress?.((r0 + count) / n);
+        }
       }
       for (const p of problemSet) warnings.push(p);
       if (missing > 0) {
