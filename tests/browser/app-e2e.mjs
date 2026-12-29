@@ -881,7 +881,7 @@ try {
     }
     return Buffer.concat(parts);
   };
-  for (const [records, start, spr, width] of [[86400, '00.00.00', 10, 320], [172800, '00.00.00', 4, 320], [180000, '22.00.00', 4, 700], [864000, '00.00.00', 1, 1052]]) {
+  for (const [records, start, spr, width] of [[86400, '00.00.00', 10, 320], [172800, '00.00.00', 4, 320], [180000, '22.00.00', 4, 700], [864000, '00.00.00', 1, 1052], [172800, '00.00.00', 4, 214]]) {
     const hours = records / 3600;
     const long = await newPage({ width, height: 800 });
     await long.setInputFiles('#file-input', { name: 'long.edf', mimeType: 'application/octet-stream', buffer: longEdf(records, start, spr) });
@@ -909,7 +909,7 @@ try {
     const form = hours > 24 ? /^Day \d+ \d{2}:00$/ : /^\d{2}:00$/;
     check(
       `${width} px: a ${hours} h recording has time labels on round hours that do not overlap or repeat`,
-      ticks.texts.length >= 2 && ticks.shown && ticks.worstOverlap <= 0.5 && ticks.pastAxis <= 0.5 && ticks.overflow <= 0 &&
+      ticks.texts.length >= (width < 320 ? 1 : 2) && ticks.shown && ticks.worstOverlap <= 0.5 && ticks.pastAxis <= 0.5 && (width < 320 || ticks.overflow <= 0) &&
         ticks.texts.every((x) => form.test(x)) && (hours === 24 || new Set(ticks.texts).size === ticks.texts.length),
       JSON.stringify(ticks),
     );

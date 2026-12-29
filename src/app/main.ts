@@ -727,9 +727,12 @@ function renderAxes() {
   const last = tl.lastElementChild as HTMLElement | null;
   if (!last) return;
   last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
-  // Pulled back it can reach the label before it. Then that one is enough.
-  const before = last.previousElementSibling;
-  if (before && before.getBoundingClientRect().right + 4 > last.getBoundingClientRect().left) last.remove();
+  // A label that would touch the one before it is left out.
+  let right = -Infinity;
+  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+    if (box.left < right + 4) el.remove();
+    else right = box.right;
+  }
 }
 
 /* ---------------- spectrogram ---------------- */
