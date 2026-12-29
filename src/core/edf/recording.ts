@@ -3,7 +3,7 @@
  * samples. Data records are read with one byte-range read per window, never the whole file.
  */
 import { EdfError } from './errors';
-import { parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
+import { isOrdinary, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
 import type { ByteSource } from './source';
 import { parseTals, type Annotation } from './tal';
 
@@ -46,7 +46,7 @@ export const GRID_TOLERANCE = 1e-6;
  * are placed on the sample grid by rounding anyway, so a smaller mismatch never moves a sample.
  */
 export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number {
-  const fastest = Math.max(0, ...header.signals.filter((s) => !s.isAnnotation).map((s) => s.sampleRate));
+  const fastest = Math.max(0, ...header.signals.filter(isOrdinary).map((s) => s.sampleRate));
   return fastest > 0 ? Math.max(1e-7, 0.5 / fastest) : 1e-7;
 }
 
@@ -128,9 +128,9 @@ export class EdfRecording {
     return new EdfRecording(source, header, onsets, annotations, warnings);
   }
 
-  /** Ordinary (non-annotation) signals. */
+  /** The signals that can be drawn: no annotation signals, and none without a scale. */
   get signals(): SignalHeader[] {
-    return this.header.signals.filter((s) => !s.isAnnotation);
+    return this.header.signals.filter(isOrdinary);
   }
 
   /** Seconds from the header start to the end of the last record. */
@@ -198,6 +198,7 @@ export class EdfRecording {
       const s = h.signals[i];
       const fs = s.sampleRate;
       const spr = s.samplesPerRecord;
+      const { bitValue, offset } = s;
       // A margin before gridAt may start a fraction of a sample early, so that rounding never drops its first sample.
       const startIdx = t0 < gridAt ? Math.floor((t0 - anchor) * fs + GRID_TOLERANCE) : Math.ceil((t0 - anchor) * fs - GRID_TOLERANCE);
       const gridT0 = anchor + startIdx / fs;
@@ -205,17 +206,18 @@ export class EdfRecording {
       const out = new Float32Array(len).fill(Number.NaN);
       const breaks: number[] = [];
       for (let r = first; r <= last; r++) {
-        const rec = bytes.subarray((r - first) * h.recordBytes, (r - first + 1) * h.recordBytes);
         const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
         if (r > first && k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) {
           breaks.push(k0);
         }
-        const view = new DataView(rec.buffer, rec.byteOffset + s.byteOffset, spr * h.bytesPerSample);
-        for (let j = 0; j < spr; j++) {
-          const k = k0 + j;
-          if (k < 0) continue;
-          if (k >= len) break;
-          out[k] = s.bitValue * (s.offset + sampleAt(view, j, h.bytesPerSample));
+        // Straight from the bytes: a page can hold tens of millions of samples, and a DataView for each record is slow.
+        const k1 = Math.min(len, k0 + spr);
+        let k = Math.max(0, k0);
+        let p = (r - first) * h.recordBytes + s.byteOffset + (k - k0) * h.bytesPerSample;
+        if (h.bytesPerSample === 2) {
+          for (; k < k1; k++, p += 2) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8)) << 16) >> 16));
+        } else {
+          for (; k < k1; k++, p += 3) out[k] = bitValue * (offset + (((bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16)) << 8) >> 8));
         }
       }
       return { t0: gridT0, sampleRate: fs, data: out, breaks };

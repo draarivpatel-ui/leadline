@@ -11,3 +11,8 @@ export function fmtVal(v: number, unit: string) {
   const s = v.toFixed(digits);
   return `${Number(s) === 0 ? '0.00' : s.replace('-', '−')} ${unit}`.trim();
 }
+
+/** A sample rate without the endless digits of one sample a minute or of a record of 0.888 s. */
+export function fmtRate(hz: number) {
+  return `${Number(hz.toPrecision(6))} Hz`;
+}

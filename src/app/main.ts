@@ -6,7 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
-import { fmtVal } from './readout';
+import { fmtVal, fmtRate } from './readout';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
@@ -538,7 +538,7 @@ function renderLabels() {
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = shown(c.label);
-    name.title = `${c.label}, ${c.sampleRate} Hz${c.unit ? `, ${unitOf(c.unit)}` : ''}`;
+    name.title = `${c.label}, ${fmtRate(c.sampleRate)}${c.unit ? `, ${unitOf(c.unit)}` : ''}`;
     const bar = document.createElement('span');
     bar.className = 'scalebar';
     bar.style.height = `${Math.max(6, Math.round(rowH / 2))}px`;
@@ -774,12 +774,12 @@ function renderFacts() {
   const info = S.info!;
   const dl = $('facts');
   dl.innerHTML = '';
-  const rates = [...new Set(info.signals.map((s) => s.sampleRate))].sort((a, b) => b - a).map((r) => `${r} Hz`).join(', ');
+  const rates = [...new Set(info.signals.map((s) => s.sampleRate))].sort((a, b) => b - a).map(fmtRate).join(', ');
   const rows: [string, string][] = [
     ['File', info.fileName],
     ['Format', info.variant],
     ['Size', formatFileSize(info.fileBytes)],
-    ['Start', info.start.replace('T', ' ')],
+    ['Start', info.dateUnknown ? `${info.start.slice(11)}, day unknown` : info.start.replace('T', ' ')],
     ['Length', hms(info.duration)],
     ['Signals', `${info.signals.length} at ${rates}`],
     ['Records', `${info.recordCount} of ${info.recordDuration} s`],

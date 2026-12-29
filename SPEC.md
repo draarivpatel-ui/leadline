@@ -64,6 +64,9 @@ EDF+ item 2: two-digit years use 1985 as the clipping year (85..99 are 1985..199
 an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, its four-digit year wins (item 4). Times are local
 wall-clock time of the recording site with no time zone, so the engine keeps them zone-less.
 
+A date with day or month `00` (left by tools that remove the date) counts as unknown: the file opens with a warning, and
+only its time of day is shown. A time with 60 seconds is read as the next full minute, with a warning.
+
 ## 3. Digital to physical
 
 `bitValue = (pmax - pmin) / (dmax - dmin)`, `offset = pmax / bitValue - dmax`,
@@ -87,7 +90,9 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
 - Malformed TALs never throw: the TAL is skipped and a warning is added (a broken annotation should not hide the
   signals). A TAL that runs to the end of its record without 0x00 is reported the same way.
 - A separate annotation file (EDF+ derived file, section 2.3, for example a Sleep-EDF hypnogram) is aligned by the
-  difference of the two header start times.
+  difference of the two header start times. When neither file gives its date, only the times of day are matched: the
+  file then starts at most 12 hours before or after the recording, and a note says so. When only one gives its date,
+  the file is refused.
 
 ### Time grid and gaps
 
@@ -109,14 +114,15 @@ onset is within half a sample of the fastest signal (at least 1e-7 s) of the pre
 | `HEADER_SIZE_MISMATCH` | header bytes field differs from 256 * (ns + 1) |
 | `NO_SIGNALS` | ns below 1 or a data record with no samples. `Engine.open` also returns this error if the file has no complete data records or contains neither signals nor annotations. |
 | `ANNOTATIONS_ONLY` | With `requireSignals` set, the header has only annotation signals. The viewer checks the annotation data separately when adding it to a recording. |
-| `BAD_SIGNAL` | digital max not above digital min, physical min equal to physical max, an ordinary signal with no samples per record |
-| `BAD_RECORD_DURATION` | duration 0 or negative while the file has ordinary signals (0 is allowed for annotation-only files, EDF+ 2.1.2) |
+| `BAD_SIGNAL` | an ordinary signal with no samples per record, or no signal left with a scale (see the warnings) |
+| `BAD_RECORD_DURATION` | duration 0 or negative while the file has ordinary signals (EDF+ 2.1.2 allows 0 for annotation-only files, and for EDF+D files with one sample per record and signal, of which only the annotations are read) |
 | `TRUNCATED` | fewer complete records than the header promises (open with `allowTruncated` to read the complete ones) |
-| `NO_TIMEKEEPING` | an EDF+/BDF+ file with no annotation signal, or EDF+D records without time-keeping |
+| `NO_TIMEKEEPING` | an EDF+D/BDF+D file with no annotation signal, or with records without time-keeping (`+C` files open with a warning, unless a signal carries a similar label such as `EDF Annotations` in a BDF+ file) |
 | `BAD_TAL` | records that go back in time |
 
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
-digital range wider than the sample width, EDF+ recording field without `Startdate`, malformed TALs.
+digital range wider than the sample width, digital max below digital min (a negative gain, unless the physical limits are reversed too), signals whose digital or physical limits are equal (they have no scale and
+are left out, as in the unused `-` channels of CHB-MIT), EDF+ recording field without `Startdate`, malformed TALs.
 
 ## 6. Signal processing
 

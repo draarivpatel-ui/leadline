@@ -296,6 +296,19 @@ it('distinguishes successive low gain settings down to the minimum', async () =>
   }
 });
 
+it('shows only the time of a recording whose date was removed', async () => {
+  const v = await viewer();
+  const input = v.get('file-input');
+  for (const [date, start] of [['00.00.14', '07:30:00, day unknown'], ['02.03.14', '2014-03-02 07:30:00']]) {
+    input.files = [new File([synthBytes({ date, time: '07.30.00', records: 10, signals: [{ label: 'C3', spr: 64 }] }).slice()], `${date}.edf`)];
+    input.dispatchEvent(new Event('change'));
+    await vi.waitFor(() => expect(v.state.info?.fileName).toBe(`${date}.edf`));
+    await v.whenIdle();
+    const facts = v.get('facts').options.map((c) => c.textContent);
+    expect(facts[facts.indexOf('Start') + 1]).toBe(start);
+  }
+});
+
 it('counts only scored sleep epochs in the file facts', async () => {
   const v = await viewer();
   const input = v.get('file-input');

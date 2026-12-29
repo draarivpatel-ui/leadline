@@ -4,7 +4,7 @@
  * in Node for tests.
  */
 import { decimateMinMax } from './dsp/decimate';
-import { applyChain, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
+import { applyChainAll, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
 import { spectrogram as stft } from './dsp/spectrogram';
 import { cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
@@ -43,6 +43,8 @@ export interface RecordingInfo {
   /** Local wall-clock start, "YYYY-MM-DDTHH:MM:SS" (EDF stores no time zone). */
   start: string;
   startMs: number;
+  /** Set when the file does not say on which day it was recorded: only the time of `start` and `startMs` counts. */
+  dateUnknown?: boolean;
   /** Seconds from the header start to the end of the last record. */
   duration: number;
   recordDuration: number;
@@ -189,6 +191,7 @@ export class Engine {
       variant: h.variant,
       start: `${s.year}-${p2(s.month)}-${p2(s.day)}T${p2(s.hour)}:${p2(s.minute)}:${p2(s.second)}`,
       startMs: h.startMs,
+      ...(s.dateUnknown ? { dateUnknown: true } : {}),
       duration: this.rec.duration,
       recordDuration: h.recordDuration,
       recordCount: h.recordCount,
@@ -245,16 +248,22 @@ export class Engine {
 
   /**
    * Adds the annotations of a separate EDF+ file (for example a hypnogram scored apart from the recording),
-   * shifted by the difference between the two files' header start times.
+   * shifted by the difference between the two files' header start times. `timeOnly` is set when neither file gives its
+   * date: then the times of day are matched, and the file starts at most 12 hours before or after the recording.
    */
-  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number }> {
+  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number; timeOnly?: boolean }> {
     const raw = file instanceof Blob ? blobSource(file) : file;
     const other = await EdfRecording.open(raw);
     if (other.annotations.length === 0) throw new EdfError('BAD_TAL', `${name} contains no annotations.`);
-    const offset = (other.header.startMs - this.rec.header.startMs) / 1000;
+    if (Boolean(other.header.start.dateUnknown) !== Boolean(this.rec.header.start.dateUnknown)) {
+      throw new EdfError('BAD_FIELD', `${name} cannot be matched in time, because only one of the two files gives its start date.`);
+    }
+    const timeOnly = Boolean(other.header.start.dateUnknown);
+    let offset = (other.header.startMs - this.rec.header.startMs) / 1000;
+    if (timeOnly) offset -= 86400 * Math.round(offset / 86400);
     this.extra = this.extra.filter((a) => a.source !== name);
     for (const a of other.annotations) this.extra.push({ ...a, onset: a.onset + offset, source: name });
-    return { added: other.annotations.length, offset };
+    return { added: other.annotations.length, offset, ...(timeOnly ? { timeOnly } : {}) };
   }
 
   hypnogram(): Hypnogram {
@@ -279,11 +288,7 @@ export class Engine {
     // first await: they take the same filters.
     const m = this.montage();
     const rates = [...new Set(chosen.map((d) => d.sampleRate))];
-    const read = await Promise.all(
-      rates.map((fs) => this.derive(m, chosen.filter((d) => d.sampleRate === fs), req.start - 1 / fs, req.start + req.duration + 1 / fs, true)),
-    );
-    const derived = chosen.map((d) => read[rates.indexOf(d.sampleRate)].shift()!);
-    const channels: ChannelWindow[] = derived.map(({ d, x, t0, breaks, skipped, noise }) => {
+    const draw = ({ d, x, t0, breaks, skipped, noise }: DerivedRow): ChannelWindow => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
       const channel: ChannelWindow = { label: d.label, unit: d.unit, sampleRate: d.sampleRate, group: d.group, kind: d.kind, ...dec, skippedFilters: skipped, noise };
       if (dec.mode === 'raw' && breaks.length) {
@@ -291,7 +296,11 @@ export class Engine {
         channel.breaks = breaks.map((i) => i - first).filter((i) => i > 0 && i < dec.data.length);
       }
       return channel;
-    });
+    };
+    const read = await Promise.all(
+      rates.map((fs) => this.derive(m, chosen.filter((d) => d.sampleRate === fs), req.start - 1 / fs, req.start + req.duration + 1 / fs, true, draw)),
+    );
+    const channels = chosen.map((d) => read[rates.indexOf(d.sampleRate)].shift()!);
     return { start: req.start, duration: req.duration, channels, elapsedMs: now() - t };
   }
 
@@ -319,7 +328,7 @@ export class Engine {
     // The last sample of a frame can be in range even if the next sample falls past the end.
     for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, chain && [chain], c0);
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0);
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1) only.
       // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
@@ -373,8 +382,12 @@ export class Engine {
     return { label: d.label, sampleRate: fs, times: Float64Array.from(outTimes), freqs, db, ntime: outTimes.length, nfreq, unit: d.unit };
   }
 
-  /** Physical values of the given derivations over [t0, t1), montage applied and optionally filtered. */
-  private async derive(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, given?: Chain[], gridAt?: number) {
+  /**
+   * Physical values of the given derivations over [t0, t1), montage applied and optionally filtered. All have one
+   * sample rate. `use` gets each row and returns what to keep of it, so the full rows of a long window are never in
+   * memory together.
+   */
+  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number): Promise<T[]> {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -399,21 +412,28 @@ export class Engine {
       for (let k = 0; k < n; k++) avg[k] /= parts.length;
       return avg;
     };
-    return list.map((d, i) => {
-      const plus = byId.get(d.plus)!;
-      const x = new Float64Array(plus.data.length);
+    const unfiltered = (d: Derivation) => {
+      const plus = byId.get(d.plus)!.data;
       const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average() : null;
-      let largest = 0;
-      for (let k = 0; k < x.length; k++) {
-        x[k] = ref ? plus.data[k] - (k < ref.length ? ref[k] : Number.NaN) : plus.data[k];
-        const size = Math.abs(x[k]);
-        if (size > largest) largest = size;
-      }
+      if (!ref) return plus;
+      const x = new Float64Array(plus.length);
+      for (let k = 0; k < x.length; k++) x[k] = plus[k] - (k < ref.length ? ref[k] : Number.NaN);
+      return x;
+    };
+    const out: T[] = [];
+    for (let i = 0; i < list.length; ) {
+      // Rows with the same filters go through them four at a time (see sosfilt4).
       const c = chains[i];
-      const breaks = plus.breaks ?? [];
-      const y = c && c.stages.length ? filterRuns(c.stages, x, breaks) : x;
-      return { d, x: y, t0: plus.t0, breaks, skipped: c ? c.skipped : [], noise: c ? c.noise * largest : 0 };
-    });
+      let end = i + 1;
+      while (end < list.length && end < i + 4 && chains[end] === c) end++;
+      const rows = list.slice(i, end);
+      const xs = rows.map(unfiltered);
+      const { t0: first, breaks = [] } = byId.get(rows[0].plus)!;
+      const ys = c?.stages.length ? filterRuns(c.stages, xs, breaks) : xs;
+      rows.forEach((d, k) => out.push(use({ d, x: ys[k], t0: first, breaks, skipped: c ? c.skipped : [], noise: c?.noise ? c.noise * largestOf(xs[k]) : 0 })));
+      i = end;
+    }
+    return out;
   }
 
   /** The filter chain one derivation gets, by its rate and kind (see ChannelKind). */
@@ -444,6 +464,17 @@ export class Engine {
   }
 }
 
+/** One derivation over a stretch of time. */
+interface DerivedRow {
+  d: Derivation;
+  x: Float32Array | Float64Array;
+  /** Time of the first sample. */
+  t0: number;
+  breaks: number[];
+  skipped: string[];
+  noise: number;
+}
+
 interface Chain {
   stages: Sos[];
   skipped: string[];
@@ -453,8 +484,19 @@ interface Chain {
 }
 
 /** Filters each NaN-free run separately, so no filter ever runs across a recording gap. */
-function filterRuns(stages: Sos[], x: Float64Array, breaks: number[]): Float64Array {
-  const y = new Float64Array(x.length).fill(Number.NaN);
+function filterRuns(stages: Sos[], xs: (Float32Array | Float64Array)[], breaks: number[]): Float64Array[] {
+  const runs = xs.map((x) => runsOf(x, breaks));
+  // Rows of one rate have their gaps in the same places. Should they ever differ, each row is filtered alone.
+  if (runs.some((r) => String(r) !== String(runs[0]))) return xs.flatMap((x) => filterRuns(stages, [x], breaks));
+  if (runs[0].length === 1 && runs[0][0][0] === 0 && runs[0][0][1] === xs[0].length) return applyChainAll(stages, xs);
+  const ys = xs.map((x) => new Float64Array(x.length).fill(Number.NaN));
+  for (const [i, j] of runs[0]) applyChainAll(stages, xs.map((x) => x.subarray(i, j))).forEach((y, k) => ys[k].set(y, i));
+  return ys;
+}
+
+/** First and one past the last sample of each run without a gap. */
+function runsOf(x: Float32Array | Float64Array, breaks: number[]): [number, number][] {
+  const runs: [number, number][] = [];
   let i = 0;
   let gap = 0;
   while (i < x.length) {
@@ -463,10 +505,19 @@ function filterRuns(stages: Sos[], x: Float64Array, breaks: number[]): Float64Ar
     const end = breaks[gap] ?? x.length;
     let j = i;
     while (j < end && !Number.isNaN(x[j])) j++;
-    if (j > i) y.set(applyChain(stages, x.subarray(i, j)), i);
+    if (j > i) runs.push([i, j]);
     i = j;
   }
-  return y;
+  return runs;
+}
+
+function largestOf(x: Float32Array | Float64Array): number {
+  let largest = 0;
+  for (let k = 0; k < x.length; k++) {
+    const size = Math.abs(x[k]);
+    if (size > largest) largest = size;
+  }
+  return largest;
 }
 
 function signalInfo(s: SignalHeader): SignalInfo {

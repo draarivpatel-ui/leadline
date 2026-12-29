@@ -3,7 +3,7 @@
  * average of a set of signals, or nothing). Electrode names follow the EDF+ standard texts (edftexts.html,
  * section 2): 10-20 names, with the 10-10 aliases T7/T8/P7/P8 for T3/T4/T5/T6.
  */
-import type { SignalHeader } from './edf/header';
+import { isOrdinary, type SignalHeader } from './edf/header';
 
 export type MontageId = 'referential' | 'bipolar' | 'average';
 
@@ -156,7 +156,7 @@ export function unitKey(unit: string): string {
 }
 
 export function buildMontages(signals: SignalHeader[]): Montage[] {
-  const ordinary = signals.filter((s) => !s.isAnnotation);
+  const ordinary = signals.filter(isOrdinary);
   const referential: Montage = {
     id: 'referential',
     name: 'As recorded',

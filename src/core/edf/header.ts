@@ -23,6 +23,8 @@ export interface SignalHeader {
   samplesPerRecord: number;
   reserved: string;
   isAnnotation: boolean;
+  /** Set on an ordinary signal that cannot be drawn. It takes its place in every record but is left out of the signal list. */
+  unusable?: boolean;
   /** samplesPerRecord / recordDuration (0 when the record duration is 0). */
   sampleRate: number;
   /** Physical units per digital step, (pmax - pmin) / (dmax - dmin). */
@@ -33,6 +35,11 @@ export interface SignalHeader {
   byteOffset: number;
 }
 
+/** A signal that can be drawn: not an annotation signal, and with a scale. */
+export function isOrdinary(s: Pick<SignalHeader, 'isAnnotation' | 'unusable'>): boolean {
+  return !s.isAnnotation && !s.unusable;
+}
+
 export interface StartDateTime {
   year: number;
   month: number;
@@ -40,6 +47,8 @@ export interface StartDateTime {
   hour: number;
   minute: number;
   second: number;
+  /** Set when the file does not say on which day it was recorded. The date is then 1 January 1985. */
+  dateUnknown?: boolean;
 }
 
 export interface EdfPlusPatient {
@@ -118,11 +127,12 @@ function int(value: string, field: string): number {
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-function parseStart(dateField: string, timeField: string, recording?: EdfPlusRecording): StartDateTime {
+function parseStart(dateField: string, timeField: string, warnings: string[], recording?: EdfPlusRecording): StartDateTime {
   const t = /^(\d{1,2})\D(\d{1,2})\D(\d{1,2})$/.exec(timeField);
   if (!t) throw new EdfError('BAD_FIELD', `The start time is not hh.mm.ss: "${timeField}"`);
   const [hour, minute, second] = [Number(t[1]), Number(t[2]), Number(t[3])];
-  if (hour > 23 || minute > 59 || second > 59) throw new EdfError('BAD_FIELD', `The start time is out of range: "${timeField}"`);
+  // 60 seconds come from rounding 59.6 up. The caller carries them over.
+  if (hour > 23 || minute > 59 || second > 60) throw new EdfError('BAD_FIELD', `The start time is out of range: "${timeField}"`);
 
   // Years below 100 sit in Date.UTC's 1900 offset window, so shift them one
   // 400-year Gregorian cycle to keep leap-year day counts right.
@@ -145,6 +155,11 @@ function parseStart(dateField: string, timeField: string, recording?: EdfPlusRec
   const year = yy >= 85 ? 1900 + yy : 2000 + yy;
   const month = Number(d[2]);
   const day = Number(d[1]);
+  if (day === 0 || month === 0) {
+    // Tools that remove the date leave zeros in it.
+    warnings.push(`The start date in the header is "${dateField}", so the day of the recording is unknown.`);
+    return { year: 1985, month: 1, day: 1, hour, minute, second, dateUnknown: true };
+  }
   if (month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) throw new EdfError('BAD_FIELD', `The start date is out of range: "${dateField}"`);
   return { year, month, day, hour, minute, second };
 }
@@ -211,8 +226,13 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     }
   }
 
-  const start = parseStart(dateField, timeField, recording);
+  let start = parseStart(dateField, timeField, warnings, recording);
   const startMs = Date.UTC(start.year, start.month - 1, start.day, start.hour, start.minute, start.second);
+  if (start.second === 60) {
+    const d = new Date(startMs);
+    start = { ...start, year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: 0 };
+    warnings.push(`The start time in the header is "${timeField}"; it is read as the next full minute.`);
+  }
 
   const sh = await source.read(256, 256 * ns);
   const field = (offset: number, width: number, i: number) => text(sh, offset * ns + width * i, width);
@@ -222,6 +242,9 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
 
   const annotationLabel = bytesPerSample === 2 ? 'EDF Annotations' : 'BDF Annotations';
   const signals: SignalHeader[] = [];
+  const unscaled: { name: string; problem: string }[] = [];
+  const reversed: string[] = [];
+  const bothReversed: string[] = [];
   let byteOffset = 0;
   for (let i = 0; i < ns; i++) {
     const label = field(base.label, 16, i);
@@ -232,6 +255,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     let physicalMax = 1;
     let digitalMin = 0;
     let digitalMax = 1;
+    let noScale = '';
     if (isAnnotation) {
       // Only label and samples per record are meaningful for an annotation signal.
     } else {
@@ -239,14 +263,16 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       physicalMax = num(field(base.pmax, 8, i), `physical maximum of ${at}`);
       digitalMin = int(field(base.dmin, 8, i), `digital minimum of ${at}`);
       digitalMax = int(field(base.dmax, 8, i), `digital maximum of ${at}`);
-      if (digitalMax <= digitalMin) throw new EdfError('BAD_SIGNAL', `The digital maximum of ${at} is not larger than its minimum.`);
-      if (physicalMax === physicalMin) throw new EdfError('BAD_SIGNAL', `The physical minimum and maximum of ${at} are equal.`);
+      if (digitalMax === digitalMin) noScale = `The digital maximum of ${at} is not larger than its minimum.`;
+      else if (physicalMax === physicalMin) noScale = `The physical minimum and maximum of ${at} are equal.`;
+      if (noScale) unscaled.push({ name: `${i + 1} (${label || 'no label'})`, problem: noScale });
+      else if (digitalMax < digitalMin) (physicalMax < physicalMin ? bothReversed : reversed).push(`${i + 1} (${label || 'no label'})`);
       if (samplesPerRecord < 1) throw new EdfError('BAD_SIGNAL', `${at} has no samples in a data record.`);
       const limit = bytesPerSample === 2 ? 32768 : 8388608;
-      if (digitalMin < -limit || digitalMax > limit - 1) warnings.push(`The digital range of ${at} is wider than ${bytesPerSample * 8}-bit samples allow.`);
+      if (Math.min(digitalMin, digitalMax) < -limit || Math.max(digitalMin, digitalMax) > limit - 1) warnings.push(`The digital range of ${at} is wider than ${bytesPerSample * 8}-bit samples allow.`);
     }
     if (samplesPerRecord < 0) throw new EdfError('BAD_SIGNAL', `${at} has a negative number of samples per record.`);
-    const bitValue = isAnnotation ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
+    const bitValue = isAnnotation || noScale ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
     if (!isAnnotation && !Number.isFinite(bitValue)) throw new EdfError('BAD_FIELD', `The physical range of ${at} is too wide to convert.`);
     signals.push({
       index: i,
@@ -261,9 +287,10 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       samplesPerRecord,
       reserved: field(base.reserved, 32, i),
       isAnnotation,
+      ...(noScale ? { unusable: true } : {}),
       sampleRate: recordDuration > 0 ? samplesPerRecord / recordDuration : 0,
       bitValue,
-      offset: isAnnotation ? 0 : physicalMax / bitValue - digitalMax,
+      offset: isAnnotation || noScale ? 0 : physicalMax / bitValue - digitalMax,
       byteOffset,
     });
     byteOffset += samplesPerRecord * bytesPerSample;
@@ -271,13 +298,37 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const recordBytes = byteOffset;
   if (recordBytes === 0) throw new EdfError('NO_SIGNALS', 'A data record holds no samples.');
 
-  const hasOrdinary = signals.some((s) => !s.isAnnotation);
+  // Recorders keep unused inputs and constant channels in the file with equal limits. Such a signal has no scale, so
+  // it cannot be drawn, but that says nothing about the others.
+  if (unscaled.length > 0) {
+    if (!signals.some(isOrdinary)) throw new EdfError('BAD_SIGNAL', unscaled[0].problem);
+    const [are, their] = unscaled.length === 1 ? ['signal is', 'its'] : ['signals are', 'their'];
+    warnings.push(`${unscaled.length} ${are} not shown, because the limits in the header give ${their} values no scale: ${unscaled.map((s) => s.name).join(', ')}.`);
+  }
+
+  // The two pairs of limits still give one straight line, so the values are clear: a gain below 0.
+  if (reversed.length > 0) warnings.push(`The digital maximum is below the minimum for: ${reversed.join(', ')}. The values follow these limits, with a negative gain.`);
+  if (bothReversed.length > 0) warnings.push(`The digital and the physical maximum are below their minimum for: ${bothReversed.join(', ')}. The values follow these limits.`);
+
+  // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
+  // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.
+  const ordinary = signals.filter(isOrdinary);
+  if (recordDuration === 0 && discontinuous && signals.some((s) => s.isAnnotation) && ordinary.length > 0 && ordinary.every((s) => s.samplesPerRecord === 1)) {
+    for (const s of ordinary) s.unusable = true;
+    warnings.push(`The records of this file have no duration, so only its annotations are read, not its signals: ${ordinary.map((s) => `${s.index + 1} (${s.label || 'no label'})`).join(', ')}.`);
+  }
+
+  const hasOrdinary = signals.some(isOrdinary);
   if (hasOrdinary && !(recordDuration > 0)) {
     throw new EdfError('BAD_RECORD_DURATION', `The data record duration is ${recordDuration} s; it must be above 0 when the file has signals.`);
   }
   if (recordDuration < 0) throw new EdfError('BAD_RECORD_DURATION', 'The data record duration is negative.');
   if (isPlus && !signals.some((s) => s.isAnnotation)) {
-    throw new EdfError('NO_TIMEKEEPING', `An ${variant} file must contain an "${annotationLabel}" signal.`);
+    const missing = `An ${variant} file must contain an "${annotationLabel}" signal.`;
+    // Without it nobody knows where the gaps of a discontinuous file are. A continuous one has none.
+    // A signal with nearly the right label holds texts and times, which must not be drawn as values.
+    if (discontinuous || signals.some((s) => /annotation/i.test(s.label))) throw new EdfError('NO_TIMEKEEPING', missing);
+    warnings.push(`${missing} This one has none, so it is read as one continuous recording without annotations.`);
   }
 
   if (options.requireSignals && !hasOrdinary) {
