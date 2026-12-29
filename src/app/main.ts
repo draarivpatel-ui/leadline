@@ -368,13 +368,15 @@ async function pump() {
       if (S.rescale) autoscale(win);
       else updateOffsets(win);
       served = ticket;
+      hideUnreadable();
       announceSkipped(win, gen);
       draw();
     }
   } catch (e) {
     // An error for a request from older settings (say a start beyond the end of the new file) is not shown; the
     // request is simply asked again under the current settings.
-    if (gen === S.settingsGen && ticket === wanted) {
+    // While another file is being opened, nothing is said over it. If that one does not open, this window is asked again.
+    if (gen === S.settingsGen && ticket === wanted && !(opening > 0 && isUnreadable(e))) {
       served = ticket;
       S.win = null;
       if (!sayUnreadable(e)) showToast((e as Error).message);
@@ -937,12 +939,15 @@ interface Action {
 }
 
 let toastTimer = 0;
+/** The message in the box is the one of sayUnreadable. */
+let saysUnreadable = false;
 /** A short message over the traces. With an action it stays until the action or Dismiss is pressed. */
 function showToast(msg: string, action?: Action) {
   const el = $('busy');
   el.textContent = msg;
   el.hidden = false;
   el.classList.toggle('with-action', !!action);
+  saysUnreadable = false;
   clearTimeout(toastTimer);
   if (action) {
     el.append(actionButton(action, () => (el.hidden = true)), actionButton({ label: 'Dismiss', run: () => {} }, () => (el.hidden = true)));
@@ -951,11 +956,20 @@ function showToast(msg: string, action?: Action) {
   }
 }
 
-/** The chart stays empty until the file is opened again, so the reason stays too. */
+const isUnreadable = (e: unknown) => (e as { code?: string }).code === 'UNREADABLE';
+
+/** The chart stays empty, so the reason stays too, until a page can be drawn again or another file is opened. */
 function sayUnreadable(e: unknown) {
-  if ((e as { code?: string }).code !== 'UNREADABLE') return false;
+  if (!isUnreadable(e)) return false;
+  if (opening > 0) return true;
   showToast(`${S.info!.fileName}: ${(e as Error).message} Open it again to go on.`, { label: 'Open', run: () => $('file-input').click() });
+  saysUnreadable = true;
   return true;
+}
+
+function hideUnreadable() {
+  if (saysUnreadable) $('busy').hidden = true;
+  saysUnreadable = false;
 }
 
 function actionButton(a: Action, close: () => void) {
@@ -973,6 +987,7 @@ function actionButton(a: Action, close: () => void) {
 function setBusy(on: boolean) {
   const el = $('busy');
   if (on) {
+    saysUnreadable = false;
     el.textContent = 'Reading';
     el.classList.remove('with-action');
     el.hidden = false;
