@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { EdfError } from '../src/core/edf/errors';
 import { parseHeader } from '../src/core/edf/header';
 import { bytesSource } from '../src/core/edf/source';
+import { Engine } from '../src/core/engine';
 import { annotationSignal, eegSignal, synthBytes, synthSource, type SynthSignal } from './synth';
 
 const open = (o: Parameters<typeof synthSource>[0], opts?: Parameters<typeof parseHeader>[1]) => parseHeader(synthSource(o), opts);
@@ -76,13 +77,33 @@ describe('signal field validation', () => {
     await expect(code(parseHeader(one({ spr: -2 })))).resolves.toBe('BAD_SIGNAL');
   });
 
-  it('rejects a digital maximum at or below the minimum', async () => {
-    await expect(code(parseHeader(one({ dmin: 100, dmax: 100 })))).resolves.toBe('BAD_SIGNAL');
+  it('rejects a digital maximum below the minimum', async () => {
     await expect(code(parseHeader(one({ dmin: 100, dmax: 50 })))).resolves.toBe('BAD_SIGNAL');
   });
 
-  it('rejects equal physical limits', async () => {
+  it('rejects equal limits when no other signal is left', async () => {
     await expect(code(parseHeader(one({ pmin: 5, pmax: 5 })))).resolves.toBe('BAD_SIGNAL');
+    await expect(code(parseHeader(one({ dmin: 100, dmax: 100 })))).resolves.toBe('BAD_SIGNAL');
+  });
+
+  it('leaves out signals with equal limits and reads the others', async () => {
+    // CHB-MIT keeps unused inputs as "-" with digital limits 0 and 0; EEGLAB writes constant channels with physical limits 0 and 0.
+    const source = synthSource({
+      signals: [
+        { label: '-', unit: 'uV', pmin: -1, pmax: 1, dmin: 0, dmax: 0, spr: 4 },
+        { label: 'EEG C3', unit: 'uV', pmin: -32768, pmax: 32767, spr: 2, records: [[10, -20], [30, -40]] },
+        { label: 'Cz', unit: 'uV', pmin: 0, pmax: 0, spr: 2, records: [[-32768, -32768], [-32768, -32768]] },
+        { label: 'EEG C4', unit: 'uV', pmin: -32768, pmax: 32767, spr: 2, records: [[1, 2], [3, 4]] },
+      ],
+      recordCount: 2,
+      records: 2,
+    });
+    const engine = await Engine.open(source);
+    expect(engine.info().signals.map((s) => s.label)).toEqual(['EEG C3', 'EEG C4']);
+    expect(engine.info().warnings).toEqual(['2 signals are not shown, because the limits in the header give their values no scale: 1 (-), 3 (Cz).']);
+    engine.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const { channels } = await engine.readWindow({ start: 0, duration: 2, width: 100 });
+    expect(channels.map((c) => Array.from(c.data))).toEqual([[10, -20, 30, -40], [1, 2, 3, 4]]);
   });
 
   it('warns about a digital range wider than the sample width', async () => {

@@ -23,6 +23,8 @@ export interface SignalHeader {
   samplesPerRecord: number;
   reserved: string;
   isAnnotation: boolean;
+  /** Set on an ordinary signal that cannot be drawn. It takes its place in every record but is left out of the signal list. */
+  unusable?: boolean;
   /** samplesPerRecord / recordDuration (0 when the record duration is 0). */
   sampleRate: number;
   /** Physical units per digital step, (pmax - pmin) / (dmax - dmin). */
@@ -31,6 +33,11 @@ export interface SignalHeader {
   offset: number;
   /** Byte offset of this signal inside one data record. */
   byteOffset: number;
+}
+
+/** A signal that can be drawn: not an annotation signal, and with a scale. */
+export function isOrdinary(s: Pick<SignalHeader, 'isAnnotation' | 'unusable'>): boolean {
+  return !s.isAnnotation && !s.unusable;
 }
 
 export interface StartDateTime {
@@ -222,6 +229,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
 
   const annotationLabel = bytesPerSample === 2 ? 'EDF Annotations' : 'BDF Annotations';
   const signals: SignalHeader[] = [];
+  const unscaled: { name: string; problem: string }[] = [];
   let byteOffset = 0;
   for (let i = 0; i < ns; i++) {
     const label = field(base.label, 16, i);
@@ -232,6 +240,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     let physicalMax = 1;
     let digitalMin = 0;
     let digitalMax = 1;
+    let noScale = '';
     if (isAnnotation) {
       // Only label and samples per record are meaningful for an annotation signal.
     } else {
@@ -239,14 +248,16 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       physicalMax = num(field(base.pmax, 8, i), `physical maximum of ${at}`);
       digitalMin = int(field(base.dmin, 8, i), `digital minimum of ${at}`);
       digitalMax = int(field(base.dmax, 8, i), `digital maximum of ${at}`);
-      if (digitalMax <= digitalMin) throw new EdfError('BAD_SIGNAL', `The digital maximum of ${at} is not larger than its minimum.`);
-      if (physicalMax === physicalMin) throw new EdfError('BAD_SIGNAL', `The physical minimum and maximum of ${at} are equal.`);
+      if (digitalMax < digitalMin) throw new EdfError('BAD_SIGNAL', `The digital maximum of ${at} is not larger than its minimum.`);
+      if (digitalMax === digitalMin) noScale = `The digital maximum of ${at} is not larger than its minimum.`;
+      else if (physicalMax === physicalMin) noScale = `The physical minimum and maximum of ${at} are equal.`;
+      if (noScale) unscaled.push({ name: `${i + 1} (${label || 'no label'})`, problem: noScale });
       if (samplesPerRecord < 1) throw new EdfError('BAD_SIGNAL', `${at} has no samples in a data record.`);
       const limit = bytesPerSample === 2 ? 32768 : 8388608;
       if (digitalMin < -limit || digitalMax > limit - 1) warnings.push(`The digital range of ${at} is wider than ${bytesPerSample * 8}-bit samples allow.`);
     }
     if (samplesPerRecord < 0) throw new EdfError('BAD_SIGNAL', `${at} has a negative number of samples per record.`);
-    const bitValue = isAnnotation ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
+    const bitValue = isAnnotation || noScale ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
     if (!isAnnotation && !Number.isFinite(bitValue)) throw new EdfError('BAD_FIELD', `The physical range of ${at} is too wide to convert.`);
     signals.push({
       index: i,
@@ -261,9 +272,10 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       samplesPerRecord,
       reserved: field(base.reserved, 32, i),
       isAnnotation,
+      ...(noScale ? { unusable: true } : {}),
       sampleRate: recordDuration > 0 ? samplesPerRecord / recordDuration : 0,
       bitValue,
-      offset: isAnnotation ? 0 : physicalMax / bitValue - digitalMax,
+      offset: isAnnotation || noScale ? 0 : physicalMax / bitValue - digitalMax,
       byteOffset,
     });
     byteOffset += samplesPerRecord * bytesPerSample;
@@ -271,7 +283,15 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const recordBytes = byteOffset;
   if (recordBytes === 0) throw new EdfError('NO_SIGNALS', 'A data record holds no samples.');
 
-  const hasOrdinary = signals.some((s) => !s.isAnnotation);
+  // Recorders keep unused inputs and constant channels in the file with equal limits. Such a signal has no scale, so
+  // it cannot be drawn, but that says nothing about the others.
+  if (unscaled.length > 0) {
+    if (!signals.some(isOrdinary)) throw new EdfError('BAD_SIGNAL', unscaled[0].problem);
+    const [are, their] = unscaled.length === 1 ? ['signal is', 'its'] : ['signals are', 'their'];
+    warnings.push(`${unscaled.length} ${are} not shown, because the limits in the header give ${their} values no scale: ${unscaled.map((s) => s.name).join(', ')}.`);
+  }
+
+  const hasOrdinary = signals.some(isOrdinary);
   if (hasOrdinary && !(recordDuration > 0)) {
     throw new EdfError('BAD_RECORD_DURATION', `The data record duration is ${recordDuration} s; it must be above 0 when the file has signals.`);
   }

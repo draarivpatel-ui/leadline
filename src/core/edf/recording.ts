@@ -3,7 +3,7 @@
  * samples. Data records are read with one byte-range read per window, never the whole file.
  */
 import { EdfError } from './errors';
-import { parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
+import { isOrdinary, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
 import type { ByteSource } from './source';
 import { parseTals, type Annotation } from './tal';
 
@@ -46,7 +46,7 @@ export const GRID_TOLERANCE = 1e-6;
  * are placed on the sample grid by rounding anyway, so a smaller mismatch never moves a sample.
  */
 export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number {
-  const fastest = Math.max(0, ...header.signals.filter((s) => !s.isAnnotation).map((s) => s.sampleRate));
+  const fastest = Math.max(0, ...header.signals.filter(isOrdinary).map((s) => s.sampleRate));
   return fastest > 0 ? Math.max(1e-7, 0.5 / fastest) : 1e-7;
 }
 
@@ -128,9 +128,9 @@ export class EdfRecording {
     return new EdfRecording(source, header, onsets, annotations, warnings);
   }
 
-  /** Ordinary (non-annotation) signals. */
+  /** The signals that can be drawn: no annotation signals, and none without a scale. */
   get signals(): SignalHeader[] {
-    return this.header.signals.filter((s) => !s.isAnnotation);
+    return this.header.signals.filter(isOrdinary);
   }
 
   /** Seconds from the header start to the end of the last record. */
