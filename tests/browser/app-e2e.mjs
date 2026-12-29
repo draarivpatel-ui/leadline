@@ -866,13 +866,12 @@ try {
   // ---------- a long recording on a narrow window ----------
   // The tick step must grow with the duration: on a 24 h recording at 320 px the
   // old fallback drew 13 hour labels into about 200 px and they overlapped.
-  // Labels stay on round clock times; past midnight "00:00" stands again, as before.
-  const dayEdf = () => {
+  // Labels stay on round clock times; past 24 hours the
+  // day stands with the time, because the same clock time comes again.
+  const longEdf = (records, start, spr) => {
     const f = (v, w) => String(v).padEnd(w, ' ');
-    const spr = 10;
-    const records = 86400;
     const head =
-      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.8500.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.85' + start + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
       f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(spr, 8) + f('', 32);
     const parts = [Buffer.from(head, 'latin1')];
     for (let r = 0; r < records; r++) {
@@ -882,35 +881,40 @@ try {
     }
     return Buffer.concat(parts);
   };
-  {
-    const long = await newPage({ width: 320, height: 800 });
-    await long.setInputFiles('#file-input', { name: 'day.edf', mimeType: 'application/octet-stream', buffer: dayEdf() });
+  for (const [records, start, spr, width] of [[86400, '00.00.00', 10, 320], [172800, '00.00.00', 4, 320], [180000, '22.00.00', 4, 700]]) {
+    const hours = records / 3600;
+    const long = await newPage({ width, height: 800 });
+    await long.setInputFiles('#file-input', { name: 'long.edf', mimeType: 'application/octet-stream', buffer: longEdf(records, start, spr) });
     await long.waitForFunction(
-      () => window.__leadline.state.info?.duration === 86400 &&
+      (r) => window.__leadline.state.info?.duration === r &&
         (window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden),
-      null,
+      records,
       { timeout: 90000 },
     );
     await settle(long);
     const ticks = await long.evaluate(() => {
       const spans = [...document.querySelectorAll('#timeline span')];
       const rects = spans.map((s) => s.getBoundingClientRect());
-      let worst = 0;
+      const axis = document.getElementById('timeline').getBoundingClientRect();
+      let worst = -999;
       for (let i = 1; i < rects.length; i++) worst = Math.max(worst, rects[i - 1].right - rects[i].left);
       return {
-        labels: spans.length,
+        texts: spans.map((s) => s.textContent),
+        shown: rects.every((r) => r.width > 0),
         worstOverlap: Math.round(worst * 10) / 10,
+        pastAxis: Math.round((rects[rects.length - 1].right - axis.right) * 10) / 10,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
-        round: spans.every((s) => /^\d{2}:00$/.test(s.textContent)),
       };
     });
+    const form = hours > 24 ? /^Day \d+ \d{2}:00$/ : /^\d{2}:00$/;
     check(
-      '320 px: a 24 h recording keeps its time labels from overlapping, on round hours',
-      ticks.labels >= 2 && ticks.worstOverlap <= 0.5 && ticks.overflow <= 0 && ticks.round,
+      `${width} px: a ${hours} h recording has time labels on round hours that do not overlap or repeat`,
+      ticks.texts.length >= 2 && ticks.shown && ticks.worstOverlap <= 0.5 && ticks.pastAxis <= 0.5 && ticks.overflow <= 0 &&
+        ticks.texts.every((x) => form.test(x)) && (hours === 24 || new Set(ticks.texts).size === ticks.texts.length),
       JSON.stringify(ticks),
     );
-    await long.screenshot({ path: join(out, 'long-320.png') });
-    check('320 px long recording: no page errors', long.errors.length === 0, long.errors.join(' | '));
+    await long.screenshot({ path: join(out, `long-${hours}h-${width}.png`) });
+    check(`${width} px, ${hours} h: no page errors`, long.errors.length === 0, long.errors.join(' | '));
     await long.close();
   }
 

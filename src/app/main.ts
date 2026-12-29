@@ -717,6 +717,8 @@ function renderAxes() {
     const s = document.createElement('span');
     s.style.left = `${(t / d) * 100}%`;
     s.textContent = step >= 60 ? clockAt(t).slice(0, 5) : clockAt(t);
+    // Over more than a day the same clock time comes again, so the day stands with it.
+    if (d > 86400) s.textContent = `Day ${Math.floor((startClock + t) / 86400) + 1} ${s.textContent}`;
     tl.append(s);
   }
   // A label is centred on its tick; the last one can sit at the right edge, where

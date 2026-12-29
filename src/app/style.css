@@ -930,7 +930,8 @@ body.has-file .before-file {
 
 /* ---------- narrow screens ---------- */
 /* On a laptop the single row is tight. The montage list, the widest control,
-   gives way first, then the proof notice wraps. */
+   gives way first, then the proof notice wraps. In a wide window the row has
+   room, and nothing gives way. */
 @media (min-width: 1181px) {
   .controls {
     flex-shrink: 100;
