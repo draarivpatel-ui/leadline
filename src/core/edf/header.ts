@@ -47,6 +47,8 @@ export interface StartDateTime {
   hour: number;
   minute: number;
   second: number;
+  /** Set when the file does not say on which day it was recorded. The date is then 1 January 1985. */
+  dateUnknown?: boolean;
 }
 
 export interface EdfPlusPatient {
@@ -125,11 +127,12 @@ function int(value: string, field: string): number {
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
-function parseStart(dateField: string, timeField: string, recording?: EdfPlusRecording): StartDateTime {
+function parseStart(dateField: string, timeField: string, warnings: string[], recording?: EdfPlusRecording): StartDateTime {
   const t = /^(\d{1,2})\D(\d{1,2})\D(\d{1,2})$/.exec(timeField);
   if (!t) throw new EdfError('BAD_FIELD', `The start time is not hh.mm.ss: "${timeField}"`);
   const [hour, minute, second] = [Number(t[1]), Number(t[2]), Number(t[3])];
-  if (hour > 23 || minute > 59 || second > 59) throw new EdfError('BAD_FIELD', `The start time is out of range: "${timeField}"`);
+  // 60 seconds come from rounding 59.6 up. The caller carries them over.
+  if (hour > 23 || minute > 59 || second > 60) throw new EdfError('BAD_FIELD', `The start time is out of range: "${timeField}"`);
 
   // Years below 100 sit in Date.UTC's 1900 offset window, so shift them one
   // 400-year Gregorian cycle to keep leap-year day counts right.
@@ -152,6 +155,11 @@ function parseStart(dateField: string, timeField: string, recording?: EdfPlusRec
   const year = yy >= 85 ? 1900 + yy : 2000 + yy;
   const month = Number(d[2]);
   const day = Number(d[1]);
+  if (day === 0 || month === 0) {
+    // Tools that remove the date leave zeros in it.
+    warnings.push(`The start date in the header is "${dateField}", so the day of the recording is unknown.`);
+    return { year: 1985, month: 1, day: 1, hour, minute, second, dateUnknown: true };
+  }
   if (month < 1 || month > 12 || day < 1 || day > daysIn(year, month)) throw new EdfError('BAD_FIELD', `The start date is out of range: "${dateField}"`);
   return { year, month, day, hour, minute, second };
 }
@@ -218,8 +226,13 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     }
   }
 
-  const start = parseStart(dateField, timeField, recording);
+  let start = parseStart(dateField, timeField, warnings, recording);
   const startMs = Date.UTC(start.year, start.month - 1, start.day, start.hour, start.minute, start.second);
+  if (start.second === 60) {
+    const d = new Date(startMs);
+    start = { ...start, year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), hour: d.getUTCHours(), minute: d.getUTCMinutes(), second: 0 };
+    warnings.push(`The start time in the header is "${timeField}"; it is read as the next full minute.`);
+  }
 
   const sh = await source.read(256, 256 * ns);
   const field = (offset: number, width: number, i: number) => text(sh, offset * ns + width * i, width);

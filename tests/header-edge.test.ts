@@ -185,6 +185,30 @@ describe('start date and time', () => {
     await expect(code(withTime('01.01.20', 'noon'))).resolves.toBe('BAD_FIELD');
   });
 
+  it('opens a file whose date was removed, and does not invent a day', async () => {
+    const source = synthSource({ signals: [eegSignal(4, [[0, 0, 0, 0]])], date: '00.00.14', time: '07.30.00', recordCount: 1, records: 1 });
+    const info = (await Engine.open(source)).info();
+    expect(info.dateUnknown).toBe(true);
+    expect(info.start.slice(11)).toBe('07:30:00');
+    expect(new Date(info.startMs).toISOString().slice(11, 19)).toBe('07:30:00');
+    expect(info.warnings).toEqual(['The start date in the header is "00.00.14", so the day of the recording is unknown.']);
+  });
+
+  it('does not match two files in time when only one gives its date', async () => {
+    const scoring = (date: string) => synthSource({ reserved: 'EDF+C', recording: 'X', date, signals: [annotationSignal(['+0\x14\x14x\x14\x00'])], recordCount: 1, records: 1 });
+    const engine = await Engine.open(synthSource({ signals: [eegSignal(4, [[0, 0, 0, 0]])], date: '00.00.14', recordCount: 1, records: 1 }));
+    await expect(code(engine.addAnnotationFile(scoring('01.01.20')))).resolves.toBe('BAD_FIELD');
+    await expect(engine.addAnnotationFile(scoring('00.00.14'))).resolves.toEqual({ added: 1, offset: 0 });
+  });
+
+  it('carries 60 seconds over to the next minute', async () => {
+    const h = await withTime('31.12.20', '23.59.60');
+    expect(h.start).toEqual({ year: 2021, month: 1, day: 1, hour: 0, minute: 0, second: 0 });
+    expect(h.startMs).toBe(Date.UTC(2021, 0, 1));
+    expect(h.warnings).toEqual(['The start time in the header is "23.59.60"; it is read as the next full minute.']);
+    await expect(code(withTime('01.01.20', '12.00.61'))).resolves.toBe('BAD_FIELD');
+  });
+
   it('rejects malformed and out-of-range dates', async () => {
     await expect(code(withTime('32.01.20', '00.00.00'))).resolves.toBe('BAD_FIELD');
     await expect(code(withTime('01.13.20', '00.00.00'))).resolves.toBe('BAD_FIELD');

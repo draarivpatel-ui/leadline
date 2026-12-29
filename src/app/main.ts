@@ -779,7 +779,7 @@ function renderFacts() {
     ['File', info.fileName],
     ['Format', info.variant],
     ['Size', formatFileSize(info.fileBytes)],
-    ['Start', info.start.replace('T', ' ')],
+    ['Start', info.dateUnknown ? `${info.start.slice(11)}, day unknown` : info.start.replace('T', ' ')],
     ['Length', hms(info.duration)],
     ['Signals', `${info.signals.length} at ${rates}`],
     ['Records', `${info.recordCount} of ${info.recordDuration} s`],

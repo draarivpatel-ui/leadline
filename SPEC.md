@@ -64,6 +64,9 @@ EDF+ item 2: two-digit years use 1985 as the clipping year (85..99 are 1985..199
 an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, its four-digit year wins (item 4). Times are local
 wall-clock time of the recording site with no time zone, so the engine keeps them zone-less.
 
+A date with day or month `00` (left by tools that remove the date) counts as unknown: the file opens with a warning, and
+only its time of day is shown. A time with 60 seconds is read as the next full minute, with a warning.
+
 ## 3. Digital to physical
 
 `bitValue = (pmax - pmin) / (dmax - dmin)`, `offset = pmax / bitValue - dmax`,

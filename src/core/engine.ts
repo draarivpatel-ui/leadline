@@ -43,6 +43,8 @@ export interface RecordingInfo {
   /** Local wall-clock start, "YYYY-MM-DDTHH:MM:SS" (EDF stores no time zone). */
   start: string;
   startMs: number;
+  /** Set when the file does not say on which day it was recorded: only the time of `start` and `startMs` counts. */
+  dateUnknown?: boolean;
   /** Seconds from the header start to the end of the last record. */
   duration: number;
   recordDuration: number;
@@ -189,6 +191,7 @@ export class Engine {
       variant: h.variant,
       start: `${s.year}-${p2(s.month)}-${p2(s.day)}T${p2(s.hour)}:${p2(s.minute)}:${p2(s.second)}`,
       startMs: h.startMs,
+      ...(s.dateUnknown ? { dateUnknown: true } : {}),
       duration: this.rec.duration,
       recordDuration: h.recordDuration,
       recordCount: h.recordCount,
@@ -251,6 +254,9 @@ export class Engine {
     const raw = file instanceof Blob ? blobSource(file) : file;
     const other = await EdfRecording.open(raw);
     if (other.annotations.length === 0) throw new EdfError('BAD_TAL', `${name} contains no annotations.`);
+    if (Boolean(other.header.start.dateUnknown) !== Boolean(this.rec.header.start.dateUnknown)) {
+      throw new EdfError('BAD_FIELD', `${name} cannot be matched in time, because only one of the two files gives its start date.`);
+    }
     const offset = (other.header.startMs - this.rec.header.startMs) / 1000;
     this.extra = this.extra.filter((a) => a.source !== name);
     for (const a of other.annotations) this.extra.push({ ...a, onset: a.onset + offset, source: name });
