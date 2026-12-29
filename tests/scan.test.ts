@@ -1,7 +1,7 @@
 // What opening an EDF+ or BDF+ file reads to find its annotations, and that every way of reading gives the same.
 import { describe, expect, it } from 'vitest';
 import { CACHE_BYTES } from '../src/core/edf/cached';
-import { EdfRecording, SCAN_SKIP_BYTES } from '../src/core/edf/recording';
+import { EdfRecording, SKIP_BYTES } from '../src/core/edf/recording';
 import { bytesSource, type ByteSource } from '../src/core/edf/source';
 import { Engine } from '../src/core/engine';
 import { annotationSignal, eegSignal, synthBytes, type SynthOpts } from './synth';
@@ -74,7 +74,7 @@ describe('the scan for annotations', () => {
           annotationSignal(['+0.5\x14also one\x14\0', '', '+5.5\x15abc\x14bad duration\x14\0', '+6.5\x14last\x14\0'], bdf),
         ),
       });
-    const limit = Math.ceil(SCAN_SKIP_BYTES / width);
+    const limit = Math.ceil(SKIP_BYTES / width);
     for (const order of [(o, a, b) => [o, a, b], (o, a, b) => [a, b, o], (o, a, b) => [a, o, b]] as Parameters<typeof file>[1][]) {
       for (const samples of [10, limit - 1, limit]) {
         const rec = await EdfRecording.open(bytesSource(file(samples, order)));

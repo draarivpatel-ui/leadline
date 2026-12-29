@@ -445,13 +445,12 @@ export function spectrogramImage(tile: SpectrogramTile, P: Palette): { canvas: H
     }
   }
   for (let r = 0; r < rows; r++) {
-    const col: number[] = [];
-    for (let t = 0; t < tile.ntime; t++) if (Number.isFinite(val[t * rows + r])) col.push(val[t * rows + r]);
-    col.sort((x, y) => x - y);
+    const col = Float32Array.from({ length: tile.ntime }, (_, t) => val[t * rows + r]).filter(Number.isFinite).sort();
     const med = col.length ? col[Math.floor(col.length / 2)] : 0;
     for (let t = 0; t < tile.ntime; t++) val[t * rows + r] -= med;
   }
-  const vals = Array.from(val).filter((v) => Number.isFinite(v)).sort((a, b) => a - b);
+  // A typed array sorts by number on its own, many times faster than with a function that compares.
+  const vals = val.filter(Number.isFinite).sort();
   const lo = vals[Math.floor(vals.length * 0.02)] ?? 0;
   const hi = vals[Math.floor(vals.length * 0.995)] ?? 1;
   const c = document.createElement('canvas');

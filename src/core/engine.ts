@@ -5,11 +5,11 @@
  */
 import { decimateMinMax } from './dsp/decimate';
 import { applyChainAll, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
-import { spectrogram as stft } from './dsp/spectrogram';
+import { segments } from './dsp/spectrogram';
 import { CACHE_BYTES, cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
-import { EdfRecording, GRID_TOLERANCE, type Segment } from './edf/recording';
+import { EdfRecording, GRID_TOLERANCE, type ReadOptions, type Segment } from './edf/recording';
 import { blobSource, type ByteSource } from './edf/source';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
@@ -150,6 +150,8 @@ const MAX_MARGIN_S = 120;
 /** Longest window one readWindow call draws, seconds, and the widest, in columns. */
 export const MAX_WINDOW_S = 600;
 export const MAX_WIDTH = 8192;
+/** Long work is cut into steps of about this many milliseconds, so that a request for a window waits no longer. */
+const STEP_MS = 8;
 
 export class Engine {
   /** Seconds of signal one spectrogram chunk reads. Tests lower it to cover several chunks in a short file. */
@@ -173,7 +175,7 @@ export class Engine {
     const cached = cachedSource(raw);
     // A file that fits into the cache is scanned through it, so the first pages find their bytes there. A larger one
     // would only pass through and be copied on the way.
-    const rec = await EdfRecording.open(cached, { ...options, scanSource: raw.size > CACHE_BYTES ? raw : cached });
+    const rec = await EdfRecording.open(cached, { ...options, bulkSource: raw.size > CACHE_BYTES ? raw : cached });
     if (rec.header.recordCount === 0) {
       throw new EdfError('NO_SIGNALS', 'The file contains no complete data records.');
     }
@@ -307,7 +309,11 @@ export class Engine {
     return { start: req.start, duration: req.duration, channels, elapsedMs: now() - t };
   }
 
-  async spectrogram(req: SpectrogramRequest): Promise<SpectrogramTile> {
+  /**
+   * Works in short steps, and a readWindow is answered between them. After `signal` aborts it reads nothing more and
+   * rejects with the reason.
+   */
+  async spectrogram(req: SpectrogramRequest, signal?: AbortSignal): Promise<SpectrogramTile> {
     // The montage and filters are read once, so a settings change while the night is being read cannot mix two.
     const m = this.montage();
     const d = m.derivations[req.derivation];
@@ -326,32 +332,39 @@ export class Engine {
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const times: number[] = [];
     let psd: Float64Array[] = [];
+    const { freqs: wanted, density } = segments({ fs, nperseg, noverlap, fmax });
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
+    let since = now();
     // The last sample of a frame can be in range even if the next sample falls past the end.
     for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
-      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0);
+      const [{ x, t0, breaks }] = await this.derive(m, [d], c0, c1, filtered, (row) => row, chain && [chain], c0, { past: true, signal });
       // A filtered read carries settle margins on both sides; the frames come from [c0, c1) only.
       // The grid sits on c0's record, so this is the sample that an unfiltered read starts with.
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       // Like readTime, stop at the first sample at or after the exclusive end.
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
-      const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
-      if (nfreq === 0) {
-        nfreq = res.freqs.findLastIndex((f) => f <= fmax + 1e-9) + 1;
-        freqs = res.freqs.slice(0, nfreq);
-      }
+      const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
+      // Only now: a tile of nothing has no frequencies either.
+      freqs = wanted;
+      nfreq = freqs.length;
       let gap = 0;
-      for (let k = 0; k < res.times.length; k++) {
-        times.push(t0 + i0 / fs + res.times[k]);
-        const row = res.psd.slice(k * res.nfreq, k * res.nfreq + nfreq);
+      for (let k = 0; k < count; k++) {
+        times.push(t0 + i0 / fs + (k * step + nperseg / 2) / fs);
+        const row = new Float64Array(nfreq);
         const first = i0 + k * step;
+        density(x, first, row);
         while (gap < breaks.length && breaks[gap] <= first) gap++;
         if (gap < breaks.length && breaks[gap] < first + nperseg) row.fill(Number.NaN);
         psd.push(row);
+        if (now() - since > STEP_MS) {
+          await nextTask();
+          signal?.throwIfAborted();
+          since = now();
+        }
       }
-      if (res.times.length === 0) break;
+      if (count === 0) break;
     }
     // Optional averaging of neighbouring columns (in linear power).
     let outTimes = times;
@@ -390,7 +403,7 @@ export class Engine {
    * sample rate. `use` gets each row and returns what to keep of it, so the full rows of a long window are never in
    * memory together.
    */
-  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number): Promise<T[]> {
+  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number, how?: ReadOptions): Promise<T[]> {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -403,7 +416,7 @@ export class Engine {
       if (d.minus === 'average') m.averageOf.forEach((i) => need.add(i));
     }
     const ids = [...need];
-    const reads = await this.rec.readTime(ids, a, b, gridAt);
+    const reads = await this.rec.readTime(ids, a, b, gridAt, how);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
     const average = () => {
@@ -534,6 +547,18 @@ function signalInfo(s: SignalHeader): SignalInfo {
     physicalMin: s.physicalMin,
     physicalMax: s.physicalMax,
   };
+}
+
+/** Resolves after the messages that have already arrived are handled. */
+function nextTask(): Promise<void> {
+  return new Promise((done) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      done();
+    };
+    port2.postMessage(null);
+  });
 }
 
 function now(): number {

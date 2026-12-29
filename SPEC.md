@@ -207,7 +207,9 @@ Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, 
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
 as 10*log10. `nfft` is the next power of two at or above `nperseg` (radix-2 FFT). Long ranges are computed in
 chunks of about 10 minutes, keeping only the bins up to `fmax`, and can be averaged (in linear power) down to a
-column count. Segments that touch a gap are NaN.
+column count. Segments that touch a gap are NaN. Where 256 KB or more lie between the samples of its signals, they are
+not read. The work is done in short steps, and windows are answered between them. The worker makes one
+spectrogram at a time: a newer one, or another file, stops the one before.
 
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
