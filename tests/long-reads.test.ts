@@ -93,6 +93,25 @@ describe('a spectrogram of a large file', () => {
     expect(order).toEqual(['window', 'spectrogram']);
   });
 
+  it('leaves room for a window while it averages and turns power into dB, too', async () => {
+    const engine = await Engine.open(bytesSource(synthBytes({ recordCount: 300, signals: [{ label: 'C3', spr: 64 }] })), 'slow.edf');
+    // Every look at the clock finds that a step is over, so each place that can pause does.
+    let ms = 0;
+    let pauses = 0;
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => (ms += 10));
+    const Channel = MessageChannel;
+    vi.stubGlobal('MessageChannel', class extends Channel { constructor() { super(); pauses++; } });
+    try {
+      const tile = await engine.spectrogram({ derivation: 0, start: 0, duration: 300, segment: 2, overlap: 0.5, columns: 100 });
+      expect(tile.ntime).toBe(100);
+      // 299 segments, 100 averaged columns, 100 columns in dB.
+      expect(pauses).toBe(499);
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reads nothing more once it is stopped', async () => {
     const { engine, seen, under } = await openWide();
     const stop = new AbortController();

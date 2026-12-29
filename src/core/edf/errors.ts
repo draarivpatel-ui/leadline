@@ -10,7 +10,8 @@ export type EdfErrorCode =
   | 'TRUNCATED'
   | 'BAD_RECORD_DURATION'
   | 'NO_TIMEKEEPING'
-  | 'BAD_TAL';
+  | 'BAD_TAL'
+  | 'UNREADABLE';
 
 export class EdfError extends Error {
   readonly code: EdfErrorCode;

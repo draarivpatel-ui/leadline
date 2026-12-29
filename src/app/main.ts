@@ -249,6 +249,8 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.annotations = await eeg.annotations();
   S.hyp = await eeg.hypnogram();
   if (S.hyp.epochs.length === 0) S.hyp = null;
+  // Firefox keeps the tick over a reload.
+  S.showStageMarks = $<HTMLInputElement>('ann-stages').checked;
   if (!S.filtersTouched) setFilterControls(isSleepRecording(S.channels, !!S.hyp) ? SLEEP_FILTERS : EEG_FILTERS);
   await applyFilters(false);
   S.announcedGen = S.settingsGen; // the row marks say it on open; the toast is for changes
@@ -366,16 +368,18 @@ async function pump() {
       if (S.rescale) autoscale(win);
       else updateOffsets(win);
       served = ticket;
+      hideUnreadable();
       announceSkipped(win, gen);
       draw();
     }
   } catch (e) {
     // An error for a request from older settings (say a start beyond the end of the new file) is not shown; the
     // request is simply asked again under the current settings.
-    if (gen === S.settingsGen && ticket === wanted) {
+    // While another file is being opened, nothing is said over it. If that one does not open, this window is asked again.
+    if (gen === S.settingsGen && ticket === wanted && !(opening > 0 && isUnreadable(e))) {
       served = ticket;
       S.win = null;
-      showToast((e as Error).message);
+      if (!sayUnreadable(e)) showToast((e as Error).message);
       draw();
     }
   } finally {
@@ -458,8 +462,8 @@ function autoscale(win: WindowResult) {
 function shareScales(win: WindowResult, stats: ReturnType<typeof robust>[]) {
   for (const unit of S.unmeasured) {
     const ids = win.channels.flatMap((c, i) => (!S.tight[i] && unitKey(c.unit) === unit ? [i] : []));
-    // A flat row has no amplitude to contribute, only what the filters leave on it.
-    const steady = ids.filter((i) => stats[i].typical > win.channels[i].noise);
+    // A flat row has no amplitude to contribute, only what the filters leave on it or spread into it.
+    const steady = ids.filter((i) => !win.channels[i].still && stats[i].typical > win.channels[i].noise);
     if (steady.length) S.unmeasured.delete(unit);
     const s = (steady.length ? steady : ids.filter((i) => stats[i].spread > win.channels[i].noise))
       .map((i) => stats[i].spread)
@@ -764,7 +768,7 @@ async function loadSpectrogram() {
     if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
     S.spec = null;
     S.specImage = null;
-    showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
+    if (!sayUnreadable(e)) showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
   }
   renderAxes();
   drawChart();
@@ -935,18 +939,37 @@ interface Action {
 }
 
 let toastTimer = 0;
+/** The message in the box is the one of sayUnreadable. */
+let saysUnreadable = false;
 /** A short message over the traces. With an action it stays until the action or Dismiss is pressed. */
 function showToast(msg: string, action?: Action) {
   const el = $('busy');
   el.textContent = msg;
   el.hidden = false;
   el.classList.toggle('with-action', !!action);
+  saysUnreadable = false;
   clearTimeout(toastTimer);
   if (action) {
     el.append(actionButton(action, () => (el.hidden = true)), actionButton({ label: 'Dismiss', run: () => {} }, () => (el.hidden = true)));
   } else {
     toastTimer = window.setTimeout(() => (el.hidden = true), 5000);
   }
+}
+
+const isUnreadable = (e: unknown) => (e as { code?: string }).code === 'UNREADABLE';
+
+/** The chart stays empty, so the reason stays too, until a page can be drawn again or another file is opened. */
+function sayUnreadable(e: unknown) {
+  if (!isUnreadable(e)) return false;
+  if (opening > 0) return true;
+  showToast(`${S.info!.fileName}: ${(e as Error).message} Open it again to go on.`, { label: 'Open', run: () => $('file-input').click() });
+  saysUnreadable = true;
+  return true;
+}
+
+function hideUnreadable() {
+  if (saysUnreadable) $('busy').hidden = true;
+  saysUnreadable = false;
 }
 
 function actionButton(a: Action, close: () => void) {
@@ -964,6 +987,7 @@ function actionButton(a: Action, close: () => void) {
 function setBusy(on: boolean) {
   const el = $('busy');
   if (on) {
+    saysUnreadable = false;
     el.textContent = 'Reading';
     el.classList.remove('with-action');
     el.hidden = false;

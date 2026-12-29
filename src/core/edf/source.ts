@@ -1,3 +1,5 @@
+import { EdfError } from './errors';
+
 /**
  * Random access to bytes. A browser File or Blob is read with Blob.slice, so a large recording is never loaded
  * whole: only the byte ranges a window needs are read.
@@ -7,15 +9,61 @@ export interface ByteSource {
   read(offset: number, length: number): Promise<Uint8Array>;
 }
 
+/** The start of a file tells whether it is still the same one: its header, and its first samples. */
+const START_BYTES = 128 << 10;
+/** The record count, in the header. A recorder that is still writing sets it at the end. */
+const COUNT_FIELD = [236, 244] as const;
+
+/**
+ * A File is only a reference to what is on the disk. Chrome and WebKit refuse to read one that was changed after it was
+ * chosen. Firefox reads whatever is there now, so a recording saved over the open one would be drawn under the name and
+ * times of the first, and what was cut off as a flat line. Every read is therefore followed by a look at the start.
+ */
 export function blobSource(blob: Blob): ByteSource {
+  const get = async (offset: number, end: number) => {
+    let bytes: Uint8Array;
+    try {
+      bytes = new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+    } catch {
+      // The browsers' own words speak of permissions, of an aborted operation or of an object.
+      throw unreadable();
+    }
+    if (bytes.length !== end - offset) throw unreadable();
+    return bytes;
+  };
+  const startEnd = Math.min(blob.size, START_BYTES);
+  let first: Promise<Uint8Array> | undefined;
+  const look = async () => {
+    const [before, now] = [await first!, await get(0, startEnd)];
+    for (let i = 0; i < startEnd; i++) {
+      if (now[i] !== before[i] && !(i >= COUNT_FIELD[0] && i < COUNT_FIELD[1])) throw unreadable();
+    }
+  };
+  // Reads that end while a look is under way share the next one, which starts after all of them.
+  let running: Promise<void> = Promise.resolve();
+  let next: Promise<void> | undefined;
+  const unchanged = () =>
+    (next ??= running.catch(() => {}).then(() => {
+      next = undefined;
+      return (running = look());
+    }));
   return {
     size: blob.size,
     async read(offset, length) {
       const end = Math.min(blob.size, offset + length);
       if (offset >= end) return new Uint8Array(0);
-      return new Uint8Array(await blob.slice(offset, end).arrayBuffer());
+      first ??= get(0, startEnd);
+      first.catch(() => (first = undefined));
+      await first;
+      const bytes = await get(offset, end);
+      await unchanged();
+      return bytes;
     },
   };
+}
+
+function unreadable() {
+  return new EdfError('UNREADABLE', 'The browser cannot read the file. It may have been changed, moved or deleted, or its drive is not connected.');
 }
 
 export function bytesSource(bytes: Uint8Array): ByteSource {

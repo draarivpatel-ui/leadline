@@ -2,8 +2,9 @@
 // Opens both bundled samples, drives montage, filters, paging and the depth-profile navigator, measures pan
 // timing, asserts zero off-origin requests and no page errors, and writes screenshots.
 // Usage: node tests/browser/app-e2e.mjs [outDir]   (run `npx vite build` first)
-import { mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { preview } from 'vite';
 import { chromium } from 'playwright-core';
 
@@ -36,6 +37,14 @@ async function newPage(viewport, scale = 1) {
   await page.goto(`${ORIGIN}/`);
   await page.evaluate(() => document.fonts.ready);
   return page;
+}
+
+/** The header of a plain EDF recording with n equal channels and records of 1 s. */
+function silent(n, rate, records, time = '22.00.00') {
+  const f = (v, w) => String(v).padEnd(w, ' ');
+  const all = (v, w) => f(v, w).repeat(n);
+  return f(0, 8) + f('X', 80) + f('X', 80) + '01.01.20' + time + f(256 * (n + 1), 8) + f('', 44) + f(records, 8) + f(1, 8) + f(n, 4) +
+    all('EEG Cz', 16) + all('', 80) + all('uV', 8) + all(-100, 8) + all(100, 8) + all(-32768, 8) + all(32767, 8) + all('', 80) + all(rate, 8) + all('', 32);
 }
 
 /** A one minute EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
@@ -420,6 +429,35 @@ try {
   await page.click('#busy button >> nth=0');
   await page.waitForFunction(() => window.__leadline.state.info?.recordCount === 74 && window.__leadline.ready, null, { timeout: 60000 });
   check('a truncated file over an open recording: the offer stays, and opens 74 records', toastStays, `toast stayed ${toastStays}`);
+
+  // The file changes on the disk while it is open. Larger than what the page keeps in memory (64 MB), all zeros.
+  const changing = await newPage({ width: 1280, height: 800 });
+  const night = join(mkdtempSync(join(tmpdir(), 'leadline-')), 'night.edf');
+  writeFileSync(night, silent(20, 1024, 2400));
+  truncateSync(night, 256 * 21 + 20 * 2048 * 2400);
+  await changing.setInputFiles('#file-input', night);
+  await ready(changing);
+  await changing.waitForTimeout(1100); // file times can count in whole seconds
+  writeFileSync(night, silent(20, 1024, 2400, '08.00.00'), { flag: 'r+' });
+  await changing.evaluate(() => window.__leadline.goTo(1800));
+  await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 });
+  await changing.waitForTimeout(5500); // longer than a plain toast lives
+  const why = await changing.evaluate(() => { const b = document.getElementById('busy'); return b.hidden ? '' : b.textContent; });
+  check('a file that changed on the disk: the empty chart keeps saying why, and offers to open it', /night\.edf.*changed, moved or deleted.*Open it again.*OpenDismiss$/.test(why), why);
+  // The first page is still in memory, so it can be drawn. The message would be wrong over it.
+  await changing.evaluate(() => window.__leadline.goTo(0));
+  await changing.waitForFunction(() => window.__leadline.state.win?.start === 0, null, { timeout: 20000 });
+  const cleared = await changing.evaluate(() => document.getElementById('busy').hidden);
+  await changing.evaluate(() => window.__leadline.goTo(1800));
+  const returned = await changing.waitForFunction(() => !document.getElementById('busy').hidden && window.__leadline.state.win === null, null, { timeout: 20000 }).then(() => true, () => false);
+  check('the message goes when a page can be drawn, and comes back with an empty chart', cleared && returned, `hidden ${cleared}, back ${returned}`);
+  const chooser = changing.waitForEvent('filechooser', { timeout: 5000 }).catch(() => null);
+  await changing.locator('#busy button').first().click({ timeout: 5000 }).catch(() => {});
+  await (await chooser)?.setFiles(night);
+  const again = await changing.waitForFunction(() => window.__leadline.state.info.start.endsWith('08:00:00') && window.__leadline.ready, null, { timeout: 20000 }).then(() => true, () => false);
+  check('Open in that message opens the file as it is now', again);
+  await changing.close();
+  rmSync(dirname(night), { recursive: true });
 
   // A hypnogram opened alone, on a fresh page, is refused with a way forward.
   const lone = await newPage({ width: 1024, height: 700 });
