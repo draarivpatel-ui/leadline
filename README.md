@@ -2,7 +2,7 @@
 
 [![A frame from the Leadline launch film: a night's sleep stages drawn as a depth chart, with the spectrogram of the whole recording beneath it. Select to watch the film.](docs/launch/poster.jpg)](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4)
 
-[Watch the launch film](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4) (42 s, 1920 x 1080, MP4) · [Try it in your browser](https://aariv.xyz/leadline/) · [Release v0.1.0](https://github.com/draarivpatel-ui/leadline/releases/tag/v0.1.0)
+[Watch the launch film](https://github.com/draarivpatel-ui/leadline/releases/download/v0.1.0/leadline-launch-film-1920x1080.mp4) (42 s, 1920 x 1080, MP4) · [Try it in your browser](https://aariv.xyz/leadline/) · [Latest release](https://github.com/draarivpatel-ui/leadline/releases/latest)
 
 ![A night of Sleep-EDF data: seven signals over 30 seconds, the night's sleep stages drawn as a depth profile, and a spectrogram whose dark low-frequency bands line up with deep sleep](docs/screenshot.png)
 
