@@ -119,6 +119,7 @@ onset is within half a sample of the fastest signal (at least 1e-7 s) of the pre
 | `TRUNCATED` | fewer complete records than the header promises (open with `allowTruncated` to read the complete ones) |
 | `NO_TIMEKEEPING` | an EDF+D/BDF+D file with no annotation signal, or with records without time-keeping (`+C` files open with a warning, unless a signal carries a similar label such as `EDF Annotations` in a BDF+ file) |
 | `BAD_TAL` | records that go back in time |
+| `UNREADABLE` | the browser cannot read the chosen file, gets fewer bytes than asked for, or finds another start (first 128 KB, without the record count) than when it was opened |
 
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
 digital range wider than the sample width, digital max below digital min (a negative gain, unless the physical limits are reversed too), signals whose digital or physical limits are equal (they have no scale and
