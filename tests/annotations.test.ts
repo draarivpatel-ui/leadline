@@ -17,3 +17,15 @@ it('keeps annotations on both sides of a failed import and names the rejected fi
   expect(message).toContain('Added the annotations of a.edf, b.edf');
   expect(message).toContain('Not added: bad.edf');
 });
+
+it('says that a file replaces the one of the same name, and drops the note about that one', async () => {
+  const engine = await Engine.open(synthSource({ signals: [eegSignal(4)], recordCount: 2 }));
+  const scoring = (...texts: string[]) =>
+    new File([synthBytes({ reserved: 'EDF+C', signals: [annotationSignal([`+0\x14\x14${texts.join('\x14')}\x14\x00`])], recordCount: 1 }).slice()], 'score.edf');
+  const notes: string[] = [];
+  await addAnnotations(engine, [scoring('a', 'b', 'c')], notes);
+  const message = await addAnnotations(engine, [scoring('d', 'e')], notes);
+  expect(engine.annotations().map((a) => a.text)).toEqual(['d', 'e']);
+  expect(notes).toEqual([expect.stringMatching(/^score\.edf: 2 annotations added.* They replace those added before/)]);
+  expect(message).toBe('Added the annotations of score.edf, in place of those added before from score.edf');
+});
