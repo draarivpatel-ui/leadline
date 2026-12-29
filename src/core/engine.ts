@@ -5,7 +5,7 @@
  */
 import { decimateMinMax } from './dsp/decimate';
 import { applyChainAll, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
-import { spectrogram as stft } from './dsp/spectrogram';
+import { segments } from './dsp/spectrogram';
 import { CACHE_BYTES, cachedSource } from './edf/cached';
 import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
@@ -326,6 +326,7 @@ export class Engine {
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const times: number[] = [];
     let psd: Float64Array[] = [];
+    const { freqs: wanted, density } = segments({ fs, nperseg, noverlap, fmax });
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
     // The last sample of a frame can be in range even if the next sample falls past the end.
@@ -337,21 +338,21 @@ export class Engine {
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       // Like readTime, stop at the first sample at or after the exclusive end.
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
-      const res = stft(i0 === 0 && i1 === x.length ? x : x.subarray(i0, i1), { fs, nperseg, noverlap });
-      if (nfreq === 0) {
-        nfreq = res.freqs.findLastIndex((f) => f <= fmax + 1e-9) + 1;
-        freqs = res.freqs.slice(0, nfreq);
-      }
+      const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
+      // Only now: a tile of nothing has no frequencies either.
+      freqs = wanted;
+      nfreq = freqs.length;
       let gap = 0;
-      for (let k = 0; k < res.times.length; k++) {
-        times.push(t0 + i0 / fs + res.times[k]);
-        const row = res.psd.slice(k * res.nfreq, k * res.nfreq + nfreq);
+      for (let k = 0; k < count; k++) {
+        times.push(t0 + i0 / fs + (k * step + nperseg / 2) / fs);
+        const row = new Float64Array(nfreq);
         const first = i0 + k * step;
+        density(x, first, row);
         while (gap < breaks.length && breaks[gap] <= first) gap++;
         if (gap < breaks.length && breaks[gap] < first + nperseg) row.fill(Number.NaN);
         psd.push(row);
       }
-      if (res.times.length === 0) break;
+      if (count === 0) break;
     }
     // Optional averaging of neighbouring columns (in linear power).
     let outTimes = times;

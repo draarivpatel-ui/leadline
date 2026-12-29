@@ -77,6 +77,36 @@ describe('min/max decimation', () => {
   });
 });
 
+it('the FFT gives the bits of the textbook loop, for all or the first few frequencies', () => {
+  const textbook = (re: Float64Array, im: Float64Array) => {
+    const n = re.length;
+    const from = re.map((_, i) => Number.parseInt(i.toString(2).padStart(Math.log2(n), '0').split('').reverse().join(''), 2) || 0);
+    const [a, b] = [from.map((i) => re[i]), from.map((i) => im[i])];
+    for (let size = 2; size <= n; size *= 2) {
+      for (let i = 0; i < n; i++) {
+        const k = i % size;
+        const j = i + size / 2;
+        if (k >= size / 2) continue;
+        const angle = (2 * Math.PI * (k * (n / size))) / n;
+        const [c, s] = [Math.cos(angle), -Math.sin(angle)];
+        const [tr, ti] = [a[j] * c - b[j] * s, a[j] * s + b[j] * c];
+        [a[j], b[j], a[i], b[i]] = [a[i] - tr, b[i] - ti, a[i] + tr, b[i] + ti];
+      }
+    }
+    return [a, b];
+  };
+  for (let n = 1; n <= 1024; n *= 2) {
+    const re = Float64Array.from({ length: n }, (_, i) => Math.sin(i * i) * 100);
+    const im = Float64Array.from({ length: n }, (_, i) => Math.cos(i * i * 3));
+    const want = textbook(re, im);
+    for (const keep of new Set([1, 2, 3, 5, 141, n / 4, n / 2, n / 2 + 1, n].filter((k) => Number.isInteger(k) && k <= n))) {
+      const got = [re.slice(), im.slice()];
+      fft(got[0], got[1], keep);
+      expect(got.map((x) => x.slice(0, keep)), `${keep} of ${n}`).toEqual(want.map((x) => x.slice(0, keep)));
+    }
+  }
+});
+
 describe('Hann window and spectrogram guards', () => {
   it('the window is periodic with unit peak', () => {
     const w = hann(8);
@@ -94,6 +124,16 @@ describe('Hann window and spectrogram guards', () => {
     expect(() => spectrogram(x, { fs: 100, nperseg: 8, noverlap: -1 })).toThrow(RangeError);
     expect(() => spectrogram(x, { fs: 100, nperseg: 10, noverlap: 0, nfft: 8 })).toThrow(RangeError);
     expect(() => spectrogram(x, { fs: 100, nperseg: 10, noverlap: 0, nfft: 12 })).toThrow(RangeError);
+  });
+
+  it('fmax leaves the kept frequencies as they are', () => {
+    const x = Float64Array.from({ length: 3000 }, (_, i) => Math.sin(i * i) * 40);
+    const all = spectrogram(x, { fs: 256, nperseg: 1000, noverlap: 500 });
+    for (const fmax of [0.1, 35, 64, 127.9, 128]) {
+      const low = spectrogram(x, { fs: 256, nperseg: 1000, noverlap: 500, fmax });
+      expect(Array.from(low.freqs)).toEqual(Array.from(all.freqs).filter((f) => f <= fmax));
+      for (let s = 0; s < 5; s++) expect(low.psd.slice(s * low.nfreq, (s + 1) * low.nfreq)).toEqual(all.psd.slice(s * all.nfreq, s * all.nfreq + low.nfreq));
+    }
   });
 
   it('a pure tone peaks at its frequency', () => {
