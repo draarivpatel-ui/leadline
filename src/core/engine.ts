@@ -343,6 +343,11 @@ export class Engine {
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
     let since = now();
+    const pause = async () => {
+      await nextTask();
+      signal?.throwIfAborted();
+      since = now();
+    };
     // The last sample of a frame can be in range even if the next sample falls past the end.
     for (let c0 = start; c0 + (nperseg - 1) / fs < end; c0 += (framesPerChunk * step) / fs) {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
@@ -365,11 +370,7 @@ export class Engine {
         while (gap < breaks.length && breaks[gap] <= first) gap++;
         if (gap < breaks.length && breaks[gap] < first + nperseg) row.fill(Number.NaN);
         psd.push(row);
-        if (now() - since > STEP_MS) {
-          await nextTask();
-          signal?.throwIfAborted();
-          since = now();
-        }
+        if (now() - since > STEP_MS) await pause();
       }
       if (count === 0) break;
     }
@@ -393,15 +394,17 @@ export class Engine {
         else for (let f = 0; f < nfreq; f++) acc[f] /= n;
         merged.push(acc);
         mt.push((times[a] + times[b - 1]) / 2);
+        if (now() - since > STEP_MS) await pause();
       }
       psd = merged;
       outTimes = mt;
     }
     const db = new Float32Array(outTimes.length * nfreq);
-    psd.forEach((row, k) => {
+    for (const [k, row] of psd.entries()) {
       for (let f = 0; f < nfreq; f++) db[k * nfreq + f] = 10 * Math.log10(Math.max(row[f], 1e-30));
       if (Number.isNaN(row[0])) db.fill(Number.NaN, k * nfreq, (k + 1) * nfreq);
-    });
+      if (now() - since > STEP_MS) await pause();
+    }
     return { label: d.label, sampleRate: fs, times: Float64Array.from(outTimes), freqs, db, ntime: outTimes.length, nfreq, unit: d.unit };
   }
 
