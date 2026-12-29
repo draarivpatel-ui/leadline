@@ -735,6 +735,59 @@ try {
   check('phone: no requests to any other origin', phone.offOrigin.length === 0, phone.offOrigin.join(', '));
   check('phone: no page errors', phone.errors.length === 0, phone.errors.join(' | '));
 
+  // ---------- narrow window, a recording that ends exactly on a tick ----------
+  // The last time label is centred on its tick; when the recording ends on one, the
+  // label would hang half outside the axis and widen the page. It must stay inside,
+  // and must not run into the label before it.
+  const minuteEdf = () => {
+    const f = (v, w) => String(v).padEnd(w, ' ');
+    const spr = 256;
+    const records = 60;
+    const head =
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.2022.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+      f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(spr, 8) + f('', 32);
+    const parts = [Buffer.from(head, 'latin1')];
+    for (let r = 0; r < records; r++) {
+      const rec = Buffer.alloc(2 * spr);
+      for (let k = 0; k < spr; k++) rec.writeInt16LE(Math.round(16384 * Math.sin((2 * Math.PI * 8 * (r * spr + k)) / spr)), 2 * k);
+      parts.push(rec);
+    }
+    return Buffer.concat(parts);
+  };
+  for (const width of [320, 400]) {
+    const narrow = await newPage({ width, height: 800 });
+    await narrow.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await narrow.waitForFunction(
+      () => window.__leadline.state.info?.duration === 60 &&
+        (window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden),
+      null,
+      { timeout: 60000 },
+    );
+    await settle(narrow);
+    const fit = await narrow.evaluate(() => {
+      const spans = [...document.querySelectorAll('#timeline span')];
+      const rects = spans.map((s) => s.getBoundingClientRect());
+      const last = rects[rects.length - 1];
+      const prev = rects[rects.length - 2];
+      return {
+        labels: spans.length,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        lastLeft: last.left,
+        lastRight: last.right,
+        gapBefore: last.left - prev.right,
+        win: window.innerWidth,
+      };
+    });
+    check(
+      `${width} px: a recording that ends on a tick keeps the page and the last time label inside the window`,
+      fit.labels >= 2 && fit.overflow <= 0 && fit.lastLeft >= 0 && fit.lastRight <= fit.win && fit.gapBefore >= -0.5,
+      JSON.stringify(fit),
+    );
+    await narrow.screenshot({ path: join(out, `narrow-${width}.png`) });
+    check(`${width} px: no page errors`, narrow.errors.length === 0, narrow.errors.join(' | '));
+    await narrow.close();
+  }
+
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);
   await hero.click('#samples-btn');

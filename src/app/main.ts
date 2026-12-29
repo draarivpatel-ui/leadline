@@ -719,6 +719,11 @@ function renderAxes() {
     s.textContent = step >= 60 ? clockAt(t).slice(0, 5) : clockAt(t);
     tl.append(s);
   }
+  // A label is centred on its tick; the last one can sit at the right edge, where
+  // that would push half of it outside the axis and widen the page. Pull it back
+  // only as far as needed to keep it inside; labels that already fit stay put.
+  const last = tl.lastElementChild as HTMLElement | null;
+  if (last) last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
 }
 
 /* ---------------- spectrogram ---------------- */
