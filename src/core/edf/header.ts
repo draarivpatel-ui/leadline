@@ -318,7 +318,11 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   }
   if (recordDuration < 0) throw new EdfError('BAD_RECORD_DURATION', 'The data record duration is negative.');
   if (isPlus && !signals.some((s) => s.isAnnotation)) {
-    throw new EdfError('NO_TIMEKEEPING', `An ${variant} file must contain an "${annotationLabel}" signal.`);
+    const missing = `An ${variant} file must contain an "${annotationLabel}" signal.`;
+    // Without it nobody knows where the gaps of a discontinuous file are. A continuous one has none.
+    // A signal with nearly the right label holds texts and times, which must not be drawn as values.
+    if (discontinuous || signals.some((s) => /annotation/i.test(s.label))) throw new EdfError('NO_TIMEKEEPING', missing);
+    warnings.push(`${missing} This one has none, so it is read as one continuous recording without annotations.`);
   }
 
   if (options.requireSignals && !hasOrdinary) {

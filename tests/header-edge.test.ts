@@ -264,8 +264,15 @@ describe('start date and time', () => {
 });
 
 describe('variants', () => {
-  it('EDF+ requires an annotation signal', async () => {
-    await expect(code(open({ reserved: 'EDF+C', signals: [eegSignal(4)], recordCount: 1, records: 1 }))).resolves.toBe('NO_TIMEKEEPING');
+  it('reads a continuous EDF+ file without an annotation signal as one run of records', async () => {
+    // Real files carry the tag "EDF+C_Online" and no annotation signal.
+    const engine = await Engine.open(synthSource({ reserved: 'EDF+C_Online', signals: [eegSignal(4)], recordCount: 3, records: 3 }));
+    expect(engine.info()).toMatchObject({ variant: 'EDF+C', duration: 3, annotationCount: 0 });
+    expect(engine.info().segments).toHaveLength(1);
+    expect(engine.info().warnings).toEqual(['An EDF+C file must contain an "EDF Annotations" signal. This one has none, so it is read as one continuous recording without annotations.']);
+  });
+
+  it('EDF+D requires an annotation signal', async () => {
     await expect(code(open({ reserved: 'EDF+D', signals: [eegSignal(4)], recordCount: 1, records: 1 }))).resolves.toBe('NO_TIMEKEEPING');
   });
 

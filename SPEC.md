@@ -115,7 +115,7 @@ onset is within half a sample of the fastest signal (at least 1e-7 s) of the pre
 | `BAD_SIGNAL` | digital max below digital min, an ordinary signal with no samples per record, or no signal left with a scale (see the warnings) |
 | `BAD_RECORD_DURATION` | duration 0 or negative while the file has ordinary signals (EDF+ 2.1.2 allows 0 for annotation-only files, and for EDF+D files with one sample per record and signal, of which only the annotations are read) |
 | `TRUNCATED` | fewer complete records than the header promises (open with `allowTruncated` to read the complete ones) |
-| `NO_TIMEKEEPING` | an EDF+/BDF+ file with no annotation signal, or EDF+D records without time-keeping |
+| `NO_TIMEKEEPING` | an EDF+D/BDF+D file with no annotation signal, or with records without time-keeping (`+C` files open with a warning, unless a signal carries a similar label such as `EDF Annotations` in a BDF+ file) |
 | `BAD_TAL` | records that go back in time |
 
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
