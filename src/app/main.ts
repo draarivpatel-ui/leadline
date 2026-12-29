@@ -717,7 +717,21 @@ function renderAxes() {
     const s = document.createElement('span');
     s.style.left = `${(t / d) * 100}%`;
     s.textContent = step >= 60 ? clockAt(t).slice(0, 5) : clockAt(t);
+    // Over more than a day the same clock time comes again, so the day stands with it.
+    if (d > 86400) s.textContent = `Day ${Math.floor((startClock + t) / 86400) + 1} ${s.textContent}`;
     tl.append(s);
+  }
+  // A label is centred on its tick; the last one can sit at the right edge, where
+  // that would push half of it outside the axis and widen the page. Pull it back
+  // only as far as needed to keep it inside; labels that already fit stay put.
+  const last = tl.lastElementChild as HTMLElement | null;
+  if (!last) return;
+  last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
+  // A label that would touch the one before it is left out.
+  let right = -Infinity;
+  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+    if (box.left < right + 4) el.remove();
+    else right = box.right;
   }
 }
 

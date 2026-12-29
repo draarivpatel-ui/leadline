@@ -735,6 +735,189 @@ try {
   check('phone: no requests to any other origin', phone.offOrigin.length === 0, phone.offOrigin.join(', '));
   check('phone: no page errors', phone.errors.length === 0, phone.errors.join(' | '));
 
+  // ---------- narrow window, a recording that ends exactly on a tick ----------
+  // The last time label is centred on its tick; when the recording ends on one, the
+  // label would hang half outside the axis and widen the page. It must stay inside,
+  // and must not run into the label before it.
+  const minuteEdf = () => {
+    const f = (v, w) => String(v).padEnd(w, ' ');
+    const spr = 256;
+    const records = 60;
+    const head =
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.2022.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+      f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(spr, 8) + f('', 32);
+    const parts = [Buffer.from(head, 'latin1')];
+    for (let r = 0; r < records; r++) {
+      const rec = Buffer.alloc(2 * spr);
+      for (let k = 0; k < spr; k++) rec.writeInt16LE(Math.round(16384 * Math.sin((2 * Math.PI * 8 * (r * spr + k)) / spr)), 2 * k);
+      parts.push(rec);
+    }
+    return Buffer.concat(parts);
+  };
+  for (const width of [320, 400]) {
+    const narrow = await newPage({ width, height: 800 });
+    await narrow.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await narrow.waitForFunction(
+      () => window.__leadline.state.info?.duration === 60 &&
+        (window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden),
+      null,
+      { timeout: 60000 },
+    );
+    await settle(narrow);
+    const fit = await narrow.evaluate(() => {
+      const spans = [...document.querySelectorAll('#timeline span')];
+      const rects = spans.map((s) => s.getBoundingClientRect());
+      const last = rects[rects.length - 1];
+      const prev = rects[rects.length - 2];
+      return {
+        labels: spans.length,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        lastLeft: last.left,
+        lastRight: last.right,
+        gapBefore: last.left - prev.right,
+        win: window.innerWidth,
+      };
+    });
+    check(
+      `${width} px: a recording that ends on a tick keeps the page and the last time label inside the window`,
+      fit.labels >= 2 && fit.overflow <= 0 && fit.lastLeft >= 0 && fit.lastRight <= fit.win && fit.gapBefore >= -0.5,
+      JSON.stringify(fit),
+    );
+    await narrow.screenshot({ path: join(out, `narrow-${width}.png`) });
+    check(`${width} px: no page errors`, narrow.errors.length === 0, narrow.errors.join(' | '));
+    await narrow.close();
+  }
+
+  // ---------- top bar at laptop widths ----------
+  // Above the narrow layout the bar is a single row. With a file open the row is
+  // tight: the page must stay as wide as the window, the proof notice must share
+  // the row with the controls and touch none of them (its text lines and boxes
+  // compared as rectangles), every control must stay hit-testable, and no notice
+  // text may be cut. From 1240 px up the notice keeps to three lines plus "Not
+  // for diagnosis", as on a wide window.
+  for (const width of [1181, 1280]) {
+    const bar = await newPage({ width, height: 800 });
+    await bar.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await bar.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
+    await settle(bar);
+    const fit = await bar.evaluate(() => {
+      const rect = (b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom });
+      const vis = (el) => {
+        const s = getComputedStyle(el);
+        return s.display !== 'none' && s.visibility !== 'hidden' && el.getBoundingClientRect().width > 0;
+      };
+      const bar = document.querySelector('.bar');
+      const controls = [...bar.querySelectorAll('.mark, .bar-file > *, #settings-toggle, #controls, #controls > .field')]
+        .filter(vis)
+        .map((el) => rect(el.getBoundingClientRect()));
+      const proof = document.querySelector('.bar-proof');
+      const lines = [];
+      const ps = [...proof.querySelectorAll('p')].map((p) => {
+        const range = document.createRange();
+        range.selectNodeContents(p);
+        const rects = [...range.getClientRects()].map(rect);
+        for (const b of rects) lines.push(b);
+        const tops = new Set(rects.map((b) => Math.round(b.top)));
+        return { cls: p.className, lines: tops.size, clipped: p.scrollWidth > p.clientWidth + 1, ...rect(p.getBoundingClientRect()) };
+      });
+      // Touching or overlapping: separated by less than half a pixel on both axes.
+      let worstTouch = 99;
+      for (const l of [...lines, ...ps.map((p) => ({ left: p.left, right: p.right, top: p.top, bottom: p.bottom }))])
+        for (const c of controls) {
+          const x = Math.max(l.left - c.right, c.left - l.right);
+          const y = Math.max(l.top - c.bottom, c.top - l.bottom);
+          if (x <= 0.5 && y <= 0.5) worstTouch = Math.min(worstTouch, Math.max(x, y));
+        }
+      const hits = [...bar.querySelectorAll('button, select')].filter(vis).map((el) => {
+        const b = el.getBoundingClientRect();
+        const at = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+        return !!at && (at === el || el.contains(at));
+      });
+      const controlsRect = document.getElementById('controls').getBoundingClientRect();
+      const proofRect = proof.getBoundingClientRect();
+      return {
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        win: window.innerWidth,
+        sameRow: proofRect.top < controlsRect.bottom && controlsRect.top < proofRect.bottom,
+        proofRight: proofRect.right,
+        worstTouch: Math.round(worstTouch * 10) / 10,
+        hitsOk: hits.every(Boolean),
+        ps: ps.map((p) => ({ cls: p.cls, lines: p.lines, clipped: p.clipped, right: p.right })),
+      };
+    });
+    const local = fit.ps.find((p) => p.cls.includes('local'));
+    const nodx = fit.ps.find((p) => p.cls.includes('nodx'));
+    check(
+      `${width} px: the top bar stays one row inside the window and the notice touches no control`,
+      fit.overflow <= 0 &&
+        fit.sameRow &&
+        fit.proofRight <= fit.win &&
+        fit.worstTouch > 0.5 &&
+        fit.hitsOk &&
+        fit.ps.every((p) => !p.clipped && p.right <= fit.win + 0.5) &&
+        (width < 1240 || (local.lines <= 3 && nodx.lines === 1)),
+      JSON.stringify(fit),
+    );
+    await bar.screenshot({ path: join(out, `bar-${width}.png`) });
+    check(`${width} px bar: no page errors`, bar.errors.length === 0, bar.errors.join(' | '));
+    await bar.close();
+  }
+
+  // ---------- a long recording on a narrow window ----------
+  // The tick step must grow with the duration: on a 24 h recording at 320 px the
+  // old fallback drew 13 hour labels into about 200 px and they overlapped.
+  // Labels stay on round clock times; past 24 hours the
+  // day stands with the time, because the same clock time comes again.
+  const longEdf = (records, start, spr) => {
+    const f = (v, w) => String(v).padEnd(w, ' ');
+    const head =
+      f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.85' + start + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+      f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(spr, 8) + f('', 32);
+    const parts = [Buffer.from(head, 'latin1')];
+    for (let r = 0; r < records; r++) {
+      const rec = Buffer.alloc(2 * spr);
+      for (let k = 0; k < spr; k++) rec.writeInt16LE((r * spr + k) % 2000 - 1000, 2 * k);
+      parts.push(rec);
+    }
+    return Buffer.concat(parts);
+  };
+  for (const [records, start, spr, width] of [[86400, '00.00.00', 10, 320], [172800, '00.00.00', 4, 320], [180000, '22.00.00', 4, 700], [864000, '00.00.00', 1, 1052], [172800, '00.00.00', 4, 214]]) {
+    const hours = records / 3600;
+    const long = await newPage({ width, height: 800 });
+    await long.setInputFiles('#file-input', { name: 'long.edf', mimeType: 'application/octet-stream', buffer: longEdf(records, start, spr) });
+    await long.waitForFunction(
+      (r) => window.__leadline.state.info?.duration === r &&
+        (window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden),
+      records,
+      { timeout: 90000 },
+    );
+    await settle(long);
+    const ticks = await long.evaluate(() => {
+      const spans = [...document.querySelectorAll('#timeline span')];
+      const rects = spans.map((s) => s.getBoundingClientRect());
+      const axis = document.getElementById('timeline').getBoundingClientRect();
+      let worst = -999;
+      for (let i = 1; i < rects.length; i++) worst = Math.max(worst, rects[i - 1].right - rects[i].left);
+      return {
+        texts: spans.map((s) => s.textContent),
+        shown: rects.every((r) => r.width > 0),
+        worstOverlap: Math.round(worst * 10) / 10,
+        pastAxis: Math.round((rects[rects.length - 1].right - axis.right) * 10) / 10,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const form = hours > 24 ? /^Day \d+ \d{2}:00$/ : /^\d{2}:00$/;
+    check(
+      `${width} px: a ${hours} h recording has time labels on round hours that do not overlap or repeat`,
+      ticks.texts.length >= (width < 320 ? 1 : 2) && ticks.shown && ticks.worstOverlap <= 0.5 && ticks.pastAxis <= 0.5 && (width < 320 || ticks.overflow <= 0) &&
+        ticks.texts.every((x) => form.test(x)) && (hours === 24 || new Set(ticks.texts).size === ticks.texts.length),
+      JSON.stringify(ticks),
+    );
+    await long.screenshot({ path: join(out, `long-${hours}h-${width}.png`) });
+    check(`${width} px, ${hours} h: no page errors`, long.errors.length === 0, long.errors.join(' | '));
+    await long.close();
+  }
+
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);
   await hero.click('#samples-btn');

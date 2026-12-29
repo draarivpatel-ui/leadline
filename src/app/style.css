@@ -929,6 +929,35 @@ body.has-file .before-file {
 }
 
 /* ---------- narrow screens ---------- */
+/* On a laptop the single row is tight. The montage list, the widest control,
+   gives way first, then the proof notice wraps. In a wide window the row has
+   room, and nothing gives way. */
+@media (min-width: 1181px) {
+  .controls {
+    flex-shrink: 100;
+  }
+  .field:has(> #montage) {
+    flex: 0 1 auto;
+    min-width: 120px;
+  }
+  #montage {
+    width: 100%;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (min-width: 1181px) and (max-width: 1310px) {
+  .bar {
+    gap: 6px;
+    padding: 8px;
+  }
+  .controls {
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 6px;
+  }
+}
+
 @media (max-width: 1180px) {
   .bar {
     flex-wrap: wrap;

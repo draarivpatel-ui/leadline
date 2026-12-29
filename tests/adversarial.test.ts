@@ -41,6 +41,17 @@ describe('an absurd claimed duration stays bounded', () => {
     expect(chooseTickStep(Infinity, 8)).toBe(Infinity);
     expect(chooseTickStep(0, 8)).toBeGreaterThan(0);
   });
+
+  it('chooseTickStep keeps long recordings near the asked count, on round hours and whole days', () => {
+    for (const d of [36000, 86400, 172800, 180000, 604800, 1209600]) {
+      for (const want of [2, 3, 6, 12]) {
+        const step = chooseTickStep(d, want);
+        expect(d / step, `duration ${d}, want ${want}`).toBeLessThanOrEqual(want);
+        expect(step % 3600, `duration ${d}, want ${want}`).toBe(0);
+        if (step > 86400) expect(step % 86400, `duration ${d}, want ${want}`).toBe(0);
+      }
+    }
+  });
 });
 
 describe('start date validation', () => {
