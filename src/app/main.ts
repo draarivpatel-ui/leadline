@@ -288,7 +288,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   });
 }
 
-/** Starts the background Status scan for the recording object that was just set up. A late answer is dropped. */
+/** Starts the background Status scan. Its answer is for this info object: S.info stays the same one until another file opens. */
 async function readStatusTriggers(file: RecordingInfo) {
   if (!file.hasBioSemiStatus) return;
   S.triggerScan = 'reading';
@@ -305,7 +305,7 @@ async function readStatusTriggers(file: RecordingInfo) {
     S.annotations = [...withoutOldTriggers, ...scan.triggers].sort((a, b) => a.onset - b.onset);
     S.triggerScan = scan.state === 'limited' ? 'limited' : 'ready';
     S.triggerCount = scan.count;
-    S.info = { ...S.info, annotationCount: S.annotations.length };
+    file.annotationCount = S.annotations.length;
     renderFacts();
     renderAnnotations();
     requestAnimationFrame(onResize);
@@ -322,7 +322,7 @@ async function refreshAnnotations() {
   S.annotations = await eeg.annotations();
   const h = await eeg.hypnogram();
   S.hyp = h.epochs.length ? h : null;
-  if (S.info) S.info = { ...S.info, annotationCount: S.annotations.length };
+  if (S.info) S.info.annotationCount = S.annotations.length;
   $('chart').classList.toggle('no-stages', !S.hyp);
   renderFacts();
   renderAnnotations();

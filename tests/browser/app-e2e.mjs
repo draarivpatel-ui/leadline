@@ -757,7 +757,23 @@ try {
     facts: window.__leadline.makeFigure().figureFacts ?? '',
   }));
   check('the panel and the saved picture say while the Status triggers are being read', reading.state === 'reading' && reading.note === 'Reading the triggers.' && /Status triggers still being read/.test(reading.facts), JSON.stringify(reading));
-  await scanning.evaluate(() => window.__finishScan?.({ state: 'complete', count: 0, limit: 100000, triggers: [] }));
+  // An annotation file added meanwhile must not lose the triggers.
+  await scanning.setInputFiles('#file-input', 'public/samples/SC4001EC-Hypnogram.edf');
+  await scanning.waitForFunction(() => window.__leadline.state.annotations.length > 0, null, { timeout: 20000 });
+  await scanning.evaluate(() => window.__finishScan?.({
+    state: 'complete',
+    count: 1,
+    limit: 100000,
+    triggers: [{ onset: 2.5, duration: null, text: 'Trigger 16', source: 'BioSemi Status channel', trigger: 16 }],
+  }));
+  await settle(scanning);
+  const both = await scanning.evaluate(() => ({
+    state: window.__leadline.state.triggerScan,
+    triggers: window.__leadline.state.annotations.filter((a) => a.trigger !== undefined).length,
+    others: window.__leadline.state.annotations.filter((a) => a.trigger === undefined).length,
+    noteHidden: document.getElementById('ann-status')?.hidden,
+  }));
+  check('triggers still arrive when an annotation file was added during the scan', both.state === 'ready' && both.triggers === 1 && both.others > 0 && both.noteHidden, JSON.stringify(both));
   check('reading-state page: no page errors', scanning.errors.length === 0, scanning.errors.join(' | '));
   await scanning.close();
 
