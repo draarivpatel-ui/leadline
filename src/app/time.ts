@@ -17,3 +17,10 @@ export function fmtDuration(s: number) {
   s = Math.round(s);
   return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 }
+
+/** Clock time of a point in the recording, written as the page writes clock times. */
+export function clockTimeAt(startMs: number, t: number) {
+  const d = new Date(startMs + t * 1000);
+  if (Number.isNaN(d.getTime())) return '--:--:--';
+  return d.toISOString().slice(11, 19);
+}

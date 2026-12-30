@@ -11,7 +11,7 @@ import { FigureTooLargeError, makeFigure } from './figure';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
-import { fmtDuration, hms } from './time';
+import { clockTimeAt, fmtDuration, hms } from './time';
 import { displayedView, markInView } from './view';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -686,6 +686,21 @@ function drawChart() {
 }
 
 /* ---------------- saving the figure ---------------- */
+function selectedOptionText(id: string) {
+  return $<HTMLSelectElement>(id).selectedOptions[0]?.textContent.trim() ?? '';
+}
+
+function figureFacts() {
+  return [
+    { label: 'Window', value: selectedOptionText('span') },
+    { label: 'Montage', value: selectedOptionText('montage') },
+    { label: 'High-pass', value: selectedOptionText('hp') },
+    { label: 'Low-pass', value: selectedOptionText('lp') },
+    { label: 'Notch', value: selectedOptionText('notch') },
+    { label: 'Gain', value: $('gain-out').textContent?.trim() ?? '' },
+  ];
+}
+
 function currentFigure() {
   return makeFigure({
     labels,
@@ -705,6 +720,7 @@ function currentFigure() {
     spec: S.spec,
     specImage: S.specImage,
     palette: P,
+    facts: figureFacts(),
   });
 }
 
@@ -979,10 +995,7 @@ function markCurrentAnnotations(start: number, duration: number) {
 
 /* ---------------- time helpers ---------------- */
 function clockAt(t: number) {
-  if (!S.info) return '';
-  const d = new Date(S.info.startMs + t * 1000);
-  if (Number.isNaN(d.getTime())) return '--:--:--';
-  return d.toISOString().slice(11, 19);
+  return S.info ? clockTimeAt(S.info.startMs, t) : '';
 }
 
 /* ---------------- navigation ---------------- */

@@ -41,7 +41,7 @@ async function newPage(viewport, scale = 1, colorScheme = 'light') {
  * A 130 s synthetic EDF+D: thirteen EEG electrodes, one slow channel with a long name,
  * annotations, scored sleep stages, and a 10 s gap from 60 to 70 s.
  */
-function figureEdf(withStages = true, otherHeader = false) {
+function figureEdf(withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20') {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const electrodes = ['Fp1', 'F3', 'C3', 'P3', 'O1', 'Fp2', 'F4', 'C4', 'P4', 'O2', 'Fz', 'Cz', 'Pz'];
   const signals = [
@@ -52,10 +52,11 @@ function figureEdf(withStages = true, otherHeader = false) {
   const n = signals.length;
   const records = 120;
   const patient = otherHeader ? 'OTHERPATIENTZX 02-FEB-1991' : 'PATIENTSECRETQZ 01-JAN-1990';
-  const recording = otherHeader ? 'Startdate 01-JAN-2020 OTHERTECHEQ2' : 'Startdate 01-JAN-2020 TECHSECRET EQUIPMENTX';
+  const plusRecording = otherHeader ? 'Startdate 01-JAN-2020 OTHERTECHEQ2' : 'Startdate 01-JAN-2020 TECHSECRET EQUIPMENTX';
+  const recording = startDate === '00.00.00' ? (otherHeader ? 'OTHERTECHEQ2' : 'TECHSECRET EQUIPMENTX') : plusRecording;
   const head =
     f(0, 8) + f(patient, 80) + f(recording, 80) +
-    '01.01.2022.00.00' + f(256 * (n + 1), 8) + f('EDF+D', 44) + f(records, 8) + f(1, 8) + f(n, 4) +
+    f(startDate, 8) + f(startTime, 8) + f(256 * (n + 1), 8) + f('EDF+D', 44) + f(records, 8) + f(1, 8) + f(n, 4) +
     signals.map((s) => f(s.label, 16)).join('') +
     signals.map(() => f('', 80)).join('') +
     signals.map((s) => f(s.unit, 8)).join('') +
@@ -94,8 +95,8 @@ function figureEdf(withStages = true, otherHeader = false) {
   return Buffer.concat(parts);
 }
 
-async function openGenerated(page, withStages = true, otherHeader = false) {
-  await page.setInputFiles('#file-input', { name: otherHeader ? 'otherprivatefilename.edf' : 'patientsecretqz-private-name.edf', mimeType: 'application/octet-stream', buffer: figureEdf(withStages, otherHeader) });
+async function openGenerated(page, withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20') {
+  await page.setInputFiles('#file-input', { name: otherHeader ? 'otherprivatefilename.edf' : 'patientsecretqz-private-name.edf', mimeType: 'application/octet-stream', buffer: figureEdf(withStages, otherHeader, startTime, startDate) });
   await ready(page);
   await page.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 60000 });
   await settle(page);
@@ -107,11 +108,16 @@ async function figureStats(page) {
     const canvas = api.makeFigure();
     const labels = document.getElementById('labels').getBoundingClientRect();
     const wrap = document.getElementById('traces-wrap');
-    const depth = document.getElementById('depth').getBoundingClientRect();
     const timeline = document.getElementById('timeline').getBoundingClientRect();
     const cssW = labels.width + wrap.clientWidth;
     const stripTop = document.getElementById('depth').parentElement.getBoundingClientRect().top;
-    const cssH = wrap.clientHeight + 1 + (timeline.bottom - stripTop);
+    const axisH = 18;
+    const axisGap = 10;
+    const factsH = 20;
+    const chartY = wrap.clientHeight + axisH + axisGap;
+    const stripH = timeline.bottom - stripTop;
+    const cssH = chartY + stripH + factsH;
+    const timelineY = chartY + (timeline.top - stripTop);
     const ctx = canvas.getContext('2d');
     const sourceCanvas = document.getElementById('traces');
     const source = sourceCanvas.getContext('2d');
@@ -139,13 +145,28 @@ async function figureStats(page) {
       if (diff <= 12) close++;
     }
     const inkCount = (x0, y0, w, h) => {
-      const data = ctx.getImageData(Math.max(0, Math.floor(x0)), Math.max(0, Math.floor(y0)), Math.max(1, Math.floor(w)), Math.max(1, Math.floor(h))).data;
+      const ix = Math.max(0, Math.floor(x0));
+      const iy = Math.max(0, Math.floor(y0));
+      if (ix >= canvas.width || iy >= canvas.height) return 0;
+      const iw = Math.max(0, Math.min(canvas.width - ix, Math.floor(w)));
+      const ih = Math.max(0, Math.min(canvas.height - iy, Math.floor(h)));
+      if (!iw || !ih) return 0;
+      const data = ctx.getImageData(ix, iy, iw, ih).data;
       let count = 0;
       for (let i = 0; i < data.length; i += 4) {
         if (data[i] < 110 && data[i + 1] < 120 && data[i + 2] < 140 && data[i + 3] > 200) count++;
       }
       return count;
     };
+    const control = (id) => document.getElementById(id).selectedOptions[0]?.textContent.trim() ?? '';
+    const factsExpected = [
+      `Window ${control('span')}`,
+      `Montage ${control('montage')}`,
+      `High-pass ${control('hp')}`,
+      `Low-pass ${control('lp')}`,
+      `Notch ${control('notch')}`,
+      `Gain ${document.getElementById('gain-out').textContent.trim()}`,
+    ].join(' · ');
     return {
       width: canvas.width,
       height: canvas.height,
@@ -157,7 +178,16 @@ async function figureStats(page) {
       maxDiff,
       ratio,
       labelInk: inkCount(0, 0, labels.width * 2, wrap.clientHeight * 2),
-      timeInk: inkCount(labels.width * 2, canvas.height - timeline.height * 2 - 4, canvas.width - labels.width * 2, timeline.height * 2),
+      traceAxisInk: inkCount(labels.width * 2, wrap.clientHeight * 2, wrap.clientWidth * 2, axisH * 2),
+      timeInk: inkCount(labels.width * 2, timelineY * 2, wrap.clientWidth * 2, timeline.height * 2),
+      factsInk: inkCount(0, (cssH - factsH) * 2, cssW * 2, factsH * 2),
+      traceTicks: Array.isArray(canvas.traceTicks) ? canvas.traceTicks : [],
+      figureFacts: canvas.figureFacts ?? '',
+      factsExpected,
+      viewStart: api.state.start,
+      viewDuration: api.state.span,
+      startMs: api.state.info?.startMs,
+      traceW: wrap.clientWidth,
       water: (() => {
         const p = ctx.getImageData(Math.floor((labels.width + 4) * 2), 4, 1, 1).data;
         return [p[0], p[1], p[2], p[3]];
@@ -191,6 +221,33 @@ function pngReport(file) {
   };
 }
 
+function axisTimesOk(stats) {
+  const ticks = stats.traceTicks;
+  if (!Array.isArray(ticks) || ticks.length < 3 || !Number.isFinite(stats.startMs)) return false;
+  const places = [0, Math.floor((ticks.length - 1) / 2), ticks.length - 1];
+  for (const index of places) {
+    const tick = ticks[index];
+    const expectedText = new Date(stats.startMs + tick.t * 1000).toISOString().slice(11, 19);
+    const expectedX = ((tick.t - stats.viewStart) / stats.viewDuration) * stats.traceW;
+    if (tick.text !== expectedText || Math.abs(tick.x - expectedX) > 0.1) return false;
+  }
+  return true;
+}
+
+function axisLayoutOk(stats) {
+  const ticks = stats.traceTicks;
+  if (!Array.isArray(ticks) || ticks.length < 2) return false;
+  for (let i = 1; i < ticks.length; i++) {
+    if (ticks[i].left < ticks[i - 1].right + 7.5) return false;
+  }
+  return ticks[0].left >= 3.5 && ticks[ticks.length - 1].right <= stats.traceW - 3.5;
+}
+
+function axisDetail(stats) {
+  return JSON.stringify((stats.traceTicks ?? []).map((t) => ({ t: t.t, x: Math.round(t.x * 10) / 10, text: t.text, left: Math.round(t.left * 10) / 10, right: Math.round(t.right * 10) / 10 })));
+}
+
+
 try {
   // ---------- normal window, device pixel ratio 1: montage, filters, annotations and a gap ----------
   const page = await newPage({ width: 1440, height: 900 }, 1, 'light');
@@ -221,7 +278,11 @@ try {
     `${stats.close}/${stats.samples} close, ${stats.exact} exact, max diff ${stats.maxDiff}`,
   );
   check('dpr 1: channel labels, scales and units are drawn in the picture', stats.labelInk > 80, `ink pixels ${stats.labelInk}`);
-  check('dpr 1: the time axis is drawn in the picture', stats.timeInk > 12, `ink pixels ${stats.timeInk}`);
+  check('dpr 1: the whole-recording time axis is drawn in the picture', stats.timeInk > 12, `ink pixels ${stats.timeInk}`);
+  check('dpr 1: the traces have their own clock axis', stats.traceAxisInk > 20, `ink pixels ${stats.traceAxisInk}`);
+  check('dpr 1: trace axis times equal real window times at three places', axisTimesOk(stats), axisDetail(stats));
+  check('dpr 1: trace axis labels do not overlap and keep edge gaps', axisLayoutOk(stats), axisDetail(stats));
+  check('dpr 1: the bottom line gives the trace settings in the page words', stats.figureFacts === stats.factsExpected && stats.factsInk > 30, `${stats.figureFacts} / ink ${stats.factsInk}`);
   await saveFigureImage(page, 'figure-normal-light.png');
 
   const downloadPromise = page.waitForEvent('download', { timeout: 10000 });
@@ -244,10 +305,22 @@ try {
   await page.selectOption('#span', '5');
   await ready(page);
   await settle(page);
+  stats = await figureStats(page);
+  check('5 s window: trace axis times are real', axisTimesOk(stats), axisDetail(stats));
   await saveFigureImage(page, 'figure-short-window.png');
+  await page.evaluate(() => {
+    window.__leadline.state.span = 1;
+    window.__leadline.goTo(55);
+  });
+  await page.waitForFunction(() => window.__leadline.state.win?.start === 55 && window.__leadline.state.win?.duration === 1, null, { timeout: 60000 });
+  await settle(page);
+  stats = await figureStats(page);
+  check('1 s window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await page.selectOption('#span', '300');
   await ready(page);
   await settle(page);
+  stats = await figureStats(page);
+  check('5 min window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await saveFigureImage(page, 'figure-long-window.png');
   check('short and long windows export without a page error', page.errors.length === 0, page.errors.join(' | '));
 
@@ -296,6 +369,7 @@ try {
   await small.screenshot({ path: join(out, 'screen-small-light.png') });
   stats = await figureStats(small);
   check('small window: figure is exported with labels and time axis', stats.width === stats.expectedW && stats.labelInk > 50 && stats.timeInk > 8, JSON.stringify(stats));
+  check('small window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await saveFigureImage(small, 'figure-small-light.png');
   check('small window: no horizontal page scroll', await small.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
   check('small window: no page errors', small.errors.length === 0, small.errors.join(' | '));
@@ -308,6 +382,8 @@ try {
   await phone.screenshot({ path: join(out, 'screen-phone-light.png') });
   stats = await figureStats(phone);
   check('phone: figure is exported with labels and time axis', stats.width === stats.expectedW && stats.labelInk > 30 && stats.timeInk > 4, JSON.stringify(stats));
+  check('phone 390 px: trace axis times are real and labels do not overlap', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
+  check('phone 390 px: the bottom settings line is present', stats.figureFacts === stats.factsExpected && stats.factsInk > 15, `${stats.figureFacts} / ink ${stats.factsInk}`);
   await saveFigureImage(phone, 'figure-phone-light.png');
   check('phone: no horizontal page scroll', await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
   check('phone: no page errors', phone.errors.length === 0, phone.errors.join(' | '));
@@ -320,9 +396,29 @@ try {
   await plain.screenshot({ path: join(out, 'screen-no-stages.png') });
   stats = await figureStats(plain);
   check('without a hypnogram: figure size and strips are correct', stats.width === stats.expectedW && stats.height === stats.expectedH && stats.timeInk > 8, JSON.stringify(stats));
+  check('without a hypnogram: trace axis times are real', axisTimesOk(stats), axisDetail(stats));
   await saveFigureImage(plain, 'figure-no-stages.png');
   check('without a hypnogram: no page errors', plain.errors.length === 0, plain.errors.join(' | '));
   await plain.close();
+
+  // ---------- clock edge cases: past midnight and an unknown calendar day ----------
+  const midnight = await newPage({ width: 700, height: 760 }, 1, 'light');
+  await openGenerated(midnight, true, false, '23.59.50');
+  stats = await figureStats(midnight);
+  check(
+    'past midnight: trace axis times roll to the next clock day',
+    axisTimesOk(stats) && stats.traceTicks.some((tick) => tick.text.startsWith('00:00:')),
+    axisDetail(stats),
+  );
+  check('past midnight: no page errors', midnight.errors.length === 0, midnight.errors.join(' | '));
+  await midnight.close();
+
+  const unknownDay = await newPage({ width: 700, height: 760 }, 1, 'light');
+  await openGenerated(unknownDay, true, false, '22.00.00', '00.00.00');
+  stats = await figureStats(unknownDay);
+  check('unknown recording day: trace axis still uses the clock times of the window', axisTimesOk(stats), axisDetail(stats));
+  check('unknown recording day: no page errors', unknownDay.errors.length === 0, unknownDay.errors.join(' | '));
+  await unknownDay.close();
 
   // ---------- privacy: changing only header fields and the file name changes no pixel ----------
   const privacyA = await newPage({ width: 700, height: 760 }, 1, 'light');

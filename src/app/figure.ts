@@ -1,11 +1,16 @@
 /** Makes the PNG figure of the open view. Data drawing uses the same canvas functions as the screen. */
 import type { AnnotationItem, Hypnogram, SpectrogramTile } from '../core/index';
 import { drawDepth, drawSpectrogram, drawTraces, type Palette, type TraceLayout, type TraceScene } from './render';
+import { chooseTickStep, traceGridStep } from './ticks';
+import { clockTimeAt, hms } from './time';
 
 export const FIGURE_SCALE = 2;
 /** A 2x figure is capped well below the browsers' bitmap limits so one click cannot exhaust memory. */
 export const MAX_FIGURE_PIXELS = 16_000_000;
 export const MAX_FIGURE_SIDE = 16_384;
+export const TRACE_AXIS_HEIGHT = 18;
+export const TRACE_AXIS_GAP = 10;
+export const FIGURE_FACTS_HEIGHT = 20;
 
 export class FigureTooLargeError extends Error {
   constructor() {
@@ -38,6 +43,54 @@ export interface FigureInput {
   spec: SpectrogramTile | null;
   specImage: HTMLCanvasElement | null;
   palette: Palette;
+  facts: { label: string; value: string }[];
+}
+
+function axisTimeAt(startMs: number, t: number): string {
+  const clock = clockTimeAt(startMs, t);
+  return clock === '--:--:--' ? hms(t) : clock;
+}
+
+export interface TraceAxisTick {
+  /** Seconds after the recording start. */
+  t: number;
+  /** CSS pixels from the left edge of the trace area. */
+  x: number;
+  text: string;
+  end?: 'start' | 'end';
+}
+
+/** Tick candidates for the trace window's own clock axis. Interior ticks stay on the numbered
+ *  trace grid lines; the two end labels make even a one-second window readable. */
+export function traceAxisTicks(start: number, duration: number, width: number, grid: number, startMs: number): TraceAxisTick[] {
+  if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0 || width <= 0) return [];
+  const end = start + duration;
+  const wanted = chooseTickStep(duration, Math.max(2, Math.floor(width / 90)));
+  const gridStep = traceGridStep(grid, width, duration);
+  const step = gridStep > 0 ? gridStep * Math.max(1, Math.ceil(wanted / gridStep)) : wanted;
+  const make = (t: number, endKind?: 'start' | 'end'): TraceAxisTick => ({
+    t,
+    x: ((t - start) / duration) * width,
+    text: axisTimeAt(startMs, t),
+    ...(endKind ? { end: endKind } : {}),
+  });
+  const raw: TraceAxisTick[] = [];
+  const eps = Math.min(1e-7, step / 1000);
+  for (let t = Math.ceil((start - eps) / step) * step; t <= end + eps; t += step) {
+    if (t >= start - eps) raw.push(make(t));
+  }
+  raw.push(make(start, 'start'), make(end, 'end'));
+  raw.sort((a, b) => a.t - b.t);
+  const out: TraceAxisTick[] = [];
+  for (const tick of raw) {
+    const last = out[out.length - 1];
+    if (last && Math.abs(tick.t - last.t) < Math.max(1e-6, step / 1000)) {
+      out[out.length - 1] = tick.end ? tick : last;
+    } else {
+      out.push(tick);
+    }
+  }
+  return out;
 }
 
 function fontOf(el: HTMLElement): string {
@@ -182,6 +235,104 @@ function drawTimeline(ctx: CanvasRenderingContext2D, input: FigureInput, x0: num
   ctx.restore();
 }
 
+interface DrawnTraceAxisTick extends TraceAxisTick {
+  left: number;
+  right: number;
+}
+
+function drawTraceAxis(ctx: CanvasRenderingContext2D, input: FigureInput, x0: number, y0: number, width: number, height: number): DrawnTraceAxisTick[] {
+  const scene = input.traceScene;
+  if (!scene || width <= 0) return [];
+  const candidates = traceAxisTicks(scene.start, scene.duration, width, scene.grid, scene.startMs);
+  if (candidates.length === 0) return [];
+  ctx.font = fontOf(input.depthAxis);
+  const edge = 4;
+  const gap = 8;
+  const measured = candidates.map((tick) => ({ ...tick, textWidth: ctx.measureText(tick.text).width }));
+  const boxOf = (tick: (typeof measured)[number]) => {
+    let left: number;
+    let right: number;
+    if (tick.end === 'start') {
+      left = edge;
+      right = left + tick.textWidth;
+    } else if (tick.end === 'end') {
+      right = width - edge;
+      left = right - tick.textWidth;
+    } else {
+      left = tick.x - tick.textWidth / 2;
+      right = tick.x + tick.textWidth / 2;
+      if (left < edge) {
+        right += edge - left;
+        left = edge;
+      }
+      if (right > width - edge) {
+        left -= right - (width - edge);
+        right = width - edge;
+      }
+    }
+    return { left, right };
+  };
+  const overlaps = (a: { left: number; right: number }, b: { left: number; right: number }) => a.left < b.right + gap && b.left < a.right + gap;
+  const chosen: DrawnTraceAxisTick[] = [];
+  for (const tick of measured.filter((t) => t.end)) {
+    const box = boxOf(tick);
+    chosen.push({ ...tick, left: box.left, right: box.right });
+  }
+  for (const tick of measured.filter((t) => !t.end)) {
+    const box = boxOf(tick);
+    if (chosen.some((old) => overlaps(box, old))) continue;
+    chosen.push({ ...tick, left: box.left, right: box.right });
+  }
+  chosen.sort((a, b) => a.x - b.x);
+
+  const style = getComputedStyle(input.depthAxis);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, width, height);
+  ctx.clip();
+  ctx.font = fontOf(input.depthAxis);
+  ctx.fillStyle = style.color || input.palette.ink2;
+  ctx.strokeStyle = input.palette.gridStrong;
+  ctx.lineWidth = 1;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  for (const tick of chosen) {
+    const x = Math.round(x0 + tick.x) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y0 + 1);
+    ctx.lineTo(x, y0 + 5);
+    ctx.stroke();
+    ctx.fillText(tick.text, x0 + tick.left, y0 + 11);
+  }
+  ctx.restore();
+  return chosen;
+}
+
+function figureFactsLine(facts: FigureInput['facts']): string {
+  return facts
+    .map((f) => [f.label.trim(), f.value.trim()] as const)
+    .filter(([label, value]) => label && value)
+    .map(([label, value]) => `${label} ${value}`)
+    .join(' · ');
+}
+
+function drawFactsLine(ctx: CanvasRenderingContext2D, input: FigureInput, y0: number, width: number, height: number, line: string): void {
+  if (!line) return;
+  const style = getComputedStyle(input.depthAxis);
+  const maxWidth = Math.max(0, width - 16);
+  let size = Number.parseFloat(style.fontSize) || 11;
+  const fontAt = (n: number) => `${style.fontStyle} ${style.fontWeight} ${n}px ${style.fontFamily}`;
+  ctx.font = fontAt(size);
+  while (size > 8.5 && ctx.measureText(line).width > maxWidth) {
+    size -= 0.5;
+    ctx.font = fontAt(size);
+  }
+  ctx.fillStyle = style.color || input.palette.ink2;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ellipsize(ctx, line, maxWidth), 8, y0 + height / 2 + 0.5);
+}
+
 /** The visible traces and the chart strips as one image, without the top bar, controls, details panel or file facts. */
 export function makeFigure(input: FigureInput): HTMLCanvasElement {
   const labelsRect = input.labels.getBoundingClientRect();
@@ -194,7 +345,10 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   const stripTop = input.depthCanvas.parentElement?.getBoundingClientRect().top ?? depthRect.top;
   const stripH = Math.max(0, timelineRect.bottom - stripTop);
   const width = labelsW + traceW;
-  const height = traceH + 1 + stripH;
+  const axisY = traceH;
+  const chartY = traceH + TRACE_AXIS_HEIGHT + TRACE_AXIS_GAP;
+  const factsY = chartY + stripH;
+  const height = factsY + FIGURE_FACTS_HEIGHT;
   if (figureTooLarge(width, height)) throw new FigureTooLargeError();
 
   const pixelW = Math.ceil(width * FIGURE_SCALE);
@@ -210,14 +364,18 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   ctx.fillRect(0, 0, width, height);
   ctx.fillStyle = P.land2;
   ctx.fillRect(0, 0, labelsW, height);
-  ctx.fillRect(0, traceH + 1, width, stripH);
+  ctx.fillRect(0, axisY, width, TRACE_AXIS_HEIGHT);
+  ctx.fillRect(0, chartY, width, stripH + FIGURE_FACTS_HEIGHT);
   ctx.strokeStyle = P.landRule;
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(labelsW - 0.5, 0);
-  ctx.lineTo(labelsW - 0.5, traceH);
-  ctx.moveTo(0, traceH + 0.5);
-  ctx.lineTo(width, traceH + 0.5);
+  ctx.lineTo(labelsW - 0.5, height);
+  const stripRuleY = axisY + TRACE_AXIS_HEIGHT + Math.floor(TRACE_AXIS_GAP / 2) + 0.5;
+  ctx.moveTo(0, stripRuleY);
+  ctx.lineTo(width, stripRuleY);
+  ctx.moveTo(0, factsY + 0.5);
+  ctx.lineTo(width, factsY + 0.5);
   ctx.stroke();
 
   ctx.save();
@@ -228,8 +386,8 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   drawTraces(ctx, input.traceLayout, input.traceScene, P);
   ctx.restore();
   drawRowLabels(ctx, input, labelsW, traceH);
+  const traceTicks = drawTraceAxis(ctx, input, labelsW, axisY, traceW, TRACE_AXIS_HEIGHT);
 
-  const chartY = traceH + 1;
   const specOffset = specRect.top - stripTop;
   const timelineOffset = timelineRect.top - stripTop;
   if (depthRect.height > 0) {
@@ -258,5 +416,10 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
     const text = ellipsize(ctx, emptyText, Math.max(0, traceW - 16));
     ctx.fillText(text, labelsW + traceW / 2, chartY + specOffset + specRect.height / 2);
   }
-  return out;
+  const factsLine = figureFactsLine(input.facts);
+  drawFactsLine(ctx, input, factsY, width, FIGURE_FACTS_HEIGHT, factsLine);
+  const result = out as HTMLCanvasElement & { traceTicks?: DrawnTraceAxisTick[]; figureFacts?: string };
+  result.traceTicks = traceTicks;
+  result.figureFacts = factsLine;
+  return result;
 }

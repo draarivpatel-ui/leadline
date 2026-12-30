@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIGURE_SCALE, figureTooLarge, MAX_FIGURE_SIDE } from '../src/app/figure';
+import { FIGURE_SCALE, figureTooLarge, MAX_FIGURE_SIDE, traceAxisTicks } from '../src/app/figure';
 
 describe('figure export size guard', () => {
   it('accepts ordinary and large laptop windows', () => {
@@ -14,5 +14,44 @@ describe('figure export size guard', () => {
 
   it('refuses a bitmap whose memory use is too large even when both sides fit', () => {
     expect(figureTooLarge(3000, 3000)).toBe(true);
+  });
+});
+
+describe('trace clock axis ticks', () => {
+  it('keeps end labels for windows from one second to five minutes', () => {
+    const startMs = Date.UTC(2022, 0, 1, 22, 0, 0);
+    for (const duration of [1, 5, 30, 300]) {
+      const ticks = traceAxisTicks(55, duration, 220, 1, startMs);
+      expect(ticks.length).toBeGreaterThanOrEqual(2);
+      expect(ticks[0]).toMatchObject({ t: 55, x: 0, end: 'start' });
+      expect(ticks[ticks.length - 1]).toMatchObject({ t: 55 + duration, x: 220, end: 'end' });
+      expect(ticks.every((tick) => tick.x >= 0 && tick.x <= 220)).toBe(true);
+    }
+  });
+
+  it('writes the real clock time at grid lines across midnight', () => {
+    const startMs = Date.UTC(2022, 0, 1, 23, 59, 58);
+    const ticks = traceAxisTicks(0, 5, 600, 1, startMs);
+    expect(ticks.find((tick) => tick.t === 2)?.text).toBe('00:00:00');
+    expect(ticks.find((tick) => tick.t === 4)?.text).toBe('00:00:02');
+  });
+
+  it('keeps interior labels on numbered trace grid lines', () => {
+    const startMs = Date.UTC(2022, 0, 1, 22, 0, 0);
+    const ticks = traceAxisTicks(55, 30, 600, 1, startMs);
+    const interior = ticks.filter((tick) => !tick.end);
+    expect(interior.length).toBeGreaterThan(0);
+    expect(interior.every((tick) => Math.abs(tick.t / 5 - Math.round(tick.t / 5)) < 1e-9)).toBe(true);
+  });
+
+  it('still writes an axis when the grid is off', () => {
+    const ticks = traceAxisTicks(55, 30, 600, 0, Date.UTC(2022, 0, 1, 22, 0, 0));
+    expect(ticks.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('falls back to recording time when no clock start is usable', () => {
+    const ticks = traceAxisTicks(55, 5, 600, 1, Number.NaN);
+    expect(ticks[0].text).toBe('0:00:55');
+    expect(ticks[ticks.length - 1].text).toBe('0:01:00');
   });
 });
