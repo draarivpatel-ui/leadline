@@ -170,7 +170,7 @@ describe('BioSemi Status triggers', () => {
 
   it('answers a window in the middle of the scan arithmetic', async () => {
     const spr = 2048;
-    const records = 300;
+    const records = 1200;
     const bytes = synthBytes({
       format: 'BDF', reserved: '24BIT', recordCount: records, records,
       signals: [eegSignal(spr), statusSignal(spr, Array.from({ length: records }, () => Array(spr).fill(HIGH_BITS)))],
