@@ -287,7 +287,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   // The first window is asked for while this file is still counted as opening. Let it reach the screen first;
   // the scan starts afterwards and shares the worker with paging the way the spectrogram does.
   void whenIdle().then(() => {
-    if (S.info === file) void readStatusTriggers(file);
+    if (S.info === info) void readStatusTriggers(info);
   });
 }
 
