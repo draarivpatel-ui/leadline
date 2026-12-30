@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FIGURE_SCALE, figureTooLarge, MAX_FIGURE_SIDE, traceAxisTicks } from '../src/app/figure';
+import { clockTimeAt } from '../src/app/time';
 
 describe('figure export size guard', () => {
   it('accepts ordinary and large laptop windows', () => {
@@ -48,6 +49,15 @@ describe('trace clock axis ticks', () => {
     const ticks = traceAxisTicks(67.5, 5, 600, 1, Date.UTC(2022, 0, 1, 22, 0, 0));
     expect(ticks[0].text).toBe('22:01:07.5');
     expect(ticks[ticks.length - 1].text).toBe('22:01:12.5');
+  });
+
+  it('never names a later second than the clock of the page', () => {
+    const startMs = Date.UTC(2022, 0, 1, 22, 0, 0);
+    for (const [start, text] of [[55.99, '22:00:55.9'], [55.96, '22:00:55.9'], [55.04, '22:00:55.0'], [0.7, '22:00:00.7'], [8.2, '22:00:08.2'], [56, '22:00:56']] as const) {
+      const [first] = traceAxisTicks(start, 5, 600, 1, startMs);
+      expect(first.text).toBe(text);
+      expect(first.text.startsWith(clockTimeAt(startMs, start))).toBe(true);
+    }
   });
 
   it('still writes an axis when the grid is off', () => {

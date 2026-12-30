@@ -714,7 +714,7 @@ function currentFigure() {
     traceLayout: traceLayout(tracesWrap.clientWidth),
     traceScene: currentTraceScene(),
     duration: S.info?.duration ?? 1,
-    view: { start: S.start, duration: S.span },
+    view: displayedView(S),
     hyp: S.hyp,
     marks: visibleMarks().filter((a) => stageOf(a.text) === null),
     spec: S.spec,
@@ -725,6 +725,10 @@ function currentFigure() {
 }
 
 async function saveFigure() {
+  if (!S.win) {
+    showToast('The traces are still loading. Try again in a moment.');
+    return;
+  }
   let canvas: HTMLCanvasElement;
   try {
     canvas = currentFigure();

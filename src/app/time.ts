@@ -18,13 +18,13 @@ export function fmtDuration(s: number) {
   return `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ''}`;
 }
 
-/** Clock time of a point in the recording, written as the page writes clock times. */
+/** Clock time of a point in the recording, cut to the second as the page writes clock times. With tenths, a
+ *  point between two seconds also gets its tenth, cut too, so it never names a later second than the page. */
 export function clockTimeAt(startMs: number, t: number, tenths = false) {
-  const ms = tenths ? Math.round((startMs + t * 1000) / 100) * 100 : startMs + t * 1000;
+  // The small part keeps a sum such as 0.7 s, stored as 0.6999..., in its own tenth.
+  const ms = Math.floor(startMs + t * 1000 + 1e-3);
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '--:--:--';
-  const clock = d.toISOString().slice(11, 19);
-  if (!tenths) return clock;
-  const tenth = Math.floor((ms % 1000) / 100);
-  return tenth ? `${clock}.${tenth}` : clock;
+  const text = d.toISOString();
+  return tenths && ms % 1000 !== 0 ? text.slice(11, 21) : text.slice(11, 19);
 }
