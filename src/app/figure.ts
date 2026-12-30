@@ -371,7 +371,7 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(labelsW - 0.5, 0);
-  ctx.lineTo(labelsW - 0.5, height);
+  ctx.lineTo(labelsW - 0.5, factsY);
   const stripRuleY = axisY + TRACE_AXIS_HEIGHT + Math.floor(TRACE_AXIS_GAP / 2) + 0.5;
   ctx.moveTo(0, stripRuleY);
   ctx.lineTo(width, stripRuleY);
