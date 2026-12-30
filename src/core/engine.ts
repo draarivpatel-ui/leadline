@@ -426,7 +426,7 @@ export class Engine {
       if (d.minus === 'average') m.averageOf.forEach((i) => need.add(i));
     }
     const ids = [...need];
-    const reads = await this.rec.readTime(ids, a, b, gridAt, how);
+    const reads = await this.rec.readTime(ids, a, b, gridAt ?? t0, how);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
     const average = () => {
