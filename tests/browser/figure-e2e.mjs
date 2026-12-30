@@ -41,7 +41,7 @@ async function newPage(viewport, scale = 1, colorScheme = 'light') {
  * A 130 s synthetic EDF+D: thirteen EEG electrodes, one slow channel with a long name,
  * annotations, scored sleep stages, and a 10 s gap from 60 to 70 s.
  */
-function figureEdf(withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20') {
+function figureEdf(withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20', recordCount = 120) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const electrodes = ['Fp1', 'F3', 'C3', 'P3', 'O1', 'Fp2', 'F4', 'C4', 'P4', 'O2', 'Fz', 'Cz', 'Pz'];
   const signals = [
@@ -50,7 +50,7 @@ function figureEdf(withStages = true, otherHeader = false, startTime = '22.00.00
     { label: 'EDF Annotations', unit: '', spr: 1500, pmin: -32768, pmax: 32767, annotations: true },
   ];
   const n = signals.length;
-  const records = 120;
+  const records = recordCount;
   const patient = otherHeader ? 'OTHERPATIENTZX 02-FEB-1991' : 'PATIENTSECRETQZ 01-JAN-1990';
   const plusRecording = otherHeader ? 'Startdate 01-JAN-2020 OTHERTECHEQ2' : 'Startdate 01-JAN-2020 TECHSECRET EQUIPMENTX';
   const recording = startDate === '00.00.00' ? (otherHeader ? 'OTHERTECHEQ2' : 'TECHSECRET EQUIPMENTX') : plusRecording;
@@ -95,8 +95,8 @@ function figureEdf(withStages = true, otherHeader = false, startTime = '22.00.00
   return Buffer.concat(parts);
 }
 
-async function openGenerated(page, withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20') {
-  await page.setInputFiles('#file-input', { name: otherHeader ? 'otherprivatefilename.edf' : 'patientsecretqz-private-name.edf', mimeType: 'application/octet-stream', buffer: figureEdf(withStages, otherHeader, startTime, startDate) });
+async function openGenerated(page, withStages = true, otherHeader = false, startTime = '22.00.00', startDate = '01.01.20', recordCount = 120) {
+  await page.setInputFiles('#file-input', { name: otherHeader ? 'otherprivatefilename.edf' : 'patientsecretqz-private-name.edf', mimeType: 'application/octet-stream', buffer: figureEdf(withStages, otherHeader, startTime, startDate, recordCount) });
   await ready(page);
   await page.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 60000 });
   await settle(page);
@@ -320,7 +320,7 @@ try {
   await ready(page);
   await settle(page);
   stats = await figureStats(page);
-  check('5 min window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
+  check('window capped by the short recording: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await saveFigureImage(page, 'figure-long-window.png');
   check('short and long windows export without a page error', page.errors.length === 0, page.errors.join(' | '));
 
@@ -342,6 +342,23 @@ try {
   check('normal dpr 1: no requests to any other origin', page.offOrigin.length === 0, page.offOrigin.join(', '));
   check('normal dpr 1: no page errors', page.errors.length === 0, page.errors.join(' | '));
   await page.close();
+
+  // ---------- a real five-minute window on a longer synthetic recording ----------
+  const fiveMinutes = await newPage({ width: 900, height: 760 }, 1, 'light');
+  await openGenerated(fiveMinutes, true, false, '22.00.00', '01.01.20', 300);
+  await fiveMinutes.click('#settings-toggle');
+  await fiveMinutes.selectOption('#span', '300');
+  await ready(fiveMinutes);
+  await settle(fiveMinutes);
+  stats = await figureStats(fiveMinutes);
+  check(
+    'five minutes on a long enough recording: trace axis times are real and labels fit',
+    stats.viewDuration === 300 && axisTimesOk(stats) && axisLayoutOk(stats),
+    `duration ${stats.viewDuration} ${axisDetail(stats)}`,
+  );
+  await saveFigureImage(fiveMinutes, 'figure-five-minute.png');
+  check('five minutes on a long enough recording: no page errors', fiveMinutes.errors.length === 0, fiveMinutes.errors.join(' | '));
+  await fiveMinutes.close();
 
   // ---------- normal window, device pixel ratio 2: same drawing as the screen bitmap ----------
   const retina = await newPage({ width: 1440, height: 900 }, 2, 'light');
