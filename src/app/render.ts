@@ -366,13 +366,13 @@ export function drawDepth(
     }
   }
   ctx.stroke();
-  drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P);
+  drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P, W);
 }
 
 /** The draggable viewport bracket: at least 8 px wide, translucent water fill, end caps above and below. */
-export function drawBracket(ctx: CanvasRenderingContext2D, x0: number, x1: number, H: number, P: Palette): void {
+export function drawBracket(ctx: CanvasRenderingContext2D, x0: number, x1: number, H: number, P: Palette, width = ctx.canvas.clientWidth): void {
   const w = Math.max(8, x1 - x0);
-  const bx = Math.min(Math.max(0, (x0 + x1) / 2 - w / 2), Math.max(0, ctx.canvas.clientWidth - w));
+  const bx = Math.min(Math.max(0, (x0 + x1) / 2 - w / 2), Math.max(0, width - w));
   ctx.fillStyle = 'rgba(252,253,251,0.45)';
   ctx.fillRect(bx, 0, w, H);
   ctx.strokeStyle = P.ink;
@@ -488,15 +488,14 @@ export function drawSpectrogram(
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = P.water;
   ctx.fillRect(0, 0, W, H);
-  if (tile && image && tile.ntime > 0 && W >= 1 && H >= 1 && image.width > 0) ctx.drawImage(fitted(tile, image, W, H, duration), 0, 0, W, H);
-  drawBracket(ctx, (view.start / duration) * W, ((view.start + view.duration) / duration) * W, H, P);
+  if (tile && image && tile.ntime > 0 && W >= 1 && H >= 1 && image.width > 0) ctx.drawImage(fitted(tile, image, W, H, duration, Math.max(1, ctx.getTransform().a)), 0, 0, W, H);
+  drawBracket(ctx, (view.start / duration) * W, ((view.start + view.duration) / duration) * W, H, P, W);
 }
 
-let fitCache: { image: HTMLCanvasElement; W: number; H: number; out: HTMLCanvasElement } | null = null;
+let fitCache: { image: HTMLCanvasElement; W: number; H: number; dpr: number; out: HTMLCanvasElement } | null = null;
 /** The spectrogram resampled once to the strip's size, so panning only blits it. */
-function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: number, duration: number): HTMLCanvasElement {
-  if (fitCache && fitCache.image === image && fitCache.W === W && fitCache.H === H) return fitCache.out;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: number, duration: number, dpr: number): HTMLCanvasElement {
+  if (fitCache && fitCache.image === image && fitCache.W === W && fitCache.H === H && fitCache.dpr === dpr) return fitCache.out;
   const out = document.createElement('canvas');
   out.width = Math.round(W * dpr);
   out.height = Math.round(H * dpr);
@@ -510,6 +509,6 @@ function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: n
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';
   c.drawImage(image, x0, 0, x1 - x0, H);
-  fitCache = { image, W, H, out };
+  fitCache = { image, W, H, dpr, out };
   return out;
 }

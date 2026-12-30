@@ -827,6 +827,10 @@ body.has-file .before-file {
   text-align: center;
 }
 
+.save-figure {
+  height: 30px;
+}
+
 .panel-open {
   margin-left: auto;
   height: 30px;
@@ -1050,8 +1054,11 @@ body.has-file .before-file {
     grid-template-rows: 26px 48px 18px;
   }
   .clock {
-    min-width: 7rem;
+    min-width: 6rem;
     font-size: var(--t-sm);
+  }
+  .chart-head .field-inline select {
+    max-width: 6.5rem;
   }
   .start-inner {
     padding: 24px 18px 20px;
@@ -1063,6 +1070,14 @@ body.has-file .before-file {
     grid-column: 1;
   }
   .field-inline > span {
+    display: none;
+  }
+  .save-figure {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+  .save-figure span {
     display: none;
   }
   .chart-head {

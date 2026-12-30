@@ -53,7 +53,8 @@ npm run build      # static site in dist/, works from any sub-path
 ```
 
 Open a file with **Open** or drop it on the page. To add a hypnogram, select the recording and its
-`*-Hypnogram.edf` together.
+`*-Hypnogram.edf` together. **Save picture** writes a PNG of the shown traces, channel scales, time axis,
+hypnogram and spectrogram at twice the screen size. File and patient details stay out of the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
 Focus the traces before using `+` and `-` for gain.

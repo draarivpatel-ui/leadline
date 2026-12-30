@@ -7,6 +7,7 @@ import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
 import { fmtVal, fmtRate } from './readout';
+import { FigureTooLargeError, makeFigure } from './figure';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
@@ -633,30 +634,34 @@ function visibleMarks(): AnnotationItem[] {
   return S.annotations.filter((a) => S.showStageMarks || stageOf(a.text) === null);
 }
 
+function currentTraceScene() {
+  const win = S.win;
+  if (!win || !S.info) return null;
+  return {
+    start: win.start,
+    duration: win.duration,
+    channels: win.channels,
+    scales: S.scales,
+    offsets: S.offsets,
+    gain: S.gain,
+    tight: S.tight,
+    grid: S.grid,
+    annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
+    cursorX: S.cursorX,
+    startMs: S.info.startMs,
+  };
+}
+
+function traceLayout(width: number) {
+  return { width, rowH, rows: Math.max(1, S.channels.length), groupStarts: groupStarts() };
+}
+
 function draw() {
   if (!S.info) return;
   const w = tracesWrap.clientWidth;
   const n = Math.max(1, S.channels.length);
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
-  const win = S.win;
-  drawTraces(
-    ctx,
-    { width: w, rowH, rows: n, groupStarts: groupStarts() },
-    win && {
-      start: win.start,
-      duration: win.duration,
-      channels: win.channels,
-      scales: S.scales,
-      offsets: S.offsets,
-      gain: S.gain,
-      tight: S.tight,
-      grid: S.grid,
-      annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
-      cursorX: S.cursorX,
-      startMs: S.info.startMs,
-    },
-    P,
-  );
+  drawTraces(ctx, traceLayout(w), currentTraceScene(), P);
   drawChart();
   updateLabelValues();
   const view = displayedView(S);
@@ -678,6 +683,52 @@ function drawChart() {
   const sw = specCanvas.clientWidth;
   const sh = specCanvas.clientHeight;
   drawSpectrogram(sizeCanvas(specCanvas, sw, sh, false), sw, sh, S.info.duration, S.spec, S.specImage, view, P);
+}
+
+/* ---------------- saving the figure ---------------- */
+function currentFigure() {
+  return makeFigure({
+    labels,
+    tracesWrap,
+    depthAxis: $('depth-axis'),
+    depthCanvas,
+    specAxis: $('spec-axis'),
+    specCanvas,
+    specEmpty: $('spec-empty'),
+    timeline: $('timeline'),
+    traceLayout: traceLayout(tracesWrap.clientWidth),
+    traceScene: currentTraceScene(),
+    duration: S.info?.duration ?? 1,
+    view: { start: S.start, duration: S.span },
+    hyp: S.hyp,
+    marks: visibleMarks().filter((a) => stageOf(a.text) === null),
+    spec: S.spec,
+    specImage: S.specImage,
+    palette: P,
+  });
+}
+
+async function saveFigure() {
+  let canvas: HTMLCanvasElement;
+  try {
+    canvas = currentFigure();
+  } catch (e) {
+    showToast(e instanceof FigureTooLargeError ? (e as Error).message : 'The picture could not be saved. Make the window smaller and try again.');
+    return;
+  }
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png')).catch(() => null);
+  if (!blob) {
+    showToast('The picture could not be saved. Make the window smaller and try again.');
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'leadline-figure.png';
+  document.body.append(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
 function renderAxes() {
@@ -1100,6 +1151,7 @@ $('gain-down').addEventListener('click', () => setGain(S.gain / 1.5));
 $('prev').addEventListener('click', () => page(-1));
 $('next').addEventListener('click', () => page(1));
 $('spec-channel').addEventListener('change', loadSpectrogram);
+$('save-figure').addEventListener('click', () => void saveFigure());
 $('ann-stages').addEventListener('change', (e) => {
   S.showStageMarks = (e.target as HTMLInputElement).checked;
   renderAnnotations();
@@ -1288,6 +1340,7 @@ document.fonts?.ready.then(() => {
   whenIdle,
   openSample,
   goTo,
+  makeFigure: currentFigure,
   get ready() {
     return !!S.win && served === wanted && !inflight && opening === 0;
   },
