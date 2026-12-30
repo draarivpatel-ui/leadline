@@ -389,6 +389,28 @@ try {
   check('small window: figure is exported with labels and time axis', stats.width === stats.expectedW && stats.labelInk > 50 && stats.timeInk > 8, JSON.stringify(stats));
   check('small window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await saveFigureImage(small, 'figure-small-light.png');
+  const measurementProbe = await small.evaluate(() => {
+    const measure = CanvasRenderingContext2D.prototype.measureText;
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    const texts = [];
+    CanvasRenderingContext2D.prototype.measureText = function (text) {
+      const metrics = measure.call(this, text);
+      return typeof text === 'string' && text.startsWith('22:00:') ? { width: metrics.width + 0.75 } : metrics;
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push(String(text));
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    try {
+      window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.measureText = measure;
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+    return texts;
+  });
+  const probeTimes = measurementProbe.filter((text) => text.startsWith('22:00'));
+  check('small browser measurement differences keep whole timeline labels', measurementProbe.includes('22:00:30'), JSON.stringify(probeTimes));
   check('small window: no horizontal page scroll', await small.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
   check('small window: no page errors', small.errors.length === 0, small.errors.join(' | '));
   await small.close();

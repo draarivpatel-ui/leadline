@@ -137,11 +137,13 @@ function drawSingle(ctx: CanvasRenderingContext2D, el: HTMLElement, x: number, y
   ctx.fillStyle = s.color;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
+  const cssEllipsizes = s.textOverflow === 'ellipsis' && s.overflowX !== 'visible' && el.scrollWidth > el.clientWidth + 1;
+  const drawW = cssEllipsizes ? w : Math.max(w, ctx.measureText(text).width);
   ctx.save();
   ctx.beginPath();
-  ctx.rect(x, y, w, h);
+  ctx.rect(x, y, drawW, h);
   ctx.clip();
-  ctx.fillText(ellipsize(ctx, text, w), x, y + h / 2);
+  ctx.fillText(cssEllipsizes ? ellipsize(ctx, text, w) : text, x, y + h / 2);
   ctx.restore();
 }
 
