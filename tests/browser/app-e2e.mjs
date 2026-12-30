@@ -115,7 +115,14 @@ function denseTriggerBdf() {
   return bdfStatus(Array.from({ length: 20 }, (_, r) => Array.from({ length: spr }, (_, k) => high + 1 + ((r * spr + k) % 2))), spr);
 }
 
+function cappedTriggerBdf() {
+  const high = 0x980000;
+  const spr = 1000;
+  return bdfStatus(Array.from({ length: 101 }, (_, r) => Array.from({ length: spr }, (_, k) => high + 1 + ((r * spr + k) % 2))), spr);
+}
+
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
+const scanDone = (page) => page.waitForFunction(() => window.__leadline.state.triggerScan !== 'reading', null, { timeout: 60000 });
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 try {
@@ -689,6 +696,7 @@ try {
   const trig = await newPage({ width: 1440, height: 900 });
   await trig.setInputFiles('#file-input', { name: 'few-triggers.bdf', mimeType: 'application/octet-stream', buffer: fewTriggerBdf() });
   await ready(trig);
+  await scanDone(trig);
   await settle(trig);
   const trigList = await trig.evaluate(() => ({
     count: document.getElementById('ann-count').textContent,
@@ -731,10 +739,88 @@ try {
   check('trigger page: no page errors', trig.errors.length === 0, trig.errors.join(' | '));
   await trig.close();
 
+
+  // While the scan is still under way the panel and the picture say so, instead of silently omitting the triggers.
+  const scanning = await newPage({ width: 1440, height: 900 });
+  await scanning.evaluate(() => {
+    const api = window.__leadline;
+    api.eeg.scanStatusTriggers = () => new Promise((resolve) => {
+      window.__finishScan = resolve;
+    });
+  });
+  await scanning.setInputFiles('#file-input', { name: 'few-triggers.bdf', mimeType: 'application/octet-stream', buffer: fewTriggerBdf() });
+  await ready(scanning);
+  await scanning.waitForFunction(() => window.__leadline.state.triggerScan === 'reading');
+  const reading = await scanning.evaluate(() => ({
+    note: document.getElementById('ann-status')?.textContent ?? '',
+    state: window.__leadline.state.triggerScan,
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  check('the panel and the saved picture say while the Status triggers are being read', reading.state === 'reading' && reading.note === 'Reading the triggers.' && /Status triggers still being read/.test(reading.facts), JSON.stringify(reading));
+  await scanning.evaluate(() => window.__finishScan?.({ state: 'complete', count: 0, limit: 100000, triggers: [] }));
+  check('reading-state page: no page errors', scanning.errors.length === 0, scanning.errors.join(' | '));
+  await scanning.close();
+
+  // A scan failure leaves the recording open and says what is missing.
+  const scanError = await newPage({ width: 1440, height: 900 });
+  await scanError.evaluate(() => {
+    window.__leadline.eeg.scanStatusTriggers = async () => {
+      throw new Error('The scan failed.');
+    };
+  });
+  await scanError.setInputFiles('#file-input', { name: 'few-triggers.bdf', mimeType: 'application/octet-stream', buffer: fewTriggerBdf() });
+  await ready(scanError);
+  await scanError.waitForFunction(() => window.__leadline.state.triggerScan === 'error');
+  const scanErrorState = await scanError.evaluate(() => ({
+    note: document.getElementById('ann-status')?.textContent ?? '',
+    open: !!window.__leadline.state.win,
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  check('a Status scan read error leaves the file open and is named in the panel and picture', scanErrorState.open && scanErrorState.note === 'The triggers could not be read.' && /Status triggers could not be read/.test(scanErrorState.facts), JSON.stringify(scanErrorState));
+  check('scan-error page: no page errors', scanError.errors.length === 0, scanError.errors.join(' | '));
+  await scanError.close();
+
+  // A scan reply for a file that has been replaced is never applied to the new recording.
+  const stale = await newPage({ width: 1440, height: 900 });
+  await stale.evaluate(() => {
+    const api = window.__leadline;
+    const original = api.eeg.scanStatusTriggers;
+    window.__restoreScan = () => {
+      api.eeg.scanStatusTriggers = original;
+    };
+    api.eeg.scanStatusTriggers = () => new Promise((resolve) => {
+      window.__finishFirstScan = resolve;
+    });
+  });
+  await stale.setInputFiles('#file-input', { name: 'few-triggers.bdf', mimeType: 'application/octet-stream', buffer: fewTriggerBdf() });
+  await ready(stale);
+  await stale.waitForFunction(() => window.__leadline.state.triggerScan === 'reading');
+  await stale.evaluate(() => {
+    window.__restoreScan();
+    void window.__leadline.openSample('sleep');
+  });
+  await stale.waitForFunction(() => window.__leadline.state.info?.fileName === 'SC4001E0-PSG-sleep-excerpt.edf' && window.__leadline.ready, null, { timeout: 60000 });
+  await stale.evaluate(() => window.__finishFirstScan({
+    state: 'complete',
+    count: 1,
+    limit: 100000,
+    triggers: [{ onset: 2.5, duration: null, text: 'Trigger 16', source: 'BioSemi Status channel', trigger: 16 }],
+  }));
+  await settle(stale);
+  const staleState = await stale.evaluate(() => ({
+    triggers: window.__leadline.state.annotations.filter((a) => a.trigger !== undefined).length,
+    noteHidden: document.getElementById('ann-status')?.hidden,
+    file: window.__leadline.state.info.fileName,
+  }));
+  check('a late Status scan reply never lands in the next recording', staleState.file === 'SC4001E0-PSG-sleep-excerpt.edf' && staleState.triggers === 0 && staleState.noteHidden, JSON.stringify(staleState));
+  check('stale-scan page: no page errors', stale.errors.length === 0, stale.errors.join(' | '));
+  await stale.close();
+
   // 20,000 one-sample trigger changes: the traces and the overview draw at most one mark of a kind in a pixel column.
   const dense = await newPage({ width: 1440, height: 900 });
   await dense.setInputFiles('#file-input', { name: 'dense-triggers.bdf', mimeType: 'application/octet-stream', buffer: denseTriggerBdf() });
   await ready(dense);
+  await scanDone(dense);
   await dense.selectOption('#span', '5');
   await ready(dense);
   await settle(dense);
@@ -764,9 +850,34 @@ try {
   check(`pan to drawn frame with 20,000 triggers under ${FRAME_LIMIT} ms median`, densePan.median < FRAME_LIMIT, `median ${densePan.median.toFixed(1)} ms, worst ${densePan.worst.toFixed(1)}`);
   check('dense trigger page: no page errors', dense.errors.length === 0, dense.errors.join(' | '));
 
+
+  // A pathological Status channel is capped honestly instead of filling memory without a limit.
+  const capped = await newPage({ width: 1440, height: 900 });
+  await capped.setInputFiles('#file-input', { name: 'capped-triggers.bdf', mimeType: 'application/octet-stream', buffer: cappedTriggerBdf() });
+  await ready(capped);
+  await scanDone(capped);
+  await settle(capped);
+  const capState = await capped.evaluate(() => ({
+    count: window.__leadline.state.annotations.length,
+    rows: document.querySelectorAll('#ann-list button').length,
+    range: document.getElementById('ann-range').textContent,
+    state: window.__leadline.state.triggerScan,
+    note: document.getElementById('ann-status')?.textContent ?? '',
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  check(
+    'the Status scan stops at 100,000 triggers and says that more exist',
+    capState.count === 100000 && capState.rows === 5000 && capState.range === '1 to 5000 of 100000' && capState.state === 'limited' &&
+      capState.note === 'Showing the first 100000 status triggers. More are in the file.' && /Status triggers 100000 shown, more in the BioSemi Status channel/.test(capState.facts),
+    JSON.stringify(capState),
+  );
+  check('capped trigger page: no page errors', capped.errors.length === 0, capped.errors.join(' | '));
+  await capped.close();
+
   const narrowTriggers = await newPage({ width: 320, height: 800 });
   await narrowTriggers.setInputFiles('#file-input', { name: 'dense-triggers.bdf', mimeType: 'application/octet-stream', buffer: denseTriggerBdf() });
   await ready(narrowTriggers);
+  await scanDone(narrowTriggers);
   await settle(narrowTriggers);
   await narrowTriggers.screenshot({ path: join(out, 'narrow-320-status-triggers-dense.png') });
   const narrowOverflow = await narrowTriggers.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
