@@ -51,7 +51,7 @@ export function createEngineClient(worker: Worker): EngineClient {
       worker.postMessage({ ...req, id });
     });
   const call = (method: EngineMethod) => (...args: unknown[]) => send({ type: 'call', method, args });
-  const methods: EngineMethod[] = ['info', 'getSettings', 'setSettings', 'channels', 'annotations', 'addAnnotationFile', 'hypnogram', 'readWindow', 'spectrogram'];
+  const methods: EngineMethod[] = ['info', 'getSettings', 'setSettings', 'channels', 'annotations', 'addAnnotationFile', 'hypnogram', 'readWindow', 'spectrogram', 'scanStatusTriggers'];
   const api = Object.fromEntries(methods.map((m) => [m, call(m)])) as unknown as EngineApi;
   return {
     ...api,

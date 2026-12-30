@@ -1,6 +1,6 @@
 /** BioSemi trigger bits in the 24-bit Status channel of a BDF file. */
 import { isOrdinary, type EdfHeader, type SignalHeader } from './header';
-import type { EdfRecording } from './recording';
+import type { EdfRecording, ScanLow16Options } from './recording';
 
 export const BIOSEMI_STATUS_SOURCE = 'BioSemi Status channel';
 
@@ -31,9 +31,16 @@ export function biosemiStatusSignal(header: EdfHeader): SignalHeader | null {
   return status;
 }
 
+export interface StatusTriggerScan {
+  triggers: StatusTrigger[];
+  /** True when another change exists past the kept limit. */
+  truncated: boolean;
+}
+
 /** The new non-zero trigger values in the whole recording, or none when the layout is not certainly BioSemi. */
-export async function readBiosemiStatusTriggers(rec: EdfRecording): Promise<StatusTrigger[]> {
+export async function readBiosemiStatusTriggers(rec: EdfRecording, options: ScanLow16Options = {}): Promise<StatusTriggerScan> {
   const status = biosemiStatusSignal(rec.header);
-  if (!status) return [];
-  return rec.scanLow16(status.index);
+  if (!status) return { triggers: [], truncated: false };
+  const scan = await rec.scanLow16(status.index, options);
+  return { triggers: scan.changes, truncated: scan.truncated };
 }

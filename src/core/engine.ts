@@ -11,10 +11,11 @@ import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
 import { EdfRecording, GRID_TOLERANCE, type ReadOptions, type Segment } from './edf/recording';
 import { blobSource, type ByteSource } from './edf/source';
-import { BIOSEMI_STATUS_SOURCE, readBiosemiStatusTriggers } from './edf/status';
+import { BIOSEMI_STATUS_SOURCE, biosemiStatusSignal, readBiosemiStatusTriggers } from './edf/status';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
 import { buildMontages, EOG_MAX_HIGHPASS, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
+import { nextTask } from './next-task';
 
 export const API_VERSION = 1;
 
@@ -54,6 +55,8 @@ export interface RecordingInfo {
   segments: Segment[];
   montages: MontageInfo[];
   annotationCount: number;
+  /** True when the header has the narrow BioSemi Status layout Leadline can decode. */
+  hasBioSemiStatus: boolean;
   warnings: string[];
 }
 
@@ -149,6 +152,16 @@ export interface AnnotationItem extends Annotation {
   trigger?: number;
 }
 
+export interface StatusTriggerScanResult {
+  /** 'none' when the layout is not certainly BioSemi, 'limited' when exactly the kept limit is known not to be all. */
+  state: 'none' | 'complete' | 'limited';
+  /** Trigger marks kept and returned. */
+  count: number;
+  /** The most trigger marks kept. */
+  limit: number;
+  triggers: AnnotationItem[];
+}
+
 export interface OpenOptions extends ParseOptions {
   onProgress?: (fraction: number) => void;
 }
@@ -158,6 +171,8 @@ const MAX_MARGIN_S = 120;
 /** Longest window one readWindow call draws, seconds, and the widest, in columns. */
 export const MAX_WINDOW_S = 600;
 export const MAX_WIDTH = 8192;
+/** A noisy Status channel is cut off here rather than being allowed to fill the tab with marks. */
+export const STATUS_TRIGGER_LIMIT = 100000;
 /** Long work is cut into steps of about this many milliseconds, so that a request for a window waits no longer. */
 const STEP_MS = 8;
 
@@ -191,15 +206,7 @@ export class Engine {
     if (rec.signals.length === 0 && rec.annotations.length === 0) {
       throw new EdfError('NO_SIGNALS', 'The file holds neither signals nor annotations.');
     }
-    const engine = new Engine(rec, name);
-    engine.triggers = (await readBiosemiStatusTriggers(rec)).map((t) => ({
-      onset: t.onset,
-      duration: null,
-      text: `Trigger ${t.value}${t.uncertain === 'initial' ? ' already on' : t.uncertain === 'gap' ? ' after a gap' : ''}`,
-      source: BIOSEMI_STATUS_SOURCE,
-      trigger: t.value,
-    }));
-    return engine;
+    return new Engine(rec, name);
   }
 
   info(): RecordingInfo {
@@ -221,6 +228,7 @@ export class Engine {
       segments: this.rec.segments,
       montages: this.montages.map((m) => ({ id: m.id, name: m.name, count: m.derivations.length, note: m.note })),
       annotationCount: this.rec.annotations.length + this.extra.length + this.triggers.length,
+      hasBioSemiStatus: biosemiStatusSignal(h) !== null,
       warnings: this.rec.warnings,
     };
   }
@@ -260,6 +268,25 @@ export class Engine {
   /** Derivations of the current montage. */
   channels(): Derivation[] {
     return this.montage().derivations.map((d) => ({ ...d }));
+  }
+
+  /**
+   * Reads the BioSemi Status channel after the recording is already open. The scan yields between short steps,
+   * rejects when `signal` aborts, and keeps at most STATUS_TRIGGER_LIMIT marks. Its result carries the marks too,
+   * so a caller can still tell which recording they belong to if the worker has moved on since the request.
+   */
+  async scanStatusTriggers(signal?: AbortSignal): Promise<StatusTriggerScanResult> {
+    if (!biosemiStatusSignal(this.rec.header)) return { state: 'none', count: 0, limit: STATUS_TRIGGER_LIMIT, triggers: [] };
+    const scan = await readBiosemiStatusTriggers(this.rec, { signal, limit: STATUS_TRIGGER_LIMIT });
+    const triggers = scan.triggers.map((t) => ({
+      onset: t.onset,
+      duration: null,
+      text: `Trigger ${t.value}${t.uncertain === 'initial' ? ' already on' : t.uncertain === 'gap' ? ' after a gap' : ''}`,
+      source: BIOSEMI_STATUS_SOURCE,
+      trigger: t.value,
+    }));
+    this.triggers = triggers;
+    return { state: scan.truncated ? 'limited' : 'complete', count: triggers.length, limit: STATUS_TRIGGER_LIMIT, triggers };
   }
 
   annotations(range?: { start: number; end: number }): AnnotationItem[] {
@@ -592,18 +619,6 @@ function signalInfo(s: SignalHeader): SignalInfo {
     physicalMin: s.physicalMin,
     physicalMax: s.physicalMax,
   };
-}
-
-/** Resolves after the messages that have already arrived are handled. */
-function nextTask(): Promise<void> {
-  return new Promise((done) => {
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
-      port1.close();
-      done();
-    };
-    port2.postMessage(null);
-  });
 }
 
 function now(): number {

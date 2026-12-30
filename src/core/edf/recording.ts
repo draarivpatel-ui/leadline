@@ -6,6 +6,7 @@
 import { CACHE_BYTES } from './cached';
 import { EdfError } from './errors';
 import { isOrdinary, parseHeader, type EdfHeader, type ParseOptions, type SignalHeader } from './header';
+import { nextTask } from '../next-task';
 import { readAhead, type ByteSource } from './source';
 import { parseTals, type Annotation } from './tal';
 
@@ -34,6 +35,19 @@ export interface ReadOptions {
   signal?: AbortSignal;
 }
 
+export interface ScanLow16Options {
+  /** Ends the scan once it aborts. */
+  signal?: AbortSignal;
+  /** Most changes kept. The scan stops at the first change after this many. */
+  limit?: number;
+}
+
+export interface Low16Scan {
+  changes: { onset: number; value: number; uncertain?: 'initial' | 'gap' }[];
+  /** True when another change exists past the kept limit. */
+  truncated: boolean;
+}
+
 export interface TimeRead {
   /** Time of the first sample, seconds after the header start. */
   t0: number;
@@ -51,6 +65,8 @@ export interface TimeRead {
 export const SKIP_BYTES = 256 << 10;
 /** Whole records are read together up to this size. */
 const READ_BYTES = 8 << 20;
+/** Long scan arithmetic is cut into steps of about this many milliseconds, so that a window is answered between them. */
+const SCAN_STEP_MS = 8;
 /**
  * Reads of a window or spectrogram that may wait at once. More than while opening: they go on while a page is filtered,
  * so a spectrogram also gets on when page follows page.
@@ -206,23 +222,34 @@ export class EdfRecording {
    * marked uncertain, because the recording cannot prove when they began. Gaps are not filled: only recorded
    * samples are compared.
    */
-  async scanLow16(signal: number): Promise<{ onset: number; value: number; uncertain?: 'initial' | 'gap' }[]> {
+  async scanLow16(signal: number, options: ScanLow16Options = {}): Promise<Low16Scan> {
     const h = this.header;
     const s = h.signals[signal];
     if (!s) throw new RangeError(`There is no signal ${signal}.`);
     if (h.bytesPerSample !== 3) throw new RangeError('Only a 24-bit BDF signal can be scanned for trigger bits.');
-    const changes: { onset: number; value: number; uncertain?: 'initial' | 'gap' }[] = [];
+    const changes: Low16Scan['changes'] = [];
+    const empty = { changes, truncated: false };
     const n = h.recordCount;
-    if (n === 0 || s.samplesPerRecord === 0 || !(s.sampleRate > 0)) return changes;
+    if (n === 0 || s.samplesPerRecord === 0 || !(s.sampleRate > 0)) return empty;
+    const limit = options.limit ?? Number.POSITIVE_INFINITY;
+    const abort = options.signal;
     const from = s.byteOffset;
     const end = from + s.samplesPerRecord * h.bytesPerSample;
     const between = h.recordBytes - end + from;
     const perRead = between >= SKIP_BYTES ? 1 : Math.max(1, Math.floor(READ_BYTES / h.recordBytes));
     const ranges = recordRanges(h, 0, n, perRead, [{ from, end }]);
     const resumed = new Set(this.segments.map((segment) => segment.firstRecord).filter((r) => r > 0));
+    let truncated = false;
     let previous = 0;
     let r0 = 0;
-    for await (const bytes of readAhead(this.bulk, ranges)) {
+    let since = scanNow();
+    const pause = async () => {
+      await nextTask();
+      abort?.throwIfAborted();
+      since = scanNow();
+    };
+    outer: for await (const bytes of readAhead(this.bulk, ranges, 16, 32 << 20, abort)) {
+      abort?.throwIfAborted();
       const count = Math.min(perRead, n - r0);
       for (let k = 0; k < count; k++) {
         const r = r0 + k;
@@ -232,16 +259,22 @@ export class EdfRecording {
           const value = bytes[p] | (bytes[p + 1] << 8);
           if (value !== previous) {
             if (value !== 0) {
+              if (changes.length >= limit) {
+                truncated = true;
+                break outer;
+              }
               const uncertain = r === 0 && j === 0 ? 'initial' : j === 0 && resumed.has(r) ? 'gap' : undefined;
               changes.push({ onset: this.recordOnsets[r] + j / s.sampleRate, value, ...(uncertain ? { uncertain } : {}) });
             }
             previous = value;
           }
+          if ((j & 4095) === 4095 && scanNow() - since > SCAN_STEP_MS) await pause();
         }
+        if (scanNow() - since > SCAN_STEP_MS) await pause();
       }
       r0 += count;
     }
-    return changes;
+    return { changes, truncated };
   }
 
   /** Index of the last record whose onset is <= t (or 0). */
@@ -324,7 +357,7 @@ export class EdfRecording {
     let r0 = first;
     let turn = 0;
     const source = past || (last - first + 1) * h.recordBytes > CACHE_BYTES / 2 ? this.bulk : this.source;
-    for await (const bytes of readAhead(source, recordRanges(h, first, last + 1, perRead, parts), WINDOW_READS)) {
+    for await (const bytes of readAhead(source, recordRanges(h, first, last + 1, perRead, parts), WINDOW_READS, 32 << 20, signal)) {
       const { from, rows: here } = parts[turn];
       const end = Math.min(last + 1, r0 + perRead);
       for (let r = r0; r < end; r++) for (const row of here) decode(row, bytes, r, (r - r0) * h.recordBytes + row.s.byteOffset - from);
@@ -361,6 +394,10 @@ export function decodeDigital(bytes: Uint8Array, h: EdfHeader, s: SignalHeader, 
     for (let j = 0; j < spr; j++) out[r * spr + j] = sampleAt(view, j, h.bytesPerSample);
   }
   return out;
+}
+
+function scanNow(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
 }
 
 function buildSegments(onsets: Float64Array, dur: number, eps: number): Segment[] {

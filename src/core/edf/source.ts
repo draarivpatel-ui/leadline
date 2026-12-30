@@ -81,12 +81,13 @@ export function bytesSource(bytes: Uint8Array): ByteSource {
  * Reads the ranges in their order, a few ahead of the one in use: at most `most` at once, which hold at most `bytes`
  * together unless a single one is larger. After a failed read, or when the caller stops, nothing more is read.
  */
-export async function* readAhead(source: ByteSource, ranges: Iterable<{ offset: number; length: number }>, most = 16, bytes = 32 << 20): AsyncGenerator<Uint8Array, void, void> {
+export async function* readAhead(source: ByteSource, ranges: Iterable<{ offset: number; length: number }>, most = 16, bytes = 32 << 20, signal?: AbortSignal): AsyncGenerator<Uint8Array, void, void> {
   const waiting: { read: Promise<Uint8Array>; length: number }[] = [];
   let held = 0;
   const rest = ranges[Symbol.iterator]();
   let next = rest.next();
   while (!next.done || waiting.length > 0) {
+    signal?.throwIfAborted();
     while (!next.done && (waiting.length === 0 || (waiting.length < most && held + next.value.length <= bytes))) {
       const { offset, length } = next.value;
       const read = source.read(offset, length);
@@ -97,8 +98,28 @@ export async function* readAhead(source: ByteSource, ranges: Iterable<{ offset: 
       next = rest.next();
     }
     const first = waiting.shift()!;
-    const got = await first.read;
+    const got = await abortable(first.read, signal);
     held -= first.length;
     yield got;
   }
+}
+
+/** Rejects as soon as `signal` aborts, even while the underlying read is still waiting for its drive. */
+function abortable<T>(read: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return read;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise((resolve, reject) => {
+    const stop = () => reject(signal.reason);
+    signal.addEventListener('abort', stop, { once: true });
+    read.then(
+      (value) => {
+        signal.removeEventListener('abort', stop);
+        resolve(value);
+      },
+      (error) => {
+        signal.removeEventListener('abort', stop);
+        reject(error);
+      },
+    );
+  });
 }
