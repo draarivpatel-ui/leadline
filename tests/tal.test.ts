@@ -60,11 +60,16 @@ describe('parseTals on raw bytes', () => {
     expect(r.problems.filter((p) => /duration is malformed/.test(p))).toHaveLength(2);
   });
 
-  it('does not parse a TAL without its closing NUL', () => {
-    const r = parseTals(TAL('+2\x14no end\x14'), true);
-    expect(r.annotations).toEqual([]);
-    expect(r.recordOnset).toBeNull();
-    expect(r.problems.some((p) => /closing 0x00/.test(p))).toBe(true);
+  it('reads a last TAL without its closing NUL when its text is complete, and reports it', () => {
+    const missing = ['A TAL runs to the end of its data record without the closing 0x00 byte.'];
+    const r = parseTals(TAL('+2\x14\x14\x00+2.5\x151\x14no end\x14'), true);
+    expect(r).toEqual({ recordOnset: 2, annotations: [{ onset: 2.5, duration: 1, text: 'no end' }], problems: missing });
+    // The time of the record itself is only taken from a closed TAL.
+    expect(parseTals(TAL('+2\x14\x14x\x14'), true)).toEqual({ recordOnset: null, annotations: [{ onset: 2, duration: null, text: 'x' }], problems: missing });
+    // Cut inside the text or the time stamp: what is missing is unknown, so nothing is read.
+    for (const cut of ['+2\x14no en', '+2\x14one\x14tw', '+2', '+2\x151']) {
+      expect(parseTals(TAL(cut), true)).toEqual({ recordOnset: null, annotations: [], problems: missing });
+    }
   });
 
   it('skips onsets and durations that overflow to Infinity', () => {

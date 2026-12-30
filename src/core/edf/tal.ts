@@ -38,12 +38,14 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
       p++;
       continue;
     }
-    // Find the end of this TAL: the 0x00 after a 0x14.
+    // Find the end of this TAL: the 0x00 after a 0x14, or the end of the record.
     let end = p;
     while (end < n && bytes[end] !== 0) end++;
-    if (end >= n) {
+    const closed = end < n;
+    if (!closed) {
       problems.push('A TAL runs to the end of its data record without the closing 0x00 byte.');
-      break;
+      // Its texts are complete when the last byte is a separator. Otherwise nobody can tell how much is missing.
+      if (bytes[n - 1] !== 0x14) break;
     }
     const tal = bytes.subarray(p, end);
     p = end + 1;
@@ -96,7 +98,8 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
       s = e + 1;
     }
     let startText = 0;
-    if (firstSignal && talIndex === 0 && texts.length > 0 && texts[0] === '') {
+    // A stamp that was cut sets no record time: a wrong one would move every sample of the record.
+    if (closed && firstSignal && talIndex === 0 && texts.length > 0 && texts[0] === '') {
       recordOnset = onset;
       startText = 1;
     }

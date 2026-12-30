@@ -88,7 +88,8 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
   a warning and the recorded times are used. EDF+D: every record must have a time-keeping TAL, else
   `NO_TIMEKEEPING`. Records that go back in time are `BAD_TAL`.
 - Malformed TALs never throw: the TAL is skipped and a warning is added (a broken annotation should not hide the
-  signals). A TAL that runs to the end of its record without 0x00 is reported the same way.
+  signals). A TAL that runs to the end of its record without 0x00 is reported the same way, and still read when its last
+  byte is 0x14, because its texts are then complete. It sets no record time.
 - A separate annotation file (EDF+ derived file, section 2.3, for example a Sleep-EDF hypnogram) is aligned by the
   difference of the two header start times. When neither file gives its date, only the times of day are matched: the
   file then starts at most 12 hours before or after the recording, and a note says so. When only one gives its date,
