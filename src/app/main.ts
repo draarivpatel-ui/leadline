@@ -44,6 +44,7 @@ interface State {
   /** Units whose shared scale is not settled, because no window showed a steady signal yet. */
   unmeasured: Set<string>;
   showStageMarks: boolean;
+  showTriggers: boolean;
   requestBaseline: number;
   /** Bumped whenever the montage or filters change; a window asked for under an older value is dropped. */
   settingsGen: number;
@@ -72,6 +73,7 @@ const S: State = {
   rescale: true,
   unmeasured: new Set(),
   showStageMarks: false,
+  showTriggers: true,
   requestBaseline: 0,
   settingsGen: 0,
   filtersTouched: false,
@@ -253,6 +255,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   if (S.hyp.epochs.length === 0) S.hyp = null;
   // Firefox keeps the tick over a reload.
   S.showStageMarks = $<HTMLInputElement>('ann-stages').checked;
+  S.showTriggers = $<HTMLInputElement>('ann-triggers').checked;
   if (!S.filtersTouched) setFilterControls(isSleepRecording(S.channels, !!S.hyp) ? SLEEP_FILTERS : EEG_FILTERS);
   await applyFilters(false);
   S.announcedGen = S.settingsGen; // the row marks say it on open; the toast is for changes
@@ -631,7 +634,7 @@ function fmtScale(v: number) {
 }
 
 function visibleMarks(): AnnotationItem[] {
-  return S.annotations.filter((a) => S.showStageMarks || stageOf(a.text) === null);
+  return S.annotations.filter((a) => (S.showStageMarks || stageOf(a.text) === null) && (S.showTriggers || a.trigger === undefined));
 }
 
 function currentTraceScene() {
@@ -691,7 +694,7 @@ function selectedOptionText(id: string) {
 }
 
 function figureFacts() {
-  return [
+  const facts = [
     { label: 'Window', value: selectedOptionText('span') },
     { label: 'Montage', value: selectedOptionText('montage') },
     { label: 'High-pass', value: selectedOptionText('hp') },
@@ -699,6 +702,9 @@ function figureFacts() {
     { label: 'Notch', value: selectedOptionText('notch') },
     { label: 'Gain', value: $('gain-out').textContent?.trim() ?? '' },
   ];
+  const triggers = visibleMarks().filter((a) => a.trigger !== undefined).length;
+  if (triggers) facts.push({ label: 'Status triggers', value: `${triggers} from the BioSemi Status channel` });
+  return facts;
 }
 
 function currentFigure() {
@@ -918,10 +924,12 @@ function stageFact(h: Hypnogram, duration: number) {
 
 function annotationFact() {
   const stages = S.annotations.filter((a) => stageOf(a.text) !== null).length;
+  const triggers = S.annotations.filter((a) => a.trigger !== undefined).length;
   const own = S.annotations.filter((a) => a.source === 'recording').length;
-  const added = S.annotations.length - own;
+  const added = S.annotations.length - own - triggers;
   const parts = [`${S.annotations.length} in all`];
   if (stages) parts.push(`${stages} sleep stages`);
+  if (triggers) parts.push(`${triggers} status triggers`);
   if (added) parts.push(`${added} from added files`);
   return parts.join(', ');
 }
@@ -935,9 +943,12 @@ function renderAnnotations(page = 0) {
   annPage = page;
   const list = $('ann-list');
   list.innerHTML = '';
-  const items = S.annotations.filter((a) => S.showStageMarks || stageOf(a.text) === null);
+  const items = visibleMarks();
   const stages = S.annotations.filter((a) => stageOf(a.text) !== null).length;
+  const triggers = S.annotations.filter((a) => a.trigger !== undefined).length;
   $('ann-count').textContent = String(S.annotations.length);
+  $('ann-triggers').closest('label')!.hidden = triggers === 0;
+  $('ann-triggers-label').textContent = `Show the ${triggers} status ${triggers === 1 ? 'trigger' : 'triggers'}`;
   $('ann-stages').closest('label')!.hidden = stages === 0;
   $('ann-stages-label').textContent = `Show the ${stages} sleep stage marks`;
   const from = page * LIST_ROWS;
@@ -947,29 +958,32 @@ function renderAnnotations(page = 0) {
   $<HTMLButtonElement>('ann-prev').disabled = page === 0;
   $<HTMLButtonElement>('ann-next').disabled = to === items.length;
   if (items.length === 0) {
-    if (stages === 0) {
-      const p = document.createElement('p');
-      p.className = 'ann-empty';
-      p.textContent = 'This recording has no annotations.';
-      list.append(p);
-    }
+    const p = document.createElement('p');
+    p.className = 'ann-empty';
+    p.textContent = S.annotations.length === 0 ? 'This recording has no annotations.' : 'No marks are shown by the current choices.';
+    list.append(p);
     return;
   }
   for (const a of items.slice(from, to)) {
     const li = document.createElement('li');
+    if (a.trigger !== undefined) li.className = 'trigger';
     const b = document.createElement('button');
     b.type = 'button';
     b.dataset.onset = String(a.onset);
     b.dataset.duration = String(a.duration ?? 0);
     const t = document.createElement('time');
-    t.textContent = clockAt(a.onset);
+    t.textContent = a.trigger === undefined ? clockAt(a.onset) : clockAtTrigger(a.onset);
     const tx = document.createElement('span');
     tx.className = 'text';
     tx.textContent = a.text;
-    if (a.duration) {
+    const detail: string[] = [];
+    if (a.duration) detail.push(fmtDuration(a.duration));
+    if (a.trigger !== undefined) detail.push('from the BioSemi Status channel');
+    else if (a.source !== 'recording') detail.push(`from ${a.source}`);
+    if (detail.length) {
       const d = document.createElement('span');
       d.className = 'dur';
-      d.textContent = `${fmtDuration(a.duration)}${a.source !== 'recording' ? `, from ${a.source}` : ''}`;
+      d.textContent = detail.join(', ');
       tx.append(d);
     }
     b.append(t, tx);
@@ -1000,6 +1014,16 @@ function markCurrentAnnotations(start: number, duration: number) {
 /* ---------------- time helpers ---------------- */
 function clockAt(t: number) {
   return S.info ? clockTimeAt(S.info.startMs, t) : '';
+}
+
+/** Trigger times to a microsecond: BioSemi status samples are far apart in time even when they share one second. */
+function clockAtTrigger(t: number) {
+  const rounded = Math.round(t * 1e6) / 1e6;
+  const whole = Math.floor(rounded);
+  const fraction = rounded - whole;
+  const base = clockAt(whole);
+  if (!fraction) return base;
+  return `${base}.${fraction.toFixed(6).slice(2).replace(/0+$/, '')}`;
 }
 
 /* ---------------- navigation ---------------- */
@@ -1171,6 +1195,11 @@ $('spec-channel').addEventListener('change', loadSpectrogram);
 $('save-figure').addEventListener('click', () => void saveFigure());
 $('ann-stages').addEventListener('change', (e) => {
   S.showStageMarks = (e.target as HTMLInputElement).checked;
+  renderAnnotations();
+  draw();
+});
+$('ann-triggers').addEventListener('change', (e) => {
+  S.showTriggers = (e.target as HTMLInputElement).checked;
   renderAnnotations();
   draw();
 });

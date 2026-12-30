@@ -69,6 +69,52 @@ function manyAnnotations(n, extra = []) {
   return Buffer.concat(records);
 }
 
+/** A small BioSemi-style BDF: one zero EEG channel and a Status channel whose records are digital values. */
+function bdfStatus(statusRecords, spr) {
+  const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
+  const records = statusRecords.length;
+  const ns = 2;
+  const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
+  const head =
+    '\xffBIOSEMI' + f('X X X X', 80) + f('X X', 80) + '01.01.2000.00.00' + f(256 * (ns + 1), 8) + f('24BIT', 44) + f(records, 8) + f(1, 8) + f(ns, 4) +
+    two((i) => ['EEG Cz', 'Status'][i], 16) + two(() => '', 80) + two((i) => ['uV', 'Boolean'][i], 8) +
+    two((i) => [-100, -8388608][i], 8) + two((i) => [100, 8388607][i], 8) +
+    two((i) => [-32768, -8388608][i], 8) + two((i) => [32767, 8388607][i], 8) +
+    two(() => '', 80) + two(() => spr, 8) + two(() => '', 32);
+  const header = Buffer.from(head, 'latin1');
+  if (header.length !== 256 * (ns + 1)) throw new Error(`bad test BDF header length ${header.length}`);
+  const parts = [header];
+  for (const status of statusRecords) {
+    const rec = Buffer.alloc(2 * spr * 3);
+    for (let k = 0; k < spr; k++) {
+      const v = status[k] ?? 0;
+      const at = 3 * (spr + k);
+      rec[at] = v & 0xff;
+      rec[at + 1] = (v >> 8) & 0xff;
+      rec[at + 2] = (v >> 16) & 0xff;
+    }
+    parts.push(rec);
+  }
+  return Buffer.concat(parts);
+}
+
+function fewTriggerBdf() {
+  const high = 0x980000;
+  const values = Array.from({ length: 240 }, (_, k) => {
+    if (k >= 20 && k < 28) return high + 16;
+    if (k >= 56 && k < 60) return high + 32;
+    if (k >= 60 && k < 64) return high + 48;
+    return high;
+  });
+  return bdfStatus(Array.from({ length: 30 }, (_, r) => values.slice(r * 8, (r + 1) * 8)), 8);
+}
+
+function denseTriggerBdf() {
+  const high = 0x980000;
+  const spr = 1000;
+  return bdfStatus(Array.from({ length: 20 }, (_, r) => Array.from({ length: spr }, (_, k) => high + 1 + ((r * spr + k) % 2))), spr);
+}
+
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
@@ -638,6 +684,96 @@ try {
   const early = '0: ends at 10, crosses 10';
   check('a mark is current while any of it is in view', pages.join(' | ') === `${early} | 10: crosses 10, point at 10 | ${early}`, pages.join(' | '));
   await marks.close();
+
+  // BioSemi Status triggers: a few pulses are listed with their source and can be hidden.
+  const trig = await newPage({ width: 1440, height: 900 });
+  await trig.setInputFiles('#file-input', { name: 'few-triggers.bdf', mimeType: 'application/octet-stream', buffer: fewTriggerBdf() });
+  await ready(trig);
+  await settle(trig);
+  const trigList = await trig.evaluate(() => ({
+    count: document.getElementById('ann-count').textContent,
+    rows: [...document.querySelectorAll('#ann-list button')].map((b) => [b.querySelector('time').textContent, b.querySelector('.text').firstChild.data, b.querySelector('.dur')?.textContent ?? '']),
+    fact: [...document.querySelectorAll('#facts dt')].find((d) => d.textContent === 'Annotations')?.nextElementSibling.textContent ?? '',
+    marks: window.__leadline.state.annotations.map((a) => [a.onset, a.text, a.trigger, a.source]),
+  }));
+  check(
+    'BioSemi Status triggers are decoded at their sample times and named as triggers',
+    trigList.count === '3' && trigList.rows.length === 3 && trigList.rows.map((r) => r[0]).join() === '00:00:02.5,00:00:07,00:00:07.5' && trigList.rows[0][1] === 'Trigger 16' && trigList.rows.every((r) => /BioSemi Status channel/.test(r[2])) &&
+      /3 in all, 3 status triggers/.test(trigList.fact) && trigList.marks.map((m) => [m[0], m[2]]).join() === '2.5,16,7,32,7.5,48',
+    JSON.stringify(trigList),
+  );
+  await trig.screenshot({ path: join(out, 'desktop-status-triggers.png') });
+  const figureTriggerPixels = await trig.evaluate(() => {
+    const canvas = window.__leadline.makeFigure();
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let teal = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] === 0 && data[i + 1] === 112 && data[i + 2] === 117) teal++;
+    return { teal, facts: canvas.figureFacts ?? '' };
+  });
+  check('the saved picture uses the same trigger marks and names their source', figureTriggerPixels.teal > 0 && /Status triggers 3 from the BioSemi Status channel/.test(figureTriggerPixels.facts), JSON.stringify(figureTriggerPixels));
+  await trig.click('#ann-triggers');
+  await settle(trig);
+  const hiddenTriggers = await trig.evaluate(() => ({
+    rows: document.querySelectorAll('#ann-list button').length,
+    state: window.__leadline.state.annotations.length,
+    shown: window.__leadline.state.showTriggers,
+    empty: document.querySelector('.ann-empty')?.textContent ?? '',
+  }));
+  check('the Status trigger choice hides the marks without deleting them', hiddenTriggers.rows === 0 && hiddenTriggers.state === 3 && hiddenTriggers.shown === false && hiddenTriggers.empty === 'No marks are shown by the current choices.', JSON.stringify(hiddenTriggers));
+  const hiddenFigurePixels = await trig.evaluate(() => {
+    const canvas = window.__leadline.makeFigure();
+    const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    let teal = 0;
+    for (let i = 0; i < data.length; i += 4) if (data[i] === 0 && data[i + 1] === 112 && data[i + 2] === 117) teal++;
+    return { teal, facts: canvas.figureFacts ?? '' };
+  });
+  check('hidden Status triggers stay out of the saved picture', hiddenFigurePixels.teal === 0 && !/BioSemi Status channel/.test(hiddenFigurePixels.facts), JSON.stringify(hiddenFigurePixels));
+  check('trigger page: no page errors', trig.errors.length === 0, trig.errors.join(' | '));
+  await trig.close();
+
+  // 20,000 one-sample trigger changes: the traces and the overview draw at most one mark of a kind in a pixel column.
+  const dense = await newPage({ width: 1440, height: 900 });
+  await dense.setInputFiles('#file-input', { name: 'dense-triggers.bdf', mimeType: 'application/octet-stream', buffer: denseTriggerBdf() });
+  await ready(dense);
+  await dense.selectOption('#span', '5');
+  await ready(dense);
+  await settle(dense);
+  const denseState = await dense.evaluate(() => ({
+    count: window.__leadline.state.annotations.length,
+    rows: document.querySelectorAll('#ann-list button').length,
+    range: document.getElementById('ann-range').textContent,
+    first: document.querySelector('#ann-list .text')?.firstChild.data,
+    times: [...document.querySelectorAll('#ann-list time')].slice(0, 4).map((t) => t.textContent),
+  }));
+  check('20,000 Status triggers are all present and the list is paged', denseState.count === 20000 && denseState.rows === 5000 && denseState.range === '1 to 5000 of 20000' && denseState.first === 'Trigger 1 already on' && denseState.times.join() === '00:00:00,00:00:00.001,00:00:00.002,00:00:00.003', JSON.stringify(denseState));
+  await dense.screenshot({ path: join(out, 'desktop-status-triggers-dense.png') });
+  const densePan = await dense.evaluate(async () => {
+    const api = window.__leadline;
+    const times = [];
+    api.goTo(0);
+    await api.whenIdle();
+    for (let i = 0; i < 30; i++) {
+      const t0 = performance.now();
+      api.goTo(i % 14);
+      await api.whenIdle();
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[15], worst: times[29] };
+  });
+  check(`pan to drawn frame with 20,000 triggers under ${FRAME_LIMIT} ms median`, densePan.median < FRAME_LIMIT, `median ${densePan.median.toFixed(1)} ms, worst ${densePan.worst.toFixed(1)}`);
+  check('dense trigger page: no page errors', dense.errors.length === 0, dense.errors.join(' | '));
+
+  const narrowTriggers = await newPage({ width: 320, height: 800 });
+  await narrowTriggers.setInputFiles('#file-input', { name: 'dense-triggers.bdf', mimeType: 'application/octet-stream', buffer: denseTriggerBdf() });
+  await ready(narrowTriggers);
+  await settle(narrowTriggers);
+  await narrowTriggers.screenshot({ path: join(out, 'narrow-320-status-triggers-dense.png') });
+  const narrowOverflow = await narrowTriggers.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  check('320 px trigger page has no horizontal scroll', narrowOverflow <= 0, `overflow ${narrowOverflow}`);
+  check('320 px trigger page: no page errors', narrowTriggers.errors.length === 0, narrowTriggers.errors.join(' | '));
+  await narrowTriggers.close();
+  await dense.close();
 
   // The request counter sees the worker that reads the file, and counts past the 250 entries a browser keeps.
   const proof = await newPage({ width: 1024, height: 700 });

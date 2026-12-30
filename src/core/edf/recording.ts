@@ -202,8 +202,9 @@ export class EdfRecording {
   /**
    * Scans one 24-bit signal in file order without keeping its samples and returns every change of its low 16 bits
    * to a non-zero value. The time is the first sample with that value on the signal's own grid. A zero value is
-   * only the end of the old value, never a mark. Samples before the first sample are treated as zero, so a value
-   * already set there is listed at time 0. Gaps are not filled: only recorded samples are compared.
+   * only the end of the old value, never a mark. An initial non-zero value and the first value after a gap are
+   * marked uncertain, because the recording cannot prove when they began. Gaps are not filled: only recorded
+   * samples are compared.
    */
   async scanLow16(signal: number): Promise<{ onset: number; value: number; uncertain?: 'initial' | 'gap' }[]> {
     const h = this.header;

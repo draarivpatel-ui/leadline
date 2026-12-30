@@ -12,6 +12,7 @@ source below was opened and read on 2026-11-16 except where another date is name
 | EDF+ standard texts, https://www.edfplus.info/specs/edftexts.html | Electrode names (10-20, and 10-10 aliases T7/T8/P7/P8 = T3/T4/T5/T6), sleep stage texts, `@@` channel links |
 | EDF FAQ and downloads, https://www.edfplus.info/specs/edffaq.html, /downloads/index.html | Calibration and example files (edfcalib.zip) |
 | BioSemi BDF, https://www.biosemi.com/faq/file_format.htm | BDF version bytes 0xFF + `BIOSEMI`, `24BIT` reserved field, 24-bit little endian samples, Status channel last |
+| BioSemi trigger signals, https://www.biosemi.com/faq/trigger_signals.htm (opened 2026-12-30) | Status channel bits 0 to 15 are trigger inputs 1 to 16; bit 16 is a new epoch, bit 17 speed bit 0, bit 18 speed bit 1, bit 19 speed bit 2, bit 20 CMS in range, bit 21 speed bit 3, bit 22 battery low, bit 23 ActiveTwo Mk2 |
 | BioSemi headcaps, https://www.biosemi.com/headcap.htm (opened 2026-12-24) | ABC-labelled caps and electrode sets use A1 to A32, B1 to B32 and further lettered banks; the 10/20 and ABC layouts only partly overlap |
 | BDF+ description, https://www.teuniz.net/edfbrowser/bdfplus%20format%20description.html | `BDF+C` / `BDF+D`, `BDF Annotations` label, annotation digital range -8388608..8388607 (the edfplus.info BDF+ page returns 404) |
 | pyEDFlib 0.1.42 (BSD-3-Clause), wraps EDFlib (C) | Reference reader for tests: physical = bitValue * (offset + digital), offset = pmax / bitValue - dmax |
@@ -28,6 +29,10 @@ source below was opened and read on 2026-11-16 except where another date is name
 - **MNE-Python**: opens EDF+D but treats it as continuous (gaps are dropped, samples are concatenated), and on our
   synthetic EDF+D it returned 2 of the 6 annotations. Converts uV to V, resamples lower-rate channels by
   interpolation to the highest rate. So MNE is compared only on channels at the highest rate, with a tolerance.
+  Its `find_events` defaults are not trigger-change semantics: `consecutive='increasing'` misses a direct change to
+  a lower non-zero value, `initial_event=False` drops a value already on at the start, and an onset still active at
+  the end is dropped as orphaned. The comparison uses `consecutive=True`, `initial_event=True`, `shortest_event=0`
+  and mask `0xffff`.
 - **edfcore** (MIT, TypeScript): random access through byte sources, full record index for EDF+D gaps, refuses a
   seconds-to-record mapping until the index is built. Agrees with us on every file tested (section 7).
 - **Pixpipe/edfdecoder** (MIT, 2022), **somnonetz/copla-editor** (MIT, 2023), **mleprince/web-edf-viewer**
@@ -102,6 +107,41 @@ touched by a window. Records are placed at `round((recordOnset - gridStart) * fs
 that are not on the grid this moves a record by less than half a sample. Two records are contiguous when the next
 onset is within half a sample of the fastest signal (at least 1e-7 s) of the previous record's end: the
 8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`). Samples in a gap are NaN.
+
+### BioSemi Status triggers
+
+BioSemi's file format page says that the last channel of a BDF file is always the trigger Status channel. Its
+trigger page says that bits 0 to 15 are the sixteen trigger inputs, high for on. The high bits are amplifier state,
+not trigger values: bit 16 new epoch, bit 17 speed bit 0, bit 18 speed bit 1, bit 19 speed bit 2, bit 20 CMS in
+range, bit 21 speed bit 3, bit 22 battery low, and bit 23 ActiveTwo Mk2. They are masked away and are not displayed as events.
+
+Recognition is deliberately narrow because decoding changes the meaning of a signal. Leadline decodes only a
+24-bit BDF whose plain reserved field is `24BIT` (a `BDF+C` or `BDF+D` field already proves the plus variant), whose
+last ordinary signal is exactly `Status`, whose digital range is the full signed 24-bit range -8388608 to 8388607,
+and whose sample rate is positive. Any other spelling, position, range or format leaves the channel as a plain
+signal; nothing is decoded and nothing is claimed.
+
+The decoder reads the Status bytes in file order, independent of physical scaling, and compares only the low 16
+bits. A mark is made at the first sample whose non-zero low-bit value differs from the previous recorded sample.
+That includes one-sample values and direct changes from one non-zero value to another. A return to zero ends the old
+value but is not itself a mark.
+
+The time is `record onset + sample index / Status sample rate` on the Status channel's own grid. This is the exact
+time of the first recorded sample with the value; no inference is made between samples. BioSemi states that the
+Status channel is sampled together with the electrode channels, so a native file normally has the same rate. A
+converted file can have another rate, and its own rate is still the only defensible grid.
+
+A non-zero value already present in the first sample is listed at time 0 with the words `already on`, because the
+recording cannot prove when it began. In a discontinuous file, samples in a gap do not exist and triggers wholly
+inside a gap are unknowable. The last recorded sample before the gap is compared with the first recorded sample
+after it. If the value is new and non-zero, the first sample after the gap is listed with the words `after a gap`;
+if it is unchanged, no new mark is made. Neither form claims the true onset inside the unknown interval.
+
+These marks enter the normal annotation list as `Trigger <decimal value>`, with source `BioSemi Status channel` and
+a numeric `trigger` field in the engine API. They are point marks because the requested output is the time of each
+change, not a guessed duration. The scan streams the Status bytes in chunks and keeps only the changes, so the
+samples of a long recording never sit in memory. The engine keeps the exact computed onset; the list's clock text
+is rounded to the nearest microsecond so millisecond and faster triggers do not share one whole-second label.
 
 ## 5. Validation and errors
 
@@ -226,6 +266,9 @@ The README (Tested against) has the exact commands and counts. Summary:
   Annotation onsets within 1e-7 s, durations and texts identical.
 - MNE-Python: physical values times the unit scale agree to 1e-9 relative on all highest-rate channels (BioSemi
   Status excluded).
+- BioSemi Status triggers: synthetic continuous, mixed-rate and discontinuous files and one small real BDF are
+  compared with MNE `find_events` and pyEDFlib native samples. Continuous-file times and values agree. MNE
+  concatenates the discontinuous file, so its post-gap time is early; Leadline's recorded-onset time is correct.
 - EDF+D and BDF+D: pyEDFlib refuses them, so the truth is the independent Python writer
   (`scripts/golden/make_synthetic.py`) plus edfcore's record index: record onsets, segments, annotations (including
   a negative onset and UTF-8 text) and digital values all agree.
@@ -239,5 +282,6 @@ The README (Tested against) has the exact commands and counts. Summary:
 - Annotations are only recognised in `+` files; a plain EDF signal labelled `EDF Annotations` is drawn as a signal.
 - Channel kinds come from labels, units and rates; a non-EEG channel with an EEG-like label, voltage unit and EEG
   rate is filtered as EEG.
-- The BioSemi Status channel is drawn as a number, not decoded into trigger bits.
+- BioSemi Status triggers are decoded only for the narrow layout in section 4. Any other Status-like channel is
+  still drawn as a number.
 - Not a medical device; nothing here is validated for diagnosis.
