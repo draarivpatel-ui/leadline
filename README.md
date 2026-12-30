@@ -73,7 +73,7 @@ File (Blob) --slice--> Web Worker ----------------------------> page
 ```
 
 - **Reading.** Only the byte range a window needs is read (`Blob.slice`), so a large file never sits in memory.
-  Opening an EDF+ or BDF+ file finds the annotations of every record. In files over 64 MB, the samples of large records are skipped.
+  Opening an EDF+ or BDF+ file finds the annotations of every record. In records with 256 kB or more of samples, the samples are skipped.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
 - **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
   It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on
@@ -93,7 +93,7 @@ The full specification, with the primary sources and how other readers behave, i
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | The engine in Chrome through a Vite harness | 10 checks | includes zero requests to any other origin |
-| The built app in headless Chrome | 67 checks | includes zero requests to any other origin |
+| The built app in headless Chrome | more than 80 checks | includes zero requests to any other origin |
 
 ```sh
 sh scripts/fetch-test-data.sh                  # PhysioNet and third-party test files, SHA-256 pinned
@@ -101,7 +101,7 @@ python3 -m venv .scratch/venv && .scratch/venv/bin/pip install -r scripts/golden
 sh scripts/golden/run.sh                       # reference values from pyEDFlib, MNE and SciPy
 npx vitest run                                 # all unit tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
-npm run build && node tests/browser/app-e2e.mjs   # 67 checks on the built app
+npm run build && node tests/browser/app-e2e.mjs   # more than 80 checks on the built app
 ```
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
