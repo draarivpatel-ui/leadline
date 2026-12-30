@@ -36,4 +36,36 @@ describe('window sample grid', () => {
       data: Array.from(before.channels[1].data),
     });
   });
+
+  it('keeps the same end sample when a filter margin reaches past it', async () => {
+    const spr = 100;
+    const bytes = synthBytes({
+      recordCount: 12,
+      recordDuration: 1,
+      signals: [{
+        label: 'Cz',
+        unit: 'uV',
+        spr,
+        records: Array.from({ length: 12 }, (_, r) => Array.from({ length: spr }, (_, k) => 1000 + r * spr + k)),
+      }],
+    });
+    const engine = await Engine.open(bytesSource(bytes), 'edge.edf');
+    const req = { start: 5.11 - 5, duration: 5, width: 1200, derivations: [0] };
+    const before = await engine.readWindow(req);
+    engine.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    const after = await engine.readWindow(req);
+    expect(before.channels[0].mode).toBe('raw');
+    expect(before.channels[0].data.length).toBe(501);
+    expect({
+      t0: after.channels[0].t0,
+      dt: after.channels[0].dt,
+      length: after.channels[0].data.length,
+      gaps: Array.from(after.channels[0].data, (v) => Number.isNaN(v)),
+    }).toEqual({
+      t0: before.channels[0].t0,
+      dt: before.channels[0].dt,
+      length: before.channels[0].data.length,
+      gaps: Array.from(before.channels[0].data, (v) => Number.isNaN(v)),
+    });
+  });
 });
