@@ -78,9 +78,10 @@ File (Blob) --slice--> Web Worker ----------------------------> page
 ```
 
 - **Reading.** Only the byte ranges a window needs are read for signals (`Blob.slice`), so a large file never sits in memory.
-  Opening an EDF+ or BDF+ file finds the annotations of every record. A certainly BioSemi BDF scans only its Status
-  channel in the background, keeps at most 100,000 trigger marks, and says when more exist. In records with 256 kB
-  or more of samples, the samples are skipped.
+  Opening an EDF+ or BDF+ file finds the annotations of every record; in records with 256 kB or more of
+  samples, the samples are skipped. In a BioSemi BDF the triggers are read in the background after that, over the whole
+  file, which also skips the other channels only when a record holds 256 kB or more of them. At most 100,000 trigger
+  marks are kept, and the panel says when more exist.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
 - **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
   It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on

@@ -139,8 +139,8 @@ if it is unchanged, no new mark is made. Neither form claims the true onset insi
 
 These marks enter the normal annotation list as `Trigger <decimal value>`, with source `BioSemi Status channel` and
 a numeric `trigger` field in the engine API. They are point marks because the requested output is the time of each
-change, not a guessed duration. Opening never waits for the scan. The scan streams the Status bytes in chunks, keeps
-only the changes, and yields after short steps so window and filter requests are answered while it runs. The samples
+change, not a guessed duration. Opening never waits for the scan. The scan reads the file in chunks (the other
+channels are skipped only when a record holds 256 kB or more of them), keeps only the changes, and yields after short steps so window and filter requests are answered while it runs. The samples
 of a long recording never sit in memory. A newer scan, closing the recording, or a file that successfully replaces it
 aborts the older scan; a failed attempt to open another file does not. A scan read error leaves the recording open
 and the annotations panel says that the triggers could not be read.
