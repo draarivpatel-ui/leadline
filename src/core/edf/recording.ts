@@ -199,6 +199,50 @@ export class EdfRecording {
     return out;
   }
 
+  /**
+   * Scans one 24-bit signal in file order without keeping its samples and returns every change of its low 16 bits
+   * to a non-zero value. The time is the first sample with that value on the signal's own grid. A zero value is
+   * only the end of the old value, never a mark. Samples before the first sample are treated as zero, so a value
+   * already set there is listed at time 0. Gaps are not filled: only recorded samples are compared.
+   */
+  async scanLow16(signal: number): Promise<{ onset: number; value: number; uncertain?: 'initial' | 'gap' }[]> {
+    const h = this.header;
+    const s = h.signals[signal];
+    if (!s) throw new RangeError(`There is no signal ${signal}.`);
+    if (h.bytesPerSample !== 3) throw new RangeError('Only a 24-bit BDF signal can be scanned for trigger bits.');
+    const changes: { onset: number; value: number; uncertain?: 'initial' | 'gap' }[] = [];
+    const n = h.recordCount;
+    if (n === 0 || s.samplesPerRecord === 0 || !(s.sampleRate > 0)) return changes;
+    const from = s.byteOffset;
+    const end = from + s.samplesPerRecord * h.bytesPerSample;
+    const between = h.recordBytes - end + from;
+    const perRead = between >= SKIP_BYTES ? 1 : Math.max(1, Math.floor(READ_BYTES / h.recordBytes));
+    const ranges = recordRanges(h, 0, n, perRead, [{ from, end }]);
+    const resumed = new Set(this.segments.map((segment) => segment.firstRecord).filter((r) => r > 0));
+    let previous = 0;
+    let r0 = 0;
+    for await (const bytes of readAhead(this.bulk, ranges)) {
+      const count = Math.min(perRead, n - r0);
+      for (let k = 0; k < count; k++) {
+        const r = r0 + k;
+        const base = k * h.recordBytes + s.byteOffset - from;
+        for (let j = 0; j < s.samplesPerRecord; j++) {
+          const p = base + 3 * j;
+          const value = bytes[p] | (bytes[p + 1] << 8);
+          if (value !== previous) {
+            if (value !== 0) {
+              const uncertain = r === 0 && j === 0 ? 'initial' : j === 0 && resumed.has(r) ? 'gap' : undefined;
+              changes.push({ onset: this.recordOnsets[r] + j / s.sampleRate, value, ...(uncertain ? { uncertain } : {}) });
+            }
+            previous = value;
+          }
+        }
+      }
+      r0 += count;
+    }
+    return changes;
+  }
+
   /** Index of the last record whose onset is <= t (or 0). */
   recordAt(t: number): number {
     const o = this.recordOnsets;

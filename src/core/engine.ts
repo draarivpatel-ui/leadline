@@ -11,6 +11,7 @@ import { EdfError } from './edf/errors';
 import type { ParseOptions, SignalHeader, Variant } from './edf/header';
 import { EdfRecording, GRID_TOLERANCE, type ReadOptions, type Segment } from './edf/recording';
 import { blobSource, type ByteSource } from './edf/source';
+import { BIOSEMI_STATUS_SOURCE, readBiosemiStatusTriggers } from './edf/status';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
 import { buildMontages, EOG_MAX_HIGHPASS, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
@@ -142,8 +143,10 @@ export interface SpectrogramTile {
 }
 
 export interface AnnotationItem extends Annotation {
-  /** 'recording' for the file's own annotations, else the added annotation file's name. */
+  /** 'recording' for the file's own annotations, the Status channel for decoded triggers, else the added annotation file's name. */
   source: string;
+  /** The low 16-bit value when this mark was decoded from a BioSemi Status channel. */
+  trigger?: number;
 }
 
 export interface OpenOptions extends ParseOptions {
@@ -166,6 +169,7 @@ export class Engine {
   private montages: Montage[];
   private settings: Settings;
   private extra: AnnotationItem[] = [];
+  private triggers: AnnotationItem[] = [];
   private chains = new Map<string, Chain>();
 
   private constructor(rec: EdfRecording, name: string) {
@@ -187,7 +191,15 @@ export class Engine {
     if (rec.signals.length === 0 && rec.annotations.length === 0) {
       throw new EdfError('NO_SIGNALS', 'The file holds neither signals nor annotations.');
     }
-    return new Engine(rec, name);
+    const engine = new Engine(rec, name);
+    engine.triggers = (await readBiosemiStatusTriggers(rec)).map((t) => ({
+      onset: t.onset,
+      duration: null,
+      text: `Trigger ${t.value}${t.uncertain === 'initial' ? ' already on' : t.uncertain === 'gap' ? ' after a gap' : ''}`,
+      source: BIOSEMI_STATUS_SOURCE,
+      trigger: t.value,
+    }));
+    return engine;
   }
 
   info(): RecordingInfo {
@@ -208,7 +220,7 @@ export class Engine {
       signals: this.rec.signals.map(signalInfo),
       segments: this.rec.segments,
       montages: this.montages.map((m) => ({ id: m.id, name: m.name, count: m.derivations.length, note: m.note })),
-      annotationCount: this.rec.annotations.length + this.extra.length,
+      annotationCount: this.rec.annotations.length + this.extra.length + this.triggers.length,
       warnings: this.rec.warnings,
     };
   }
@@ -251,7 +263,7 @@ export class Engine {
   }
 
   annotations(range?: { start: number; end: number }): AnnotationItem[] {
-    const all: AnnotationItem[] = [...this.rec.annotations.map((a) => ({ ...a, source: 'recording' })), ...this.extra].sort((a, b) => a.onset - b.onset);
+    const all: AnnotationItem[] = [...this.rec.annotations.map((a) => ({ ...a, source: 'recording' })), ...this.extra, ...this.triggers].sort((a, b) => a.onset - b.onset);
     if (!range) return all;
     return all.filter((a) => a.onset < range.end && a.onset + (a.duration ?? 0) >= range.start);
   }

@@ -1,0 +1,39 @@
+/** BioSemi trigger bits in the 24-bit Status channel of a BDF file. */
+import { isOrdinary, type EdfHeader, type SignalHeader } from './header';
+import type { EdfRecording } from './recording';
+
+export const BIOSEMI_STATUS_SOURCE = 'BioSemi Status channel';
+
+export interface StatusTrigger {
+  /** Time of the first sample that has the value, seconds after the header start. */
+  onset: number;
+  /** The low 16 bits of the Status channel. */
+  value: number;
+  /** Set when the first observed sample cannot prove when the value began. */
+  uncertain?: 'initial' | 'gap';
+}
+
+/**
+ * The layout Leadline trusts as a BioSemi Status channel. Anything less certain is left as a plain signal:
+ * a 24-bit BDF whose plain header carries 24BIT (BDF+C/D carry their own tag), with Status as the last ordinary
+ * signal and the full signed 24-bit digital range. The sample rate is not part of the test: a converted file can
+ * have rates ActiView did not write, and the channel's own rate still gives exact sample times.
+ */
+export function biosemiStatusSignal(header: EdfHeader): SignalHeader | null {
+  if (header.bytesPerSample !== 3) return null;
+  if (!header.isPlus && header.reservedField !== '24BIT') return null;
+  const ordinary = header.signals.filter(isOrdinary);
+  const status = ordinary.at(-1);
+  if (!status || status.label !== 'Status') return null;
+  if (ordinary.some((s) => s !== status && s.label === 'Status')) return null;
+  if (status.digitalMin !== -8388608 || status.digitalMax !== 8388607) return null;
+  if (!(status.sampleRate > 0)) return null;
+  return status;
+}
+
+/** The new non-zero trigger values in the whole recording, or none when the layout is not certainly BioSemi. */
+export async function readBiosemiStatusTriggers(rec: EdfRecording): Promise<StatusTrigger[]> {
+  const status = biosemiStatusSignal(rec.header);
+  if (!status) return [];
+  return rec.scanLow16(status.index);
+}
