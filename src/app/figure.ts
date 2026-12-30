@@ -1,7 +1,7 @@
 /** Makes the PNG figure of the open view. Data drawing uses the same canvas functions as the screen. */
 import type { AnnotationItem, Hypnogram, SpectrogramTile } from '../core/index';
 import { drawDepth, drawSpectrogram, drawTraces, type Palette, type TraceLayout, type TraceScene } from './render';
-import { chooseTickStep, traceGridStep } from './ticks';
+import { chooseTickStep, traceGridStep, traceMinorGridStep } from './ticks';
 import { clockTimeAt, hms } from './time';
 
 export const FIGURE_SCALE = 2;
@@ -66,7 +66,8 @@ export function traceAxisTicks(start: number, duration: number, width: number, g
   if (!Number.isFinite(start) || !Number.isFinite(duration) || duration <= 0 || width <= 0) return [];
   const end = start + duration;
   const wanted = chooseTickStep(duration, Math.max(2, Math.floor(width / 90)));
-  const gridStep = traceGridStep(grid, width, duration);
+  const majorGridStep = traceGridStep(grid, width, duration);
+  const gridStep = traceMinorGridStep(grid, width, duration) || majorGridStep;
   const step = gridStep > 0 ? gridStep * Math.max(1, Math.ceil(wanted / gridStep)) : wanted;
   const make = (t: number, endKind?: 'start' | 'end'): TraceAxisTick => ({
     t,

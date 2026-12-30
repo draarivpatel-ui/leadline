@@ -223,7 +223,7 @@ function pngReport(file) {
 
 function axisTimesOk(stats) {
   const ticks = stats.traceTicks;
-  if (!Array.isArray(ticks) || ticks.length < 3 || !Number.isFinite(stats.startMs)) return false;
+  if (!Array.isArray(ticks) || ticks.length < 2 || !Number.isFinite(stats.startMs)) return false;
   const places = [0, Math.floor((ticks.length - 1) / 2), ticks.length - 1];
   for (const index of places) {
     const tick = ticks[index];

@@ -21,3 +21,10 @@ export function traceGridStep(grid: number, width: number, duration: number): nu
   const pxPerS = width / duration;
   return [1, 2, 5, 10, 15, 30, 60].find((s) => s * pxPerS >= 12) ?? 60;
 }
+
+/** Seconds between the lighter epoch subdivision lines, when they are drawn. */
+export function traceMinorGridStep(grid: number, width: number, duration: number): number {
+  if (grid !== 30 || duration <= 0 || width <= 0) return 0;
+  const pxPerS = width / duration;
+  return [5, 10, 15].find((s) => s * pxPerS >= 12) ?? 0;
+}

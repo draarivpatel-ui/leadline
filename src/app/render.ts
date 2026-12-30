@@ -1,6 +1,6 @@
 /** Canvas drawing for the trace view, the depth profile (hypnogram) and the spectrogram. No state lives here. */
 import type { AnnotationItem, ChannelWindow, Hypnogram, SpectrogramTile, Stage } from '../core/index';
-import { traceGridStep } from './ticks';
+import { traceGridStep, traceMinorGridStep } from './ticks';
 
 export interface Palette {
   water: string;
@@ -102,10 +102,9 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
 
   // Time grid: the visible armature.
   if (S.grid > 0) {
-    const pxPerS = L.width / S.duration;
     const step = traceGridStep(S.grid, L.width, S.duration);
     if (S.grid === 30) {
-      const minor = [5, 10, 15].find((s) => s * pxPerS >= 12);
+      const minor = traceMinorGridStep(S.grid, L.width, S.duration);
       if (minor) {
         ctx.strokeStyle = P.grid;
         for (let t = Math.ceil(S.start / minor) * minor; t <= S.start + S.duration + 1e-9; t += minor) {
