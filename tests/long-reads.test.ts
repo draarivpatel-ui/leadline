@@ -33,6 +33,29 @@ function largeSource(o: SynthOpts, fails = Number.POSITIVE_INFINITY) {
   };
   return { source, seen };
 }
+
+/** A large BioSemi BDF whose header is real and whose zero sample bytes are made on demand. */
+function largeStatusSource(records = 48000, spr = 2048) {
+  const signals: SynthSignal[] = [
+    { label: 'EEG Cz', unit: 'uV', spr },
+    { label: 'Status', unit: 'Boolean', spr },
+  ];
+  const header = synthBytes({ format: 'BDF', reserved: '24BIT', recordCount: records, records: 0, signals });
+  const recordBytes = signals.reduce((n, s) => n + 3 * s.spr, 0);
+  const size = header.length + records * recordBytes;
+  const seen = { reads: 0 };
+  const source: ByteSource = {
+    size,
+    async read(offset, length) {
+      const out = new Uint8Array(Math.max(0, Math.min(length, size - offset)));
+      if (offset < header.length) out.set(header.subarray(offset, Math.min(header.length, offset + out.length)));
+      seen.reads++;
+      await new Promise((done) => setTimeout(done));
+      return out;
+    },
+  };
+  return { source, seen };
+}
 /** 600 records of 1 s and 1 MB. The first signal takes 200 bytes of each. */
 const wide: SynthOpts = { recordCount: 600, signals: [{ label: 'C3', spr: 100 }, { label: 'C4', spr: MB / 2 }] };
 const night = { derivation: 0, start: 0, duration: 600, segment: 4, fmax: 35, columns: 60 };
@@ -176,6 +199,26 @@ describe('the worker', () => {
     make(2, 0);
     return { send, reply, make, replies, file };
   }
+
+  async function startStatus() {
+    const replies = new Map<number, Response>();
+    const scope = { postMessage: (r: Response) => replies.set(r.id, r), onmessage: (_: { data: Request }) => {} };
+    vi.stubGlobal('self', scope);
+    vi.stubGlobal('PerformanceObserver', class { observe() {} });
+    await import('../src/core/worker');
+    const file = (o: SynthOpts, name: string) => new File([synthBytes(o).slice()], name);
+    const long = largeStatusSource();
+    const send = (r: Request) => scope.onmessage({ data: r });
+    const reply = async (id: number) => {
+      await vi.waitFor(() => expect(replies.has(id)).toBe(true), { timeout: 5000, interval: 2 });
+      return replies.get(id);
+    };
+    const scan = (id: number) => send({ id, type: 'call', method: 'scanStatusTriggers', args: [] });
+    send({ id: 1, type: 'open', file: long.source as unknown as Blob, name: 'status.bdf' });
+    expect(await reply(1)).toMatchObject({ ok: true });
+    scan(2);
+    return { send, reply, scan, file, seen: long.seen };
+  }
   const stopped = { ok: false, error: { name: 'AbortError' } };
 
   it('stops a spectrogram for a newer one', async () => {
@@ -191,6 +234,17 @@ describe('the worker', () => {
     expect(await w.reply(3)).toMatchObject({ ok: false });
     expect(await w.reply(2)).toMatchObject({ ok: true, value: { label: 'C3' } });
     w.make(4, 0);
+    w.send({ id: 5, type: 'open', file: w.file({ recordCount: 1, signals: [{ label: 'C3', spr: 64 }] }, 'short.edf'), name: 'short.edf' });
+    expect(await w.reply(5)).toMatchObject({ ok: true });
+    expect(await w.reply(4)).toMatchObject(stopped);
+  });
+
+  it('stops a Status scan for another file, but not for one that does not open', async () => {
+    const w = await startStatus();
+    w.send({ id: 3, type: 'open', file: new File(['no recording'], 'no.edf'), name: 'no.edf' });
+    expect(await w.reply(3)).toMatchObject({ ok: false });
+    expect(await w.reply(2)).toMatchObject({ ok: true, value: { state: 'complete', count: 0 } });
+    w.scan(4);
     w.send({ id: 5, type: 'open', file: w.file({ recordCount: 1, signals: [{ label: 'C3', spr: 64 }] }, 'short.edf'), name: 'short.edf' });
     expect(await w.reply(5)).toMatchObject({ ok: true });
     expect(await w.reply(4)).toMatchObject(stopped);

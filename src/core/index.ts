@@ -1,7 +1,7 @@
 /** Stable public entry of the engine. Everything a front end needs; nothing here touches the DOM. */
-export { API_VERSION, Engine } from './engine';
+export { API_VERSION, Engine, STATUS_TRIGGER_LIMIT } from './engine';
 export type {
-  AnnotationItem, ChannelWindow, MontageInfo, RecordingInfo, Settings, SignalInfo, SpectrogramRequest, SpectrogramTile, WindowRequest, WindowResult,
+  AnnotationItem, ChannelWindow, MontageInfo, RecordingInfo, Settings, SignalInfo, SpectrogramRequest, SpectrogramTile, StatusTriggerScanResult, WindowRequest, WindowResult,
 } from './engine';
 export { createEngineClient, EngineError, type EngineClient } from './client';
 export { EdfError, type EdfErrorCode } from './edf/errors';

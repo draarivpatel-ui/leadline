@@ -15,6 +15,8 @@ export interface Palette {
   depth: string[];
   mark: string;
   markSoft: string;
+  trigger: string;
+  triggerSoft: string;
 }
 
 export function readPalette(): Palette {
@@ -33,6 +35,8 @@ export function readPalette(): Palette {
     depth: [1, 2, 3, 4, 5, 6].map((i) => v(`--depth-${i}`)),
     mark: v('--mark'),
     markSoft: v('--mark-soft'),
+    trigger: v('--trigger'),
+    triggerSoft: v('--trigger-soft'),
   };
 }
 
@@ -94,7 +98,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
       const x0 = Math.max(0, xOf(a.onset));
       const x1 = Math.min(L.width, xOf(a.onset + a.duration));
       if (x1 > x0) {
-        ctx.fillStyle = P.markSoft;
+        ctx.fillStyle = a.trigger === undefined ? P.markSoft : P.triggerSoft;
         ctx.fillRect(x0, 0, x1 - x0, 20);
       }
     }
@@ -210,14 +214,21 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
     ctx.restore();
   });
 
-  // Annotation onsets on top: magenta hairline and its sloped label.
+  // Annotation onsets on top: a sloped label where there is room. Triggers keep their own colour.
+  // At most one line of each kind is drawn in a pixel column; closer marks cannot be told apart there anyway.
   ctx.font = `italic 500 12px Sounding, 'Arial Narrow', sans-serif`;
   ctx.textBaseline = 'top';
   let lastLabelEnd = -Infinity;
+  const lastLine = { mark: -2, trigger: -2 };
   for (const a of S.annotations) {
-    const x = Math.round(xOf(a.onset)) + 0.5;
-    if (x < 0 || x > L.width) continue;
-    ctx.strokeStyle = P.mark;
+    const trigger = a.trigger !== undefined;
+    const kind = trigger ? 'trigger' : 'mark';
+    const xi = Math.round(xOf(a.onset));
+    if (xi < 0 || xi > L.width || lastLine[kind] === xi) continue;
+    lastLine[kind] = xi;
+    const x = xi + 0.5;
+    const colour = trigger ? P.trigger : P.mark;
+    ctx.strokeStyle = colour;
     ctx.globalAlpha = 0.8;
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -228,7 +239,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
       const w = ctx.measureText(a.text).width;
       ctx.fillStyle = 'rgba(252,253,251,0.92)';
       ctx.fillRect(x + 2, 2, w + 8, 16);
-      ctx.fillStyle = P.mark;
+      ctx.fillStyle = colour;
       ctx.fillText(a.text, x + 5, 4);
       lastLabelEnd = x + w + 10;
     }
@@ -344,27 +355,34 @@ export function drawDepth(
   if (epochs.length === 0) {
     ctx.fillStyle = P.water;
     ctx.fillRect(0, 0, W, H);
-    ctx.fillStyle = P.markSoft;
     for (const a of marks) {
       if (!a.duration || a.duration <= 0) continue;
       const x0 = xOf(a.onset);
+      ctx.fillStyle = a.trigger === undefined ? P.markSoft : P.triggerSoft;
       ctx.fillRect(x0, 4, Math.max(1, xOf(a.onset + a.duration) - x0 - 1), H - 8);
     }
   }
-  ctx.strokeStyle = P.mark;
   ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const a of marks) {
-    const x = Math.round(xOf(a.onset)) + 0.5;
-    if (epochs.length === 0) {
-      ctx.moveTo(x, 4);
-      ctx.lineTo(x, H - 4);
-    } else {
-      ctx.moveTo(x, H - 7);
-      ctx.lineTo(x, H);
+  for (const trigger of [false, true]) {
+    ctx.strokeStyle = trigger ? P.trigger : P.mark;
+    ctx.beginPath();
+    let lastX = -2;
+    for (const a of marks) {
+      if ((a.trigger !== undefined) !== trigger) continue;
+      const xi = Math.round(xOf(a.onset));
+      if (xi === lastX) continue;
+      lastX = xi;
+      const x = xi + 0.5;
+      if (epochs.length === 0) {
+        ctx.moveTo(x, 4);
+        ctx.lineTo(x, H - 4);
+      } else {
+        ctx.moveTo(x, H - 7);
+        ctx.lineTo(x, H);
+      }
     }
+    ctx.stroke();
   }
-  ctx.stroke();
   drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P, W);
 }
 

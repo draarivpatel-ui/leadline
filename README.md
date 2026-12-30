@@ -30,7 +30,9 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   64-channel files such as `A1` to `B32`, receive no average reference; Leadline does not map those labels to
   positions.
 - Annotations as magenta marks and a list; sleep stages as a depth profile of the whole night that doubles as the
-  navigator (deep sleep is literally deep).
+  navigator (deep sleep is literally deep). BioSemi Status trigger changes become teal decimal marks after a
+  background scan. The list names their source, a checkbox hides them, and the saved picture says when the scan is
+  unfinished or limited.
 - A spectrogram of any channel across the whole recording, on a log frequency axis, shown relative to each
   frequency's median so changes over the night stand out.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
@@ -75,8 +77,11 @@ File (Blob) --slice--> Web Worker ----------------------------> page
                                                                            spectrogram, controls
 ```
 
-- **Reading.** Only the byte range a window needs is read (`Blob.slice`), so a large file never sits in memory.
-  Opening an EDF+ or BDF+ file finds the annotations of every record. In records with 256 kB or more of samples, the samples are skipped.
+- **Reading.** Only the byte ranges a window needs are read for signals (`Blob.slice`), so a large file never sits in memory.
+  Opening an EDF+ or BDF+ file finds the annotations of every record; in records with 256 kB or more of
+  samples, the samples are skipped. In a BioSemi BDF the triggers are read in the background after that, over the whole
+  file, which also skips the other channels only when a record holds 256 kB or more of them. At most 100,000 trigger
+  marks are kept, and the panel says when more exist.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
 - **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
   It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on
@@ -93,6 +98,7 @@ The full specification, with the primary sources and how other readers behave, i
 | Digital and physical samples, 11 files (EDF, EDF+, BDF, BDF+) | pyEDFlib 0.1.42 | SHA-256 of every signal's full arrays identical |
 | Physical samples | MNE-Python 1.8.0 | within 1e-9 relative |
 | Discontinuous EDF+D and BDF+D (pyEDFlib refuses them) | independent Python writer and edfcore 0.6 | record times, segments, annotations and samples equal |
+| BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | continuous-file times and values equal; BDF+D gaps use the recorded onsets, which MNE drops |
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | The engine in Chrome through a Vite harness | 10 checks | includes zero requests to any other origin |
@@ -119,7 +125,8 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - Reads only; it does not write or edit EDF files.
 - Channel types are read from labels, units and rates (EDF+ standard texts). A non-EEG channel with an EEG-like
   label, unit and rate is filtered as EEG.
-- The BioSemi Status channel is drawn as a number, not decoded into triggers.
+- The BioSemi Status channel is decoded only when its layout is certainly BioSemi; otherwise it remains drawn as
+  a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 

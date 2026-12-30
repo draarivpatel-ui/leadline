@@ -13,6 +13,13 @@ function stopSpectrogram(): AbortSignal {
   making = new AbortController();
   return making.signal;
 }
+/** Stops the Status scan that is under way. A newer scan, or another file, takes its place. */
+let scanning = new AbortController();
+function stopStatusScan(): AbortSignal {
+  scanning.abort();
+  scanning = new AbortController();
+  return scanning.signal;
+}
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 
 function transferables(value: unknown, out: Transferable[] = [], seen = new Set<unknown>()): Transferable[] {
@@ -39,16 +46,19 @@ scope.onmessage = async (ev: MessageEvent<Request>) => {
         onProgress: (p) => reply({ id: req.id, progress: p }),
       });
       stopSpectrogram();
+      stopStatusScan();
       reply({ id: req.id, ok: true, value: engine.info() });
     } else if (req.type === 'close') {
       engine = null;
       stopSpectrogram();
+      stopStatusScan();
       reply({ id: req.id, ok: true, value: null });
     } else {
       if (!engine) throw new Error('No recording is open.');
       const fn = (engine as any)[req.method] as (...a: unknown[]) => unknown;
       if (typeof fn !== 'function') throw new Error(`Unknown method ${req.method}.`);
-      const value = await fn.apply(engine, req.method === 'spectrogram' ? [req.args[0], stopSpectrogram()] : req.args);
+      const args = req.method === 'spectrogram' ? [req.args[0], stopSpectrogram()] : req.method === 'scanStatusTriggers' ? [stopStatusScan()] : req.args;
+      const value = await fn.apply(engine, args);
       reply({ id: req.id, ok: true, value }, transferables(value));
     }
   } catch (e) {

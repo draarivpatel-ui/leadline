@@ -39,6 +39,8 @@
   --depth-6: #1f4a6c;
   --mark: #a3137a;
   --mark-soft: #f6e3ef;
+  --trigger: #007075;
+  --trigger-soft: #ddf0ef;
   --warn: #8a4b00;
   --warn-soft: #fbeedb;
   --focus: #1f4a6c;
@@ -767,6 +769,12 @@ body.has-file .before-file {
   margin: 8px 4px;
 }
 
+.ann-status {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  margin: 8px 4px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;
@@ -1093,4 +1101,13 @@ body.has-file .before-file {
   * {
     transition: none !important;
   }
+}
+
+.ann-list li.trigger .text {
+  color: var(--trigger);
+}
+
+.ann-list li.trigger button {
+  grid-template-columns: 6.2rem 1fr;
+  gap: 6px;
 }

@@ -1,7 +1,7 @@
 /** Messages between the page and the engine Worker. */
 import type { Engine } from './engine';
 
-export type EngineMethod = 'info' | 'getSettings' | 'setSettings' | 'channels' | 'annotations' | 'addAnnotationFile' | 'hypnogram' | 'readWindow' | 'spectrogram';
+export type EngineMethod = 'info' | 'getSettings' | 'setSettings' | 'channels' | 'annotations' | 'addAnnotationFile' | 'hypnogram' | 'readWindow' | 'spectrogram' | 'scanStatusTriggers';
 
 export type Request =
   | { id: number; type: 'open'; file: Blob; name: string; allowTruncated?: boolean; requireSignals?: boolean }
