@@ -38,7 +38,6 @@ interface State {
   annotations: AnnotationItem[];
   triggerScan: 'none' | 'reading' | 'ready' | 'limited' | 'error';
   triggerCount: number;
-  triggerLimit: number;
   hyp: Hypnogram | null;
   spec: SpectrogramTile | null;
   specImage: HTMLCanvasElement | null;
@@ -71,7 +70,6 @@ const S: State = {
   annotations: [],
   triggerScan: 'none',
   triggerCount: 0,
-  triggerLimit: 0,
   hyp: null,
   spec: null,
   specImage: null,
@@ -259,7 +257,6 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.annotations = await eeg.annotations();
   S.triggerScan = 'none';
   S.triggerCount = 0;
-  S.triggerLimit = 0;
   S.hyp = await eeg.hypnogram();
   if (S.hyp.epochs.length === 0) S.hyp = null;
   // Firefox keeps the tick over a reload.
@@ -308,7 +305,6 @@ async function readStatusTriggers(file: RecordingInfo) {
     S.annotations = [...withoutOldTriggers, ...scan.triggers].sort((a, b) => a.onset - b.onset);
     S.triggerScan = scan.state === 'limited' ? 'limited' : 'ready';
     S.triggerCount = scan.count;
-    S.triggerLimit = scan.limit;
     S.info = { ...S.info, annotationCount: S.annotations.length };
     renderFacts();
     renderAnnotations();
