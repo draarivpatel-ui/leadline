@@ -35,7 +35,7 @@ function largeSource(o: SynthOpts, fails = Number.POSITIVE_INFINITY) {
 }
 
 /** A large BioSemi BDF whose header is real and whose zero sample bytes are made on demand. */
-function largeStatusSource(records = 9600, spr = 2048) {
+function largeStatusSource(records = 48000, spr = 2048) {
   const signals: SynthSignal[] = [
     { label: 'EEG Cz', unit: 'uV', spr },
     { label: 'Status', unit: 'Boolean', spr },
