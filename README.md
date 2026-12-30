@@ -55,6 +55,10 @@ npm run build      # static site in dist/, works from any sub-path
 Open a file with **Open** or drop it on the page. To add a hypnogram, select the recording and its
 `*-Hypnogram.edf` together.
 
+**Save picture** writes a PNG of the open view at twice the screen size: the traces with their scales and clock
+axis, the hypnogram, the spectrogram and the display settings. The file name and the patient fields stay out of it.
+The marks you see are in it, so read them before you share the picture.
+
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
 Focus the traces before using `+` and `-` for gain.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.

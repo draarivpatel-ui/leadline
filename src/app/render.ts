@@ -1,5 +1,6 @@
 /** Canvas drawing for the trace view, the depth profile (hypnogram) and the spectrogram. No state lives here. */
 import type { AnnotationItem, ChannelWindow, Hypnogram, SpectrogramTile, Stage } from '../core/index';
+import { traceGridStep, traceMinorGridStep } from './ticks';
 
 export interface Palette {
   water: string;
@@ -101,11 +102,9 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
 
   // Time grid: the visible armature.
   if (S.grid > 0) {
-    const pxPerS = L.width / S.duration;
-    let step = S.grid;
-    if (S.grid === 1) step = [1, 2, 5, 10, 15, 30, 60].find((s) => s * pxPerS >= 12) ?? 60;
+    const step = traceGridStep(S.grid, L.width, S.duration);
     if (S.grid === 30) {
-      const minor = [5, 10, 15].find((s) => s * pxPerS >= 12);
+      const minor = traceMinorGridStep(S.grid, L.width, S.duration);
       if (minor) {
         ctx.strokeStyle = P.grid;
         for (let t = Math.ceil(S.start / minor) * minor; t <= S.start + S.duration + 1e-9; t += minor) {
@@ -366,13 +365,13 @@ export function drawDepth(
     }
   }
   ctx.stroke();
-  drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P);
+  drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P, W);
 }
 
 /** The draggable viewport bracket: at least 8 px wide, translucent water fill, end caps above and below. */
-export function drawBracket(ctx: CanvasRenderingContext2D, x0: number, x1: number, H: number, P: Palette): void {
+export function drawBracket(ctx: CanvasRenderingContext2D, x0: number, x1: number, H: number, P: Palette, width = ctx.canvas.clientWidth): void {
   const w = Math.max(8, x1 - x0);
-  const bx = Math.min(Math.max(0, (x0 + x1) / 2 - w / 2), Math.max(0, ctx.canvas.clientWidth - w));
+  const bx = Math.min(Math.max(0, (x0 + x1) / 2 - w / 2), Math.max(0, width - w));
   ctx.fillStyle = 'rgba(252,253,251,0.45)';
   ctx.fillRect(bx, 0, w, H);
   ctx.strokeStyle = P.ink;
@@ -488,15 +487,14 @@ export function drawSpectrogram(
   ctx.clearRect(0, 0, W, H);
   ctx.fillStyle = P.water;
   ctx.fillRect(0, 0, W, H);
-  if (tile && image && tile.ntime > 0 && W >= 1 && H >= 1 && image.width > 0) ctx.drawImage(fitted(tile, image, W, H, duration), 0, 0, W, H);
-  drawBracket(ctx, (view.start / duration) * W, ((view.start + view.duration) / duration) * W, H, P);
+  if (tile && image && tile.ntime > 0 && W >= 1 && H >= 1 && image.width > 0) ctx.drawImage(fitted(tile, image, W, H, duration, Math.max(1, ctx.getTransform().a)), 0, 0, W, H);
+  drawBracket(ctx, (view.start / duration) * W, ((view.start + view.duration) / duration) * W, H, P, W);
 }
 
-let fitCache: { image: HTMLCanvasElement; W: number; H: number; out: HTMLCanvasElement } | null = null;
+let fitCache: { image: HTMLCanvasElement; W: number; H: number; dpr: number; out: HTMLCanvasElement } | null = null;
 /** The spectrogram resampled once to the strip's size, so panning only blits it. */
-function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: number, duration: number): HTMLCanvasElement {
-  if (fitCache && fitCache.image === image && fitCache.W === W && fitCache.H === H) return fitCache.out;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: number, duration: number, dpr: number): HTMLCanvasElement {
+  if (fitCache && fitCache.image === image && fitCache.W === W && fitCache.H === H && fitCache.dpr === dpr) return fitCache.out;
   const out = document.createElement('canvas');
   out.width = Math.round(W * dpr);
   out.height = Math.round(H * dpr);
@@ -510,6 +508,6 @@ function fitted(tile: SpectrogramTile, image: HTMLCanvasElement, W: number, H: n
   c.imageSmoothingEnabled = true;
   c.imageSmoothingQuality = 'high';
   c.drawImage(image, x0, 0, x1 - x0, H);
-  fitCache = { image, W, H, out };
+  fitCache = { image, W, H, dpr, out };
   return out;
 }
