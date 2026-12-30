@@ -1054,7 +1054,7 @@ body.has-file .before-file {
     grid-template-rows: 26px 48px 18px;
   }
   .clock {
-    min-width: 6rem;
+    min-width: 5.5rem;
     font-size: var(--t-sm);
   }
   .chart-head .field-inline select {
