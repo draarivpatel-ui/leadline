@@ -22,8 +22,8 @@
     <link rel="preload" href="./fonts/Sounding-SemiBold.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./fonts/Sounding-Regular.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./fonts/Sounding-Sloped.woff2" as="font" type="font/woff2" crossorigin />
-    <script type="module" crossorigin src="./assets/index-t9gYqWe3.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-Dg59L8X9.css">
+    <script type="module" crossorigin src="./assets/index-BnS6JFi2.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-B83Vw-H4.css">
   </head>
   <body>
     <svg width="0" height="0" style="position: absolute" aria-hidden="true">
@@ -43,9 +43,9 @@
     <header class="bar">
       <a class="mark" href="./" aria-label="Leadline home"><span class="mark-dot" aria-hidden="true">&#xE000;</span>Leadline</a>
       <div class="bar-file">
-        <label class="btn btn-primary" for="file-input">
+        <button class="btn btn-primary" type="button" id="open-files">
           <svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Open</span>
-        </label>
+        </button>
         <input id="file-input" type="file" accept=".edf,.bdf,.rec,.EDF,.BDF" multiple hidden />
         <div class="menu" id="samples-menu">
           <button class="btn" type="button" aria-haspopup="true" aria-expanded="false" id="samples-btn">
@@ -88,7 +88,7 @@
         </label>
       </form>
       <div class="bar-proof">
-        <p class="local" id="local-proof" title="Counted from the browser's own resource timing list"><span class="before-file">Nothing uploaded. Files are read on this computer.</span><span class="after-file">Nothing uploaded. <span id="req-count">0</span> <span id="req-word">network requests</span> since this file opened.</span></p>
+        <p class="local" id="local-proof" title="Counted from the browser's own resource timing, for this page and the worker that reads the file"><span class="before-file">Nothing uploaded. Files are read on this computer.</span><span class="after-file">Nothing uploaded. <span id="req-count">0</span> <span id="req-word">network requests</span> since this file opened.</span></p>
         <p class="nodx">Not for diagnosis</p>
       </div>
     </header>
@@ -98,7 +98,7 @@
         <div class="start-inner">
           <h1 id="start-title">Open an EDF, EDF+ or BDF recording</h1>
           <div class="start-actions">
-            <label class="btn btn-primary btn-large" for="file-input"><svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Choose files</span></label>
+            <button class="btn btn-primary btn-large" type="button" id="choose-files"><svg class="ic" aria-hidden="true"><use href="#i-open" /></svg><span>Choose files</span></button>
           </div>
           <ul class="start-samples" aria-label="Open sample recordings">
             <li><button type="button" data-sample="sleep"><b>Sleep night</b><span>Sleep-EDF SC4001 with its technician-scored hypnogram. 6.8 hours, 7 signals at 100 Hz and 1 Hz.</span><img class="preview" src="./samples/sleep-preview.svg" alt="" width="320" height="54" /></button></li>
@@ -112,8 +112,8 @@
         <div class="labels" id="labels" aria-hidden="true"></div>
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
-          <div class="busy" id="busy" hidden>Reading</div>
         </div>
+        <div class="busy" id="busy" hidden>Reading</div>
         <aside class="panel" id="panel" aria-label="Recording details">
           <div class="tabs" role="tablist">
             <button role="tab" type="button" id="tab-ann" aria-selected="true" aria-controls="pane-ann">Annotations <span class="count" id="ann-count">0</span></button>
@@ -122,6 +122,11 @@
           </div>
           <div class="pane" id="pane-ann" role="tabpanel" aria-labelledby="tab-ann">
             <label class="check"><input type="checkbox" id="ann-stages" /> <span id="ann-stages-label">Show sleep stage marks</span></label>
+            <div class="ann-pager" id="ann-pager" role="group" aria-label="Annotation list pages" hidden>
+              <button class="btn" type="button" id="ann-prev">Previous</button>
+              <span id="ann-range" role="status"></span>
+              <button class="btn" type="button" id="ann-next">Next</button>
+            </div>
             <ol class="ann-list" id="ann-list"></ol>
           </div>
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
@@ -147,6 +152,7 @@
         <canvas id="depth" role="slider" tabindex="0" aria-label="Position in the recording" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0"></canvas>
         <div class="chart-axis" id="spec-axis" aria-hidden="true"></div>
         <canvas id="spec" aria-label="Spectrogram of the whole recording"></canvas>
+        <p class="spec-empty" id="spec-empty" role="status" hidden></p>
         <div></div>
         <div class="timeline" id="timeline" aria-hidden="true"></div>
       </div>
