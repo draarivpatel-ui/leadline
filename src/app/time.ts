@@ -19,8 +19,12 @@ export function fmtDuration(s: number) {
 }
 
 /** Clock time of a point in the recording, written as the page writes clock times. */
-export function clockTimeAt(startMs: number, t: number) {
-  const d = new Date(startMs + t * 1000);
+export function clockTimeAt(startMs: number, t: number, tenths = false) {
+  const ms = tenths ? Math.round((startMs + t * 1000) / 100) * 100 : startMs + t * 1000;
+  const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return '--:--:--';
-  return d.toISOString().slice(11, 19);
+  const clock = d.toISOString().slice(11, 19);
+  if (!tenths) return clock;
+  const tenth = Math.floor((ms % 1000) / 100);
+  return tenth ? `${clock}.${tenth}` : clock;
 }

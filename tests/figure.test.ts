@@ -44,6 +44,12 @@ describe('trace clock axis ticks', () => {
     expect(interior.every((tick) => Math.abs(tick.t / 5 - Math.round(tick.t / 5)) < 1e-9)).toBe(true);
   });
 
+  it('writes fractional window ends to the tenth of a second', () => {
+    const ticks = traceAxisTicks(67.5, 5, 600, 1, Date.UTC(2022, 0, 1, 22, 0, 0));
+    expect(ticks[0].text).toBe('22:01:07.5');
+    expect(ticks[ticks.length - 1].text).toBe('22:01:12.5');
+  });
+
   it('still writes an axis when the grid is off', () => {
     const ticks = traceAxisTicks(55, 30, 600, 0, Date.UTC(2022, 0, 1, 22, 0, 0));
     expect(ticks.length).toBeGreaterThanOrEqual(2);

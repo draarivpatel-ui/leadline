@@ -227,7 +227,10 @@ function axisTimesOk(stats) {
   const places = [0, Math.floor((ticks.length - 1) / 2), ticks.length - 1];
   for (const index of places) {
     const tick = ticks[index];
-    const expectedText = new Date(stats.startMs + tick.t * 1000).toISOString().slice(11, 19);
+    const expectedMs = Math.round((stats.startMs + tick.t * 1000) / 100) * 100;
+    const baseText = new Date(expectedMs).toISOString().slice(11, 19);
+    const tenth = Math.floor((expectedMs % 1000) / 100);
+    const expectedText = tenth ? `${baseText}.${tenth}` : baseText;
     const expectedX = ((tick.t - stats.viewStart) / stats.viewDuration) * stats.traceW;
     if (tick.text !== expectedText || Math.abs(tick.x - expectedX) > 0.1) return false;
   }

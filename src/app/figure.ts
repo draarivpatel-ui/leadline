@@ -47,7 +47,7 @@ export interface FigureInput {
 }
 
 function axisTimeAt(startMs: number, t: number): string {
-  const clock = clockTimeAt(startMs, t);
+  const clock = clockTimeAt(startMs, t, true);
   return clock === '--:--:--' ? hms(t) : clock;
 }
 
