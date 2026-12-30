@@ -871,6 +871,21 @@ try {
       capState.note === 'Showing the first 100000 status triggers. More are in the file.' && /Status triggers 100000 shown, more in the BioSemi Status channel/.test(capState.facts),
     JSON.stringify(capState),
   );
+  const cappedPan = await capped.evaluate(async () => {
+    const api = window.__leadline;
+    const times = [];
+    api.goTo(0);
+    await api.whenIdle();
+    for (let i = 0; i < 20; i++) {
+      const t0 = performance.now();
+      api.goTo(i % 14);
+      await api.whenIdle();
+      times.push(performance.now() - t0);
+    }
+    times.sort((a, b) => a - b);
+    return { median: times[10], worst: times[19] };
+  });
+  check(`pan to drawn frame with 100,000 triggers under ${FRAME_LIMIT} ms median`, cappedPan.median < FRAME_LIMIT, `median ${cappedPan.median.toFixed(1)} ms, worst ${cappedPan.worst.toFixed(1)}`);
   check('capped trigger page: no page errors', capped.errors.length === 0, capped.errors.join(' | '));
   await capped.close();
 

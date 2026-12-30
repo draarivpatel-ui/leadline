@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { bytesSource, Engine } from '../src/core';
+import { CACHE_BYTES } from '../src/core/edf/cached';
 import type { ByteSource } from '../src/core/edf/source';
 import { annotationSignal, eegSignal, synthBytes, synthSource, type SynthOpts, type SynthSignal } from './synth';
 
@@ -31,7 +32,8 @@ function gatedData(bytes: Uint8Array, fail = false) {
     sawData = done;
   });
   const source: ByteSource = {
-    size: bytes.byteLength,
+    // Larger than the read cache, so the scan reads through this controlled source rather than bytes cached with the header.
+    size: bytes.byteLength + CACHE_BYTES,
     async read(offset, length) {
       const end = Math.min(bytes.byteLength, offset + length);
       if (offset >= HEADER_BYTES) {
@@ -135,9 +137,12 @@ describe('BioSemi Status triggers', () => {
       openDone = true;
       return e;
     });
-    for (let i = 0; i < 5; i++) await new Promise((done) => setTimeout(done));
-    expect(openDone).toBe(true);
-    gate.release();
+    try {
+      for (let i = 0; i < 5; i++) await new Promise((done) => setTimeout(done));
+      expect(openDone).toBe(true);
+    } finally {
+      gate.release();
+    }
     await opening;
   });
 
@@ -156,8 +161,11 @@ describe('BioSemi Status triggers', () => {
     const scan = e.scanStatusTriggers(stop.signal);
     await gate.dataRead;
     stop.abort();
-    await expect(scan).rejects.toMatchObject({ name: 'AbortError' });
-    gate.release();
+    try {
+      await expect(scan).rejects.toMatchObject({ name: 'AbortError' });
+    } finally {
+      gate.release();
+    }
   });
 
   it('answers a window in the middle of the scan arithmetic', async () => {
