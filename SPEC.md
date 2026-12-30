@@ -139,9 +139,18 @@ if it is unchanged, no new mark is made. Neither form claims the true onset insi
 
 These marks enter the normal annotation list as `Trigger <decimal value>`, with source `BioSemi Status channel` and
 a numeric `trigger` field in the engine API. They are point marks because the requested output is the time of each
-change, not a guessed duration. The scan streams the Status bytes in chunks and keeps only the changes, so the
-samples of a long recording never sit in memory. The engine keeps the exact computed onset; the list's clock text
-is rounded to the nearest microsecond so millisecond and faster triggers do not share one whole-second label.
+change, not a guessed duration. Opening never waits for the scan. The scan streams the Status bytes in chunks, keeps
+only the changes, and yields after short steps so window and filter requests are answered while it runs. The samples
+of a long recording never sit in memory. A newer scan, closing the recording, or a file that successfully replaces it
+aborts the older scan; a failed attempt to open another file does not. A scan read error leaves the recording open
+and the annotations panel says that the triggers could not be read.
+
+At most 100,000 trigger marks are kept. If another change exists after them, the scan stops there, the panel says
+that the first 100,000 are shown and that more are in the file, and a saved picture says the same when they are
+visible. There is never a silent cut. While the scan is under way, a saved picture says that the triggers are still
+being read; after a read error it says that they could not be read. The engine keeps the exact computed onset; the
+list's clock text is rounded to the nearest microsecond so millisecond and faster triggers do not share one
+whole-second label.
 
 ## 5. Validation and errors
 
@@ -269,6 +278,9 @@ The README (Tested against) has the exact commands and counts. Summary:
 - BioSemi Status triggers: synthetic continuous, mixed-rate and discontinuous files and one small real BDF are
   compared with MNE `find_events` and pyEDFlib native samples. Continuous-file times and values agree. MNE
   concatenates the discontinuous file, so its post-gap time is early; Leadline's recorded-onset time is correct.
+  The asynchronous scan is measured on a synthetic 500 MB BDF: time to the first picture is compared with the
+  synchronous scan and with a build without trigger decoding, and paging and a filter change are measured while
+  the scan is under way.
 - EDF+D and BDF+D: pyEDFlib refuses them, so the truth is the independent Python writer
   (`scripts/golden/make_synthetic.py`) plus edfcore's record index: record onsets, segments, annotations (including
   a negative onset and UTF-8 text) and digital values all agree.

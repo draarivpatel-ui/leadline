@@ -769,6 +769,12 @@ body.has-file .before-file {
   margin: 8px 4px;
 }
 
+.ann-status {
+  font-size: var(--t-sm);
+  color: var(--ink-2);
+  margin: 8px 4px;
+}
+
 .facts {
   display: grid;
   grid-template-columns: auto 1fr;

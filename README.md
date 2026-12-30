@@ -30,9 +30,9 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   64-channel files such as `A1` to `B32`, receive no average reference; Leadline does not map those labels to
   positions.
 - Annotations as magenta marks and a list; sleep stages as a depth profile of the whole night that doubles as the
-  navigator (deep sleep is literally deep). BioSemi Status trigger changes are decoded from the low 16 bits into
-  teal marks labelled with their decimal value; the list says they came from the BioSemi Status channel, and a
-  checkbox can hide them. When they are visible, the saved picture includes them and names their source.
+  navigator (deep sleep is literally deep). BioSemi Status trigger changes become teal decimal marks after a
+  background scan. The list names their source, a checkbox hides them, and the saved picture says when the scan is
+  unfinished or limited.
 - A spectrogram of any channel across the whole recording, on a log frequency axis, shown relative to each
   frequency's median so changes over the night stand out.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
@@ -79,7 +79,8 @@ File (Blob) --slice--> Web Worker ----------------------------> page
 
 - **Reading.** Only the byte ranges a window needs are read for signals (`Blob.slice`), so a large file never sits in memory.
   Opening an EDF+ or BDF+ file finds the annotations of every record. A certainly BioSemi BDF scans only its Status
-  channel once for triggers. In records with 256 kB or more of samples, the samples are skipped.
+  channel in the background, keeps at most 100,000 trigger marks, and says when more exist. In records with 256 kB
+  or more of samples, the samples are skipped.
   Physical values use EDFlib's arithmetic order and match pyEDFlib bit for bit.
 - **Windowed filtering.** The viewer reads and discards up to 120 seconds on each side of the window.
   It uses the filter's pole radii to estimate when the response falls to 1e-6. Filters run on

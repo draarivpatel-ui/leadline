@@ -36,6 +36,9 @@ interface State {
   tight: boolean[];
   win: WindowResult | null;
   annotations: AnnotationItem[];
+  triggerScan: 'none' | 'reading' | 'ready' | 'limited' | 'error';
+  triggerCount: number;
+  triggerLimit: number;
   hyp: Hypnogram | null;
   spec: SpectrogramTile | null;
   specImage: HTMLCanvasElement | null;
@@ -66,6 +69,9 @@ const S: State = {
   tight: [],
   win: null,
   annotations: [],
+  triggerScan: 'none',
+  triggerCount: 0,
+  triggerLimit: 0,
   hyp: null,
   spec: null,
   specImage: null,
@@ -251,6 +257,9 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   }
   S.channels = await eeg.channels();
   S.annotations = await eeg.annotations();
+  S.triggerScan = 'none';
+  S.triggerCount = 0;
+  S.triggerLimit = 0;
   S.hyp = await eeg.hypnogram();
   if (S.hyp.epochs.length === 0) S.hyp = null;
   // Firefox keeps the tick over a reload.
@@ -275,6 +284,42 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   layout();
   requestWindow();
   loadSpectrogram();
+  // The first window is asked for while this file is still counted as opening. Let it reach the screen first;
+  // the scan starts afterwards and shares the worker with paging the way the spectrogram does.
+  void whenIdle().then(() => {
+    if (S.info === file) void readStatusTriggers(file);
+  });
+}
+
+/** Starts the background Status scan for the recording object that was just set up. A late answer is dropped. */
+async function readStatusTriggers(file: RecordingInfo) {
+  if (!file.hasBioSemiStatus) return;
+  S.triggerScan = 'reading';
+  renderAnnotations();
+  try {
+    const scan = await eeg.scanStatusTriggers();
+    if (S.info !== file) return;
+    if (scan.state === 'none') {
+      S.triggerScan = 'none';
+      renderAnnotations();
+      return;
+    }
+    const withoutOldTriggers = S.annotations.filter((a) => a.trigger === undefined);
+    S.annotations = [...withoutOldTriggers, ...scan.triggers].sort((a, b) => a.onset - b.onset);
+    S.triggerScan = scan.state === 'limited' ? 'limited' : 'ready';
+    S.triggerCount = scan.count;
+    S.triggerLimit = scan.limit;
+    S.info = { ...S.info, annotationCount: S.annotations.length };
+    renderFacts();
+    renderAnnotations();
+    requestAnimationFrame(onResize);
+    renderAxes();
+    draw();
+  } catch (e) {
+    if (S.info !== file || (e as Error).name === 'AbortError') return;
+    S.triggerScan = 'error';
+    renderAnnotations();
+  }
 }
 
 async function refreshAnnotations() {
@@ -702,8 +747,15 @@ function figureFacts() {
     { label: 'Notch', value: selectedOptionText('notch') },
     { label: 'Gain', value: $('gain-out').textContent?.trim() ?? '' },
   ];
-  const triggers = visibleMarks().filter((a) => a.trigger !== undefined).length;
-  if (triggers) facts.push({ label: 'Status triggers', value: `${triggers} from the BioSemi Status channel` });
+  if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
+  else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
+  else {
+    const triggers = visibleMarks().filter((a) => a.trigger !== undefined).length;
+    if (triggers) {
+      const value = S.triggerScan === 'limited' ? `${triggers} shown, more in the BioSemi Status channel` : `${triggers} from the BioSemi Status channel`;
+      facts.push({ label: 'Status triggers', value });
+    }
+  }
   return facts;
 }
 
@@ -946,6 +998,16 @@ function renderAnnotations(page = 0) {
   const items = visibleMarks();
   const stages = S.annotations.filter((a) => stageOf(a.text) !== null).length;
   const triggers = S.annotations.filter((a) => a.trigger !== undefined).length;
+  const scanNote =
+    S.triggerScan === 'reading'
+      ? 'Reading the triggers.'
+      : S.triggerScan === 'error'
+        ? 'The triggers could not be read.'
+        : S.triggerScan === 'limited'
+          ? `Showing the first ${S.triggerCount} status triggers. More are in the file.`
+          : '';
+  $('ann-status').hidden = scanNote === '';
+  $('ann-status').textContent = scanNote;
   $('ann-count').textContent = String(S.annotations.length);
   $('ann-triggers').closest('label')!.hidden = triggers === 0;
   $('ann-triggers-label').textContent = `Show the ${triggers} status ${triggers === 1 ? 'trigger' : 'triggers'}`;
