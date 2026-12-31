@@ -1733,6 +1733,7 @@ $('span').addEventListener('change', () => {
   S.rescale = true;
   requestWindow();
   drawChart();
+  updateScaleLine();
 });
 $('grid').addEventListener('change', () => {
   S.grid = Number($<HTMLSelectElement>('grid').value);
