@@ -254,6 +254,24 @@ describe('A and B stretch band power', () => {
     expect(await measure(0.006)).toBe(0);
   });
 
+
+
+  it('starts the unchanged-sample count anew at a break exactly between quality pieces', async () => {
+    const fs = 64;
+    const fast = 256;
+    const seconds = 602;
+    const slow = Array.from({ length: seconds }, (_, r) =>
+      Array.from({ length: fs }, (_, k) => (r === 599 && k >= 24) || (r === 600 && k < 40) ? 0 : (r * fs + k) % 2 ? 20 : -20),
+    );
+    const quick = Array.from({ length: seconds }, () => new Array(fast).fill(0));
+    const tals = annotationSignal(Array.from({ length: seconds }, (_, r) => `+${(r + (r >= 600 ? 0.006 : 0)).toFixed(7)}\x14\x14\0`));
+    const e = await Engine.open(synthSource({ reserved: 'EDF+D', recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, slow), label: 'EEG Cz' }, { ...eegSignal(fast, quick), label: 'EEG Fz' }, tals] }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const zone = { start: 0, duration: 602 };
+    const z = (await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: false })).channels[0].zones[0];
+    expect(z.flatSeconds).toBe(0);
+  });
+
   it('gives a dead channel no power through the filters, instead of a share and dB of their rounding or tail', async () => {
     const fs = 256;
     for (const value of [0, 12345, 32767]) {
