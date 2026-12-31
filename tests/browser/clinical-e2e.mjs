@@ -134,12 +134,13 @@ async function measureRow(page, row = 0, figure = false) {
     const wrap = document.getElementById('traces-wrap');
     const labels = document.getElementById('labels');
     const rows = api.state.win?.channels.length ?? 1;
-    const rowH = wrap.clientHeight / rows;
     const traceW = wrap.clientWidth;
     const labelsW = labels.getBoundingClientRect().width;
     const canvas = figure ? api.makeFigure() : document.getElementById('traces');
     const cssW = figure ? labelsW + traceW : traceW;
     const scale = canvas.width / cssW;
+    // The drawing floors the available row height. Measuring with the unfloored wrap height drifts into the next row.
+    const rowH = canvas.height / (rows * scale);
     const x0 = figure ? labelsW : 0;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const xStart = Math.max(0, Math.floor((x0 + 1) * scale));
@@ -432,9 +433,16 @@ async function topbarFit(page) {
     const modeOk = width <= 1180 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
     const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
     if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
-    if ([1200, 1280, 1366, 1440].includes(width)) await page.screenshot({ path: join(out, `clinical-width-${width}.png`), fullPage: true });
   }
   check('top bar every width 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
+  await page.close();
+}
+
+// Width evidence opens a fresh file at each laptop width, so a narrow-width default from the sweep cannot appear in it.
+for (const width of [1200, 1280, 1366, 1440]) {
+  const page = await newPage({ width, height: 900 }, 1);
+  await openSynthetic(page);
+  await page.screenshot({ path: join(out, `clinical-width-${width}.png`), fullPage: true });
   await page.close();
 }
 
