@@ -1,0 +1,194 @@
+// End-to-end check of the A/B stretch power panel in the built app, using only a made-up recording.
+// Writes review screenshots into .scratch/power or the directory passed as argv[2]. Run `npm run build` first.
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { preview } from 'vite';
+import { chromium } from 'playwright-core';
+
+const out = process.argv[2] ?? '.scratch/power';
+mkdirSync(out, { recursive: true });
+const PORT = 5187;
+const ORIGIN = `http://localhost:${PORT}`;
+const server = await preview({ preview: { port: PORT, strictPort: true }, logLevel: 'error' });
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const results = [];
+const check = (name, ok, detail = '') => {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`);
+};
+
+/** Twenty-four seconds of made-up EEG at 256 Hz: 20 uV alpha for 8 s, then 40 uV alpha. */
+function alphaStepEdf() {
+  const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
+  const fs = 256;
+  const records = 24;
+  const head =
+    f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.20' + '00.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
+    f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(fs, 8) + f('', 32);
+  const header = Buffer.from(head, 'latin1');
+  if (header.length !== 512) throw new Error(`bad power test header length ${header.length}`);
+  const parts = [header];
+  const bitUv = 200 / 65535;
+  for (let r = 0; r < records; r++) {
+    const rec = Buffer.alloc(2 * fs);
+    const amp = (r < 8 ? 20 : 40) / bitUv;
+    for (let k = 0; k < fs; k++) rec.writeInt16LE(Math.round(amp * Math.sin((2 * Math.PI * 10 * (r * fs + k)) / fs)), 2 * k);
+    parts.push(rec);
+  }
+  return Buffer.concat(parts);
+}
+
+async function newPage(viewport, colorScheme = 'light') {
+  const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme });
+  const page = await ctx.newPage();
+  page.offOrigin = [];
+  page.errors = [];
+  page.on('request', (r) => {
+    if (!r.url().startsWith(ORIGIN) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) page.offOrigin.push(r.url());
+  });
+  page.on('pageerror', (e) => page.errors.push(String(e)));
+  page.on('console', (m) => {
+    if (m.type() === 'error') page.errors.push(m.text());
+  });
+  await page.goto(`${ORIGIN}/`);
+  await page.evaluate(() => document.fonts.ready);
+  return page;
+}
+
+const edf = alphaStepEdf();
+const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 30000 });
+const settle = async (page) => {
+  await page.evaluate(() => window.__leadline.whenIdle());
+  await page.waitForTimeout(150);
+};
+
+async function typeInto(page, selector, text) {
+  await page.focus(selector);
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type(text);
+}
+
+async function openAndCompare(page) {
+  await page.setInputFiles('#file-input', { name: 'made-up-alpha.edf', mimeType: 'application/octet-stream', buffer: edf });
+  await ready(page);
+  if (await page.locator('#panel-open').isVisible()) {
+    const pressed = await page.locator('#panel-open').getAttribute('aria-pressed');
+    if (pressed !== 'true') await page.click('#panel-open');
+  }
+  await page.click('#tab-power');
+  await page.click('#power-run');
+  await page.evaluate(() => { window.__powerPointerStatus = document.getElementById('power-status').textContent; });
+  await typeInto(page, '#za-start', '8');
+  await typeInto(page, '#za-end', '0');
+  await page.focus('#power-run');
+  await page.keyboard.press('Enter');
+  await page.evaluate(() => {
+    window.__powerInvalid = {
+      status: document.getElementById('power-status').textContent,
+      endInvalid: document.getElementById('za-end').getAttribute('aria-invalid') === 'true',
+    };
+  });
+  await typeInto(page, '#za-start', '0');
+  await typeInto(page, '#za-end', '8');
+  await typeInto(page, '#zb-start', '8');
+  await typeInto(page, '#zb-end', '16');
+  await page.focus('#power-run');
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__leadline.state.power !== null || /could not|Stopped/.test(document.getElementById('power-status').textContent), null, { timeout: 30000 });
+}
+
+function cleanPageCheck(name, page) {
+  check(`${name}: no page errors`, page.errors.length === 0, page.errors.join(' | '));
+  check(`${name}: no off-origin requests`, page.offOrigin.length === 0, page.offOrigin.join(' | '));
+}
+
+try {
+  const page = await newPage({ width: 1280, height: 860 });
+  await openAndCompare(page);
+  const answer = await page.evaluate(() => {
+    const p = window.__leadline.state.power;
+    const z = p?.channels[0].zones;
+    const alpha = (zone) => zone.bands.find((b) => b.key === 'alpha').absolute;
+    return {
+      has: !!p,
+      rows: document.querySelectorAll('.power-table tbody tr').length,
+      status: document.getElementById('power-status').textContent,
+      a: z ? alpha(z[0]) : 0,
+      b: z ? alpha(z[1]) : 0,
+      method: document.querySelector('.power-method')?.textContent ?? '',
+      quality: [...document.querySelectorAll('.power-note')].map((x) => x.textContent),
+      zones: window.__leadline.state.powerZones,
+    };
+  });
+  const db = 10 * Math.log10(answer.b / answer.a);
+  check('keyboard-marked stretches give a four-band table and the alpha step is near 6 dB', answer.has && answer.rows === 4 && db > 5.4 && db < 6.6, `A ${answer.a}, B ${answer.b}, ${db} dB, ${answer.status}`);
+  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
+  await page.evaluate(() => window.__leadline.goTo(5));
+  await ready(page);
+  const afterTurn = await page.evaluate(() => window.__leadline.state.powerZones);
+  check('zone marks survive a page turn', !!afterTurn.a && !!afterTurn.b && afterTurn.a.start === 0 && afterTurn.b.start === 8, JSON.stringify(afterTurn));
+  const pointerStatus = await page.evaluate(() => window.__powerPointerStatus || '');
+  check('the compare button answers a pointer press before the stretches are marked', /Mark stretch A and stretch B/.test(pointerStatus), pointerStatus);
+  const invalid = await page.evaluate(() => window.__powerInvalid);
+  check('invalid stretch times are named and marked on the input', !!invalid && invalid.endInvalid && /start before its end/.test(invalid.status), JSON.stringify(invalid));
+  await page.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
+  await settle(page);
+  await page.screenshot({ path: join(out, 'power-desktop-light.png') });
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = '32px';
+  });
+  await page.waitForTimeout(200);
+  const zoomed = await page.evaluate(() => {
+    const panel = document.getElementById('panel').getBoundingClientRect();
+    const endInput = document.getElementById('zb-end');
+    const end = endInput.getBoundingClientRect();
+    const label = endInput.closest('label').getBoundingClientRect();
+    const times = endInput.closest('.zone-times').getBoundingClientRect();
+    const fieldset = endInput.closest('fieldset').getBoundingClientRect();
+    const cs = getComputedStyle(endInput);
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      inputInside: end.right <= panel.right + 1 && end.left >= panel.left - 1,
+      endBox: [end.left, end.right],
+      labelBox: [label.left, label.right],
+      timesBox: [times.left, times.right],
+      fieldsetBox: [fieldset.left, fieldset.right],
+      inputCss: [cs.width, cs.minWidth, cs.display],
+      panelBox: [panel.left, panel.right],
+      panelScroll: document.getElementById('pane-power').scrollHeight > document.getElementById('pane-power').clientHeight,
+      table: document.querySelector('.power-table')?.getBoundingClientRect().width ?? 0,
+    };
+  });
+  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200, JSON.stringify(zoomed));
+  await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
+  cleanPageCheck('desktop power', page);
+  await page.close();
+
+  const dark = await newPage({ width: 1280, height: 860 }, 'dark');
+  await openAndCompare(dark);
+  await dark.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
+  await settle(dark);
+  await dark.screenshot({ path: join(out, 'power-desktop-dark-preference.png') });
+  cleanPageCheck('dark preference power', dark);
+  await dark.close();
+
+  const phone = await newPage({ width: 390, height: 760 });
+  await openAndCompare(phone);
+  await phone.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
+  await settle(phone);
+  const mobile = await phone.evaluate(() => {
+    const panel = document.getElementById('panel').getBoundingClientRect();
+    const scroll = document.querySelector('.power-scroll');
+    return { panelWidth: panel.width, overflow: document.documentElement.scrollWidth - window.innerWidth, tableMin: scroll ? getComputedStyle(scroll).overflowX : '', paneScrollable: document.getElementById('pane-power').scrollHeight > document.getElementById('pane-power').clientHeight };
+  });
+  check('phone width uses the bottom sheet without widening the page', mobile.overflow <= 1 && mobile.tableMin === 'auto', JSON.stringify(mobile));
+  await phone.screenshot({ path: join(out, 'power-phone.png') });
+  cleanPageCheck('phone power', phone);
+  await phone.close();
+} finally {
+  await browser.close();
+  await new Promise((r) => server.httpServer.close(r));
+}
+const failed = results.filter((r) => !r.ok).length;
+console.log(`${results.length - failed} of ${results.length} checks passed`);
+process.exit(failed ? 1 : 0);

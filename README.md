@@ -35,6 +35,10 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   unfinished or limited.
 - A spectrogram of any channel across the whole recording, on a log frequency axis, shown relative to each
   frequency's median so changes over the night stand out.
+- Compares two marked stretches in one recording. For each chosen channel the Power tab gives delta, theta,
+  alpha and beta power in both stretches, each band's share of the measured 0.5 to 30 Hz range, and the B/A
+  difference in dB. The marks stay visible in the whole-recording time bar, and stretches that are too short or
+  touch gaps, flat pieces or clipping are named rather than given invented numbers.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
 - Counts the network requests that the page and the worker reading the file make after a file opens, and shows the
   number. WebSockets are not in that count. The browser's own network panel shows everything.
@@ -72,7 +76,7 @@ File (Blob) --slice--> Web Worker ----------------------------> page
                        src/core/edf      header, TALs, record times, Blob-slice reads with a block cache
                        src/core/montage  derivations from electrode labels
                        src/core/dsp      Butterworth and notch (zero phase), min/max decimation, FFT, PSD
-                       src/core/engine   readWindow, spectrogram, hypnogram, annotations
+                       src/core/engine   readWindow, spectrogram, band power, hypnogram, annotations
                                                                   src/app  canvas traces, depth profile,
                                                                            spectrogram, controls
 ```
@@ -101,6 +105,7 @@ The full specification, with the primary sources and how other readers behave, i
 | BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | continuous-file times and values equal; BDF+D gaps use the recorded onsets, which MNE drops |
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
+| Welch band power on made-up sines, noise, drift, a step, clipping and several sample rates | SciPy 1.13.1 `welch` and MNE-Python 1.8.0 `psd_array_welch` | SciPy and MNE agree exactly; Leadline within 5.5e-12 absolute and 4.6e-13 relative |
 | The engine in Chrome through a Vite harness | 10 checks | includes zero requests to any other origin |
 | The built app in headless Chrome | more than 80 checks | includes zero requests to any other origin |
 

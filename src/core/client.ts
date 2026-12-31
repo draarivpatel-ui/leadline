@@ -22,6 +22,7 @@ export class EngineError extends Error {
 export interface EngineClient extends EngineApi {
   open(file: Blob, options?: { name?: string; allowTruncated?: boolean; requireSignals?: boolean; onProgress?: (fraction: number) => void }): Promise<RecordingInfo>;
   close(): Promise<void>;
+  cancelBandPower(): Promise<void>;
   terminate(): void;
 }
 
@@ -51,13 +52,14 @@ export function createEngineClient(worker: Worker): EngineClient {
       worker.postMessage({ ...req, id });
     });
   const call = (method: EngineMethod) => (...args: unknown[]) => send({ type: 'call', method, args });
-  const methods: EngineMethod[] = ['info', 'getSettings', 'setSettings', 'channels', 'annotations', 'addAnnotationFile', 'hypnogram', 'readWindow', 'spectrogram', 'scanStatusTriggers'];
+  const methods: EngineMethod[] = ['info', 'getSettings', 'setSettings', 'channels', 'annotations', 'addAnnotationFile', 'hypnogram', 'readWindow', 'bandPower', 'spectrogram', 'scanStatusTriggers'];
   const api = Object.fromEntries(methods.map((m) => [m, call(m)])) as unknown as EngineApi;
   return {
     ...api,
     open: (file, o = {}) =>
       send<RecordingInfo>({ type: 'open', file, name: o.name ?? (file as File).name ?? 'recording', allowTruncated: o.allowTruncated, requireSignals: o.requireSignals }, o.onProgress),
     close: () => send<void>({ type: 'close' }),
+    cancelBandPower: () => send<void>({ type: 'cancelBandPower' }),
     terminate: () => worker.terminate(),
   };
 }

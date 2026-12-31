@@ -3,6 +3,7 @@
  * boundary (numbers, strings and typed arrays). `worker.ts` exposes it inside a Web Worker; it also runs as is
  * in Node for tests.
  */
+import { PowerAccumulator, POWER_SEGMENT_S, bandPowerValues, powerFmax, type PowerBandValue } from './dsp/bandpower';
 import { decimateMinMax } from './dsp/decimate';
 import { applyChainAll, DEFAULT_FILTERS, designChain, roundingNoise, settleSamples, type FilterSettings, type Sos } from './dsp/iir';
 import { segments } from './dsp/spectrogram';
@@ -143,6 +144,66 @@ export interface SpectrogramTile {
   ntime: number;
   nfreq: number;
   unit: string;
+}
+
+export interface BandPowerZoneRequest {
+  /** Seconds after the recording start. */
+  start: number;
+  duration: number;
+}
+
+export interface BandPowerRequest {
+  /** Indices into the current montage's derivations. */
+  derivations: number[];
+  /** Exactly two stretches, A and B. */
+  zones: BandPowerZoneRequest[];
+  /** Welch segment length in seconds. Default 4 s, four cycles of the lowest band edge. */
+  segment?: number;
+  /** Fraction of a segment shared with the next, 0 to 0.9. Default 0.5. */
+  overlap?: number;
+  /** Apply the current display filters first. Default false. */
+  filtered?: boolean;
+}
+
+export interface BandPowerZoneResult {
+  start: number;
+  duration: number;
+  /** True when no complete Welch segment fits, so the lowest band has no honest number. */
+  tooShort: boolean;
+  /** Complete Welch segments whose mean power went into the result. */
+  validFrames: number;
+  /** Complete segments left out because they touched a recording gap or another NaN. */
+  gappedFrames: number;
+  /** Seconds of the requested stretch where the recording itself has a gap. */
+  gapSeconds: number;
+  /** Seconds in unchanged runs of at least one second in the derived signal before filtering. */
+  flatSeconds: number;
+  /** Seconds where at least one input signal of the derivation sat at a digital limit. */
+  clippedSeconds: number;
+  /** Power in the measured 0.5 to 30 Hz range, unit^2. NaN when the range is incomplete or no frame is usable. */
+  totalPower: number;
+  bands: PowerBandValue[];
+}
+
+export interface BandPowerChannelResult {
+  derivation: number;
+  label: string;
+  unit: string;
+  sampleRate: number;
+  kind: ChannelKind;
+  skippedFilters: string[];
+  nperseg: number;
+  noverlap: number;
+  zones: BandPowerZoneResult[];
+}
+
+export interface BandPowerResult {
+  montage: MontageId;
+  filters: FilterSettings;
+  filtered: boolean;
+  segment: number;
+  overlap: number;
+  channels: BandPowerChannelResult[];
 }
 
 export interface AnnotationItem extends Annotation {
@@ -356,6 +417,118 @@ export class Engine {
   }
 
   /**
+   * Mean Welch band power of two marked stretches. Uses the same periodic Hann, constant detrend and one-sided
+   * density as spectrogram(); only the time averaging and frequency-bin sums are new. Reads each stretch in pieces.
+   */
+  async bandPower(req: BandPowerRequest, signal?: AbortSignal): Promise<BandPowerResult> {
+    const m = this.montage();
+    if (!Array.isArray(req.derivations) || req.derivations.length === 0) throw new RangeError('Choose at least one derivation.');
+    if (!Array.isArray(req.zones) || req.zones.length !== 2) throw new RangeError('Band power compares exactly two stretches.');
+    for (const z of req.zones) {
+      if (!Number.isFinite(z.start) || z.start < 0) throw new RangeError('A stretch start must be a finite number of seconds at or after 0.');
+      if (!Number.isFinite(z.duration) || z.duration <= 0) throw new RangeError('A stretch duration must be a finite number of seconds above 0.');
+    }
+    const segment = req.segment ?? POWER_SEGMENT_S;
+    const overlap = req.overlap ?? 0.5;
+    if (!(segment > 0)) throw new RangeError('The band power segment must be above 0 s.');
+    if (!(overlap >= 0 && overlap <= 0.9)) throw new RangeError('The band power overlap must be from 0 to 0.9.');
+    const filtered = req.filtered ?? false;
+    // Montage, filters and chains are taken before the first await, so a settings change cannot mix two answers.
+    const chosen = req.derivations.map((index) => {
+      const d = m.derivations[index];
+      if (!d) throw new RangeError(`There is no derivation ${index} in this montage.`);
+      return { index, d, chain: filtered ? this.chain(d) : undefined };
+    });
+    const filters = { ...this.settings.filters };
+    const channels: BandPowerChannelResult[] = [];
+    for (const one of chosen) {
+      const { d, chain } = one;
+      const fs = d.sampleRate;
+      const nperseg = Math.max(8, Math.round(segment * fs));
+      const noverlap = Math.min(nperseg - 1, Math.max(0, Math.round(nperseg * Math.min(0.9, overlap))));
+      const zones: BandPowerZoneResult[] = [];
+      for (const z of req.zones) zones.push(await this.powerZone(m, d, z, filtered, chain, nperseg, noverlap, signal));
+      channels.push({
+        derivation: one.index,
+        label: d.label,
+        unit: d.unit,
+        sampleRate: fs,
+        kind: d.kind,
+        skippedFilters: filtered && chain ? chain.skipped : [],
+        nperseg,
+        noverlap,
+        zones,
+      });
+    }
+    return { montage: m.id, filters, filtered, segment, overlap, channels };
+  }
+
+  /** One derivation over one stretch. The overlap between read chunks is used for Welch frames, never counted twice. */
+  private async powerZone(
+    m: Montage,
+    d: Derivation,
+    z: BandPowerZoneRequest,
+    filtered: boolean,
+    chain: Chain | undefined,
+    nperseg: number,
+    noverlap: number,
+    signal?: AbortSignal,
+  ): Promise<BandPowerZoneResult> {
+    const fs = d.sampleRate;
+    const step = nperseg - noverlap;
+    const acc = new PowerAccumulator({ fs, nperseg, noverlap, fmax: powerFmax(fs) });
+    const start = Math.max(0, z.start);
+    const end = Math.min(this.rec.duration, z.start + z.duration);
+    const quality = newQuality(fs);
+    const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
+    const advance = (framesPerChunk * step) / fs;
+    let since = now();
+    const pause = async () => {
+      await nextTask();
+      signal?.throwIfAborted();
+      since = now();
+    };
+    for (let c0 = start; c0 < end - 1e-9; c0 += advance) {
+      const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
+      const [row] = await this.derive(m, [d], c0, c1, filtered, (r) => r, chain && [chain], c0, { past: true, signal }, true);
+      const { x, raw, t0, breaks } = row;
+      const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
+      const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
+      const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
+      let gap = 0;
+      for (let k = 0; k < count; k++) {
+        const first = i0 + k * step;
+        while (gap < breaks.length && breaks[gap] <= first) gap++;
+        if (gap < breaks.length && breaks[gap] < first + nperseg) acc.skip();
+        else acc.add(x, first);
+      }
+      // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
+      // this non-overlapping part is scanned exactly once.
+      const scanEnd = Math.min(end, c0 + advance);
+      const q0 = Math.min(raw.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
+      const q1 = Math.min(raw.length, Math.ceil((scanEnd - t0) * fs - GRID_TOLERANCE));
+      scanQuality(quality, row, q0, q1);
+      if (now() - since > STEP_MS) await pause();
+    }
+    const mean = acc.mean();
+    const bands = bandPowerValues(acc.freqs, mean, fs / 2);
+    const totalPower = bands.every((b) => b.complete && Number.isFinite(b.absolute)) ? bands.reduce((sum, b) => sum + b.absolute, 0) : Number.NaN;
+    const framesTried = acc.validFrames + acc.badFrames;
+    return {
+      start,
+      duration: Math.max(0, end - start),
+      tooShort: framesTried === 0,
+      validFrames: acc.validFrames,
+      gappedFrames: acc.badFrames,
+      gapSeconds: gapSeconds(this.rec.segments, start, end),
+      flatSeconds: quality.flatSamples / fs,
+      clippedSeconds: quality.clippedSamples / fs,
+      totalPower,
+      bands,
+    };
+  }
+
+  /**
    * Works in short steps, and a readWindow is answered between them. After `signal` aborts it reads nothing more and
    * rejects with the reason.
    */
@@ -452,7 +625,7 @@ export class Engine {
    * sample rate. `use` gets each row and returns what to keep of it, so the full rows of a long window are never in
    * memory together.
    */
-  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number, how?: ReadOptions): Promise<T[]> {
+  private async derive<T>(m: Montage, list: Derivation[], t0: number, t1: number, filtered: boolean, use: (row: DerivedRow) => T, given?: Chain[], gridAt?: number, how?: ReadOptions, withSources = false): Promise<T[]> {
     // Chains are taken before the first await: setSettings may run while the samples are being read.
     const chains = filtered ? (given ?? list.map((d) => this.chain(d))) : [];
     const margin = Math.max(0, ...chains.map((c) => c.margin));
@@ -495,7 +668,22 @@ export class Engine {
       const xs = rows.map(unfiltered);
       const { t0: first, breaks = [] } = byId.get(rows[0].plus)!;
       const ys = c?.stages.length ? filterRuns(c.stages, xs, breaks) : xs;
-      rows.forEach((d, k) => out.push(use({ d, x: ys[k], raw: xs[k], t0: first, breaks, skipped: c ? c.skipped : [], noise: c?.noise ? c.noise * largestOf(xs[k]) : 0 })));
+      rows.forEach((d, k) => {
+        const ids = new Set<number>([d.plus]);
+        if (typeof d.minus === 'number') ids.add(d.minus);
+        if (d.minus === 'average') m.averageOf.forEach((i) => ids.add(i));
+        const sources = withSources
+          ? [...ids].map((id) => {
+              const s = this.rec.header.signals[id];
+              return {
+                data: byId.get(id)!.data,
+                low: Math.fround(s.bitValue * (s.offset + s.digitalMin)),
+                high: Math.fround(s.bitValue * (s.offset + s.digitalMax)),
+              };
+            })
+          : [];
+        out.push(use({ d, x: ys[k], raw: xs[k], t0: first, breaks, skipped: c ? c.skipped : [], noise: c?.noise ? c.noise * largestOf(xs[k]) : 0, sources }));
+      });
       i = end;
     }
     return out;
@@ -540,6 +728,8 @@ interface DerivedRow {
   breaks: number[];
   skipped: string[];
   noise: number;
+  /** Unfiltered input signals behind this derivation, aligned with raw, for clipping checks. */
+  sources: { data: Float32Array; low: number; high: number }[];
 }
 
 interface Chain {
@@ -597,6 +787,54 @@ function isStill(x: Float32Array | Float64Array, from: number, end: number): boo
     if (x[k] === value) same++;
   }
   return same > 0.98 * all;
+}
+
+interface QualityState {
+  minFlatRun: number;
+  flatSamples: number;
+  clippedSamples: number;
+  flatValue: number;
+  flatRun: number;
+}
+
+function newQuality(fs: number): QualityState {
+  return { minFlatRun: Math.max(2, Math.round(fs)), flatSamples: 0, clippedSamples: 0, flatValue: Number.NaN, flatRun: 0 };
+}
+
+/** Adds one aligned piece of a stretch to the flat and clipping counts. Runs may continue across pieces. */
+function scanQuality(q: QualityState, row: DerivedRow, from: number, to: number): void {
+  for (let k = from; k < to; k++) {
+    const v = row.raw[k];
+    if (Number.isNaN(v)) {
+      q.flatValue = Number.NaN;
+      q.flatRun = 0;
+    } else {
+      if (q.flatRun > 0 && v === q.flatValue) q.flatRun++;
+      else {
+        q.flatValue = v;
+        q.flatRun = 1;
+      }
+      if (q.flatRun === q.minFlatRun) q.flatSamples += q.minFlatRun;
+      else if (q.flatRun > q.minFlatRun) q.flatSamples++;
+    }
+    let clipped = false;
+    for (const source of row.sources) {
+      const sv = source.data[k];
+      if (sv === source.low || sv === source.high) {
+        clipped = true;
+        break;
+      }
+    }
+    if (clipped) q.clippedSamples++;
+  }
+}
+
+/** Seconds inside [start, end) where the recording has no data, from its segment list. */
+function gapSeconds(segments: Segment[], start: number, end: number): number {
+  if (end <= start) return 0;
+  let recorded = 0;
+  for (const s of segments) recorded += Math.max(0, Math.min(end, s.end) - Math.max(start, s.start));
+  return Math.max(0, end - start - recorded);
 }
 
 function largestOf(x: Float32Array | Float64Array): number {

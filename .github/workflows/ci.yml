@@ -33,5 +33,7 @@ jobs:
         run: npm run build
       - name: Browser checks on the built app
         run: node tests/browser/app-e2e.mjs
+      - name: Stretch power checks on the built app
+        run: node tests/browser/power-e2e.mjs
       - name: Figure export checks on the built app
         run: node tests/browser/figure-e2e.mjs

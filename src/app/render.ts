@@ -264,6 +264,12 @@ export function depthLabels(hyp: Hypnogram | null): string[] {
   return hyp?.scheme === 'aasm' ? ['W', 'R', 'N1', 'N2', 'N3'] : ['W', 'R', 'S1', 'S2', 'S3', 'S4'];
 }
 
+export interface PowerZoneMark {
+  key: 'A' | 'B';
+  start: number;
+  end: number;
+}
+
 export function drawDepth(
   ctx: CanvasRenderingContext2D,
   W: number,
@@ -273,6 +279,7 @@ export function drawDepth(
   marks: AnnotationItem[],
   view: { start: number; duration: number },
   P: Palette,
+  zones: PowerZoneMark[] = [],
 ): void {
   ctx.clearRect(0, 0, W, H);
   const xOf = (t: number) => (t / duration) * W;
@@ -382,6 +389,46 @@ export function drawDepth(
       }
     }
     ctx.stroke();
+  }
+  // Marked comparison stretches sit under the viewport bracket. A is a plain wash, B a diagonal one,
+  // so the two stay distinct in greyscale and at the strip's small size.
+  for (const zone of zones) {
+    const x0 = Math.max(0, Math.min(W, xOf(zone.start)));
+    const x1 = Math.max(0, Math.min(W, xOf(zone.end)));
+    if (x1 <= x0) continue;
+    ctx.save();
+    ctx.fillStyle = zone.key === 'A' ? 'rgba(24,34,46,0.09)' : 'rgba(24,34,46,0.13)';
+    ctx.fillRect(x0, 0, x1 - x0, H);
+    if (zone.key === 'B') {
+      ctx.beginPath();
+      ctx.rect(x0, 0, x1 - x0, H);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(24,34,46,0.14)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = x0 - H; x < x1 + H; x += 6) {
+        ctx.moveTo(x, H);
+        ctx.lineTo(x + H, 0);
+      }
+      ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(24,34,46,0.62)';
+    ctx.lineWidth = 1;
+    ctx.setLineDash(zone.key === 'B' ? [3, 2] : []);
+    ctx.beginPath();
+    ctx.moveTo(x0 + 0.5, 0);
+    ctx.lineTo(x0 + 0.5, H);
+    ctx.moveTo(x1 - 0.5, 0);
+    ctx.lineTo(x1 - 0.5, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (x1 - x0 >= 8) {
+      ctx.font = `600 10px system-ui, sans-serif`;
+      ctx.textBaseline = zone.key === 'A' ? 'top' : 'bottom';
+      ctx.fillStyle = 'rgba(24,34,46,0.78)';
+      ctx.fillText(zone.key, x0 + 3, zone.key === 'A' ? 2 : H - 2);
+    }
+    ctx.restore();
   }
   drawBracket(ctx, xOf(view.start), xOf(view.start + view.duration), H, P, W);
 }

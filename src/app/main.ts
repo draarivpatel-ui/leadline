@@ -3,7 +3,7 @@
  * view state, input handling and drawing. Window requests are coalesced: one in flight at a time, and a reply
  * for a superseded request is dropped.
  */
-import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
 import { fmtVal, fmtRate } from './readout';
@@ -24,6 +24,11 @@ const SAMPLES: Record<string, { files: string[]; spectrogram?: number }> = {
   motor: { files: ['S001R03.edf'] },
 };
 
+interface PowerZone {
+  start: number;
+  end: number;
+}
+
 interface State {
   info: RecordingInfo | null;
   channels: Derivation[];
@@ -41,6 +46,10 @@ interface State {
   hyp: Hypnogram | null;
   spec: SpectrogramTile | null;
   specImage: HTMLCanvasElement | null;
+  powerZones: { a: PowerZone | null; b: PowerZone | null };
+  power: BandPowerResult | null;
+  powerBusy: boolean;
+  powerStatus: string;
   cursorX: number | null;
   rescale: boolean;
   /** Units whose shared scale is not settled, because no window showed a steady signal yet. */
@@ -73,6 +82,10 @@ const S: State = {
   hyp: null,
   spec: null,
   specImage: null,
+  powerZones: { a: null, b: null },
+  power: null,
+  powerBusy: false,
+  powerStatus: '',
   cursorX: null,
   rescale: true,
   unmeasured: new Set(),
@@ -230,6 +243,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   specTicket++;
   S.spec = null;
   S.specImage = null;
+  resetPower();
   showSpecEmpty(false);
   S.rescale = true;
   // A missing face can use the chart's fallback font without losing the recording.
@@ -349,6 +363,7 @@ function settingsChanged() {
 
 async function applyFilters(redraw = true) {
   const num = (id: string) => Number($<HTMLSelectElement>(id).value);
+  invalidatePower();
   settingsChanged();
   try {
     await eeg.setSettings({ filters: { highpass: num('hp'), lowpass: num('lp'), notch: num('notch'), order: 2, notchQ: 30 } });
@@ -361,6 +376,7 @@ async function applyFilters(redraw = true) {
 
 async function applyMontage() {
   const id = $<HTMLSelectElement>('montage').value as 'referential' | 'bipolar' | 'average';
+  invalidatePower();
   settingsChanged();
   try {
     await eeg.setSettings({ montage: id });
@@ -723,7 +739,7 @@ function drawChart() {
   const view = { start: S.start, duration: S.span };
   const dw = depthCanvas.clientWidth;
   const dh = depthCanvas.clientHeight;
-  drawDepth(sizeCanvas(depthCanvas, dw, dh, false), dw, dh, S.info.duration, S.hyp, visibleMarks().filter((a) => stageOf(a.text) === null), view, P);
+  drawDepth(sizeCanvas(depthCanvas, dw, dh, false), dw, dh, S.info.duration, S.hyp, visibleMarks().filter((a) => stageOf(a.text) === null), view, P, powerZoneMarks());
   const sw = specCanvas.clientWidth;
   const sh = specCanvas.clientHeight;
   drawSpectrogram(sizeCanvas(specCanvas, sw, sh, false), sw, sh, S.info.duration, S.spec, S.specImage, view, P);
@@ -771,6 +787,7 @@ function currentFigure() {
     view: displayedView(S),
     hyp: S.hyp,
     marks: visibleMarks().filter((a) => stageOf(a.text) === null),
+    zones: powerZoneMarks(),
     spec: S.spec,
     specImage: S.specImage,
     palette: P,
@@ -873,6 +890,7 @@ function fillSpecChannels() {
   });
   const firstEeg = S.channels.findIndex((c) => c.kind === 'eeg' && c.sampleRate >= 64);
   sel.value = prev && Number(prev) < S.channels.length ? prev : String(Math.max(0, firstEeg));
+  fillPowerChannels(firstEeg);
 }
 
 let specTicket = 0;
@@ -924,6 +942,329 @@ async function loadSpectrogram() {
   }
   renderAxes();
   drawChart();
+}
+
+/* ---------------- A and B stretch power ---------------- */
+let powerTicket = 0;
+
+function fillPowerChannels(firstEeg: number) {
+  const sel = $<HTMLSelectElement>('power-channels');
+  const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
+  sel.innerHTML = '';
+  S.channels.forEach((c, i) => {
+    const o = document.createElement('option');
+    o.value = String(i);
+    o.textContent = shown(c.label);
+    o.title = `${c.label}, ${fmtRate(c.sampleRate)}${c.unit ? `, ${unitOf(c.unit)}` : ''}`;
+    sel.append(o);
+  });
+  let any = false;
+  for (const o of sel.options) {
+    o.selected = prev.has(Number(o.value));
+    any ||= o.selected;
+  }
+  if (!any && sel.options.length) sel.options[Math.max(0, firstEeg)].selected = true;
+  sel.size = Math.min(8, Math.max(2, S.channels.length));
+}
+
+function powerZoneMarks() {
+  return (['a', 'b'] as const).flatMap((key) => {
+    const z = S.powerZones[key];
+    return z ? [{ key: key.toUpperCase() as 'A' | 'B', start: z.start, end: z.end }] : [];
+  });
+}
+
+function fmtSeconds(v: number) {
+  return String(Number((Math.round(v * 1000) / 1000).toFixed(3)));
+}
+
+function zoneInput(key: 'a' | 'b', part: 'start' | 'end') {
+  return $<HTMLInputElement>(`z${key}-${part}`);
+}
+
+function readZone(key: 'a' | 'b'): PowerZone | null {
+  const startInput = zoneInput(key, 'start');
+  const endInput = zoneInput(key, 'end');
+  const sv = startInput.value.trim();
+  const ev = endInput.value.trim();
+  startInput.removeAttribute('aria-invalid');
+  endInput.removeAttribute('aria-invalid');
+  if (!sv && !ev) return null;
+  const start = Number(sv);
+  const end = Number(ev);
+  const duration = S.info?.duration ?? 0;
+  const badStart = !sv || !Number.isFinite(start) || start < 0 || start >= duration;
+  const badEnd = !ev || !Number.isFinite(end) || end <= start || end > duration + 1e-9;
+  if (badStart || badEnd) {
+    if (badStart) startInput.setAttribute('aria-invalid', 'true');
+    if (badEnd) endInput.setAttribute('aria-invalid', 'true');
+    return null;
+  }
+  return { start, end };
+}
+
+function invalidatePower() {
+  if (!S.power && !S.powerBusy) return;
+  powerTicket++;
+  if (S.powerBusy) void eeg.cancelBandPower();
+  S.powerBusy = false;
+  S.power = null;
+  S.powerStatus = '';
+  renderPower();
+}
+
+function updateZone(key: 'a' | 'b') {
+  invalidatePower();
+  S.powerZones[key] = readZone(key);
+  drawChart();
+}
+
+function resetPower() {
+  powerTicket++;
+  if (S.powerBusy) void eeg.cancelBandPower();
+  S.powerZones = { a: null, b: null };
+  S.power = null;
+  S.powerBusy = false;
+  S.powerStatus = '';
+  for (const key of ['a', 'b'] as const) {
+    for (const part of ['start', 'end'] as const) {
+      const input = zoneInput(key, part);
+      input.value = '';
+      input.max = S.info ? String(S.info.duration) : '';
+      input.removeAttribute('aria-invalid');
+    }
+  }
+  renderPower();
+}
+
+function selectedPowerChannels() {
+  return [...$<HTMLSelectElement>('power-channels').options].filter((o) => o.selected).map((o) => Number(o.value)).filter((i) => Number.isInteger(i) && i >= 0 && i < S.channels.length);
+}
+
+async function runPower() {
+  if (!S.info || S.powerBusy) return;
+  const a = readZone('a');
+  const b = readZone('b');
+  const derivations = [...new Set(selectedPowerChannels())];
+  if (!a || !b) {
+    const empty = (['a', 'b'] as const).every((key) => !zoneInput(key, 'start').value.trim() && !zoneInput(key, 'end').value.trim());
+    S.powerStatus = empty ? 'Mark stretch A and stretch B first.' : 'Use a start before its end, inside the recording.';
+    renderPower();
+    return;
+  }
+  if (derivations.length === 0) {
+    S.powerStatus = 'Choose at least one channel.';
+    renderPower();
+    return;
+  }
+  invalidatePower();
+  const ticket = ++powerTicket;
+  S.powerBusy = true;
+  S.powerStatus = 'Reading the stretches.';
+  renderPower();
+  try {
+    const result = await eeg.bandPower({
+      derivations,
+      zones: [
+        { start: a.start, duration: a.end - a.start },
+        { start: b.start, duration: b.end - b.start },
+      ],
+      filtered: true,
+    });
+    if (ticket !== powerTicket) return;
+    S.power = result;
+    S.powerStatus = '';
+  } catch (e) {
+    if (ticket !== powerTicket) return;
+    S.powerStatus = (e as Error).name === 'AbortError' ? 'Stopped.' : `The comparison could not be computed. ${(e as Error).message}`;
+  } finally {
+    if (ticket === powerTicket) {
+      S.powerBusy = false;
+      renderPower();
+    }
+  }
+}
+
+function stopPower() {
+  if (!S.powerBusy) return;
+  powerTicket++;
+  void eeg.cancelBandPower();
+  S.powerBusy = false;
+  S.powerStatus = 'Stopped.';
+  renderPower();
+}
+
+function powerUnit(unit: string) {
+  const u = unitOf(unit).trim();
+  return u ? `${u}²` : 'unit²';
+}
+
+function fmtPowerNumber(v: number) {
+  if (!Number.isFinite(v)) return 'n/a';
+  const a = Math.abs(v);
+  if (a >= 1000) return v.toPrecision(4);
+  if (a >= 100) return v.toFixed(0);
+  if (a >= 10) return v.toFixed(1);
+  if (a >= 1) return v.toFixed(2);
+  if (a === 0) return '0';
+  return v.toExponential(2);
+}
+
+function fmtShare(v: number) {
+  if (!Number.isFinite(v)) return 'n/a';
+  const pct = v * 100;
+  return `${pct >= 10 ? pct.toFixed(0) : pct.toFixed(1)}%`;
+}
+
+function fmtDb(v: number) {
+  if (Number.isNaN(v)) return 'n/a';
+  if (v === Infinity) return '∞ dB';
+  if (v === -Infinity) return '−∞ dB';
+  const rounded = v.toFixed(1);
+  return `${(rounded === '-0.0' ? '0.0' : rounded).replace('-', '−')} dB`;
+}
+
+function powerDiffDb(a: number, b: number) {
+  if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) return Number.NaN;
+  if (a === 0) return b === 0 ? Number.NaN : Infinity;
+  if (b === 0) return -Infinity;
+  return 10 * Math.log10(b / a);
+}
+
+function factRow(dl: HTMLElement, key: string, value: string) {
+  const dt = document.createElement('dt');
+  dt.textContent = key;
+  const dd = document.createElement('dd');
+  dd.textContent = value;
+  dl.append(dt, dd);
+}
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+function zoneQualityText(label: string, z: BandPowerResult['channels'][number]['zones'][number], segment: number) {
+  const bits: string[] = [];
+  if (z.tooShort) bits.push(`too short for the ${fmtSeconds(segment)} s segments`);
+  else if (z.validFrames === 0) bits.push('no complete segment usable');
+  else bits.push(`${plural(z.validFrames, 'complete segment')} averaged`);
+  if (z.gappedFrames) bits.push(`${plural(z.gappedFrames, 'segment')} left out at gaps`);
+  if (z.gapSeconds > 0.0005) bits.push(`${fmtSeconds(z.gapSeconds)} s in recording gaps`);
+  if (z.flatSeconds > 0.0005) bits.push(`${fmtSeconds(z.flatSeconds)} s unchanged`);
+  if (z.clippedSeconds > 0.0005) bits.push(`${fmtSeconds(z.clippedSeconds)} s at a digital limit`);
+  return `${label}: ${bits.join(', ')}.`;
+}
+
+function powerCell(zone: BandPowerResult['channels'][number]['zones'][number], bandI: number, unit: string) {
+  const td = document.createElement('td');
+  const b = zone.bands[bandI];
+  const abs = document.createElement('span');
+  abs.className = 'power-abs';
+  abs.textContent = Number.isFinite(b.absolute) ? `${fmtPowerNumber(b.absolute)} ${powerUnit(unit)}` : 'n/a';
+  const rel = document.createElement('span');
+  rel.className = 'power-rel';
+  rel.textContent = fmtShare(b.relative);
+  td.append(abs, rel);
+  return td;
+}
+
+function renderPower() {
+  $<HTMLButtonElement>('power-run').disabled = S.powerBusy || !S.info;
+  $('power-cancel').hidden = !S.powerBusy;
+  $('power-status').textContent = S.powerStatus;
+  const out = $('power-results');
+  out.innerHTML = '';
+  const result = S.power;
+  if (!result) return;
+  const first = result.channels[0];
+  if (!first) return;
+  const za = first.zones[0];
+  const zb = first.zones[1];
+  const times = document.createElement('p');
+  times.className = 'power-times';
+  times.textContent = `A ${fmtSeconds(za.start)} to ${fmtSeconds(za.start + za.duration)} s. B ${fmtSeconds(zb.start)} to ${fmtSeconds(zb.start + zb.duration)} s.`;
+  out.append(times);
+
+  for (const ch of result.channels) {
+    const section = document.createElement('section');
+    section.className = 'power-channel';
+    const h = document.createElement('h3');
+    h.textContent = shown(ch.label);
+    section.append(h);
+    const meta = document.createElement('p');
+    meta.className = 'power-meta';
+    meta.textContent = `${fmtRate(ch.sampleRate)}${ch.unit ? `, ${unitOf(ch.unit)}` : ''}`;
+    section.append(meta);
+    if (ch.skippedFilters.length) {
+      const p = document.createElement('p');
+      p.className = 'power-note';
+      p.textContent = `Filters not applied to this channel are ${ch.skippedFilters.join(', ')}.`;
+      section.append(p);
+    }
+    const incomplete = [...new Set(ch.zones.flatMap((z) => z.bands.filter((b) => !b.complete).map((b) => b.label)))];
+    if (incomplete.length) {
+      const p = document.createElement('p');
+      p.className = 'power-note';
+      p.textContent = `${incomplete.join(' and ')} ${incomplete.length === 1 ? 'is' : 'are'} cut by the Nyquist frequency and ${incomplete.length === 1 ? 'has' : 'have'} no number.`;
+      section.append(p);
+    }
+    for (const [label, z] of [['A', ch.zones[0]], ['B', ch.zones[1]]] as const) {
+      const p = document.createElement('p');
+      p.className = 'power-note';
+      p.textContent = zoneQualityText(label, z, result.segment);
+      section.append(p);
+    }
+
+    const scroll = document.createElement('div');
+    scroll.className = 'power-scroll';
+    const table = document.createElement('table');
+    table.className = 'power-table';
+    const caption = document.createElement('caption');
+    caption.textContent = 'Absolute power, then share of the measured range';
+    table.append(caption);
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    for (const text of ['Band', 'A', 'B', 'B/A']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = text;
+      hr.append(th);
+    }
+    thead.append(hr);
+    table.append(thead);
+    const tbody = document.createElement('tbody');
+    ch.zones[0].bands.forEach((band, i) => {
+      const tr = document.createElement('tr');
+      const th = document.createElement('th');
+      th.scope = 'row';
+      th.textContent = `${band.label} ${band.low} to ${band.high} Hz`;
+      tr.append(th);
+      tr.append(powerCell(ch.zones[0], i, ch.unit));
+      tr.append(powerCell(ch.zones[1], i, ch.unit));
+      const diff = document.createElement('td');
+      diff.className = 'power-db';
+      diff.textContent = fmtDb(powerDiffDb(ch.zones[0].bands[i].absolute, ch.zones[1].bands[i].absolute));
+      tr.append(diff);
+      tbody.append(tr);
+    });
+    table.append(tbody);
+    scroll.append(table);
+    section.append(scroll);
+    out.append(section);
+  }
+  const method = document.createElement('dl');
+  method.className = 'facts power-method';
+  const montage = S.info?.montages.find((m) => m.id === result.montage)?.name ?? result.montage;
+  const hz = (v: number) => (v > 0 ? `${Number(v.toPrecision(6))} Hz` : 'off');
+  const filters = result.filtered
+    ? `high-pass ${hz(result.filters.highpass)}, low-pass ${hz(result.filters.lowpass)}, notch ${hz(result.filters.notch)}`
+    : 'display filters not applied';
+  factRow(method, 'Method', `${fmtSeconds(result.segment)} s Welch segments, ${Math.round(result.overlap * 100)}% overlap, periodic Hann, mean removed`);
+  factRow(method, 'Power', 'linear power averaged; cells give absolute power, then share of 0.5 to 30 Hz');
+  factRow(method, 'Difference', '10 × log10(B / A), in dB');
+  factRow(method, 'Settings', `montage ${montage}, ${filters}`);
+  out.append(method);
+
 }
 
 /* ---------------- panel ---------------- */
@@ -1249,6 +1590,12 @@ $('gain-up').addEventListener('click', () => setGain(S.gain * 1.5));
 $('gain-down').addEventListener('click', () => setGain(S.gain / 1.5));
 $('prev').addEventListener('click', () => page(-1));
 $('next').addEventListener('click', () => page(1));
+for (const key of ['a', 'b'] as const) {
+  for (const part of ['start', 'end'] as const) zoneInput(key, part).addEventListener('input', () => updateZone(key));
+}
+$('power-channels').addEventListener('change', invalidatePower);
+$('power-run').addEventListener('click', () => void runPower());
+$('power-cancel').addEventListener('click', stopPower);
 $('spec-channel').addEventListener('change', loadSpectrogram);
 $('save-figure').addEventListener('click', () => void saveFigure());
 $('ann-stages').addEventListener('change', (e) => {
@@ -1281,9 +1628,9 @@ $('panel-close').addEventListener('click', () => setPanel(false));
 $('panel-open').addEventListener('click', () => setPanel(viewer.classList.contains('panel-hidden')));
 if (window.matchMedia('(max-width: 760px)').matches) setPanel(false);
 
-for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-file', 'pane-file']] as const) {
+for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-power', 'pane-power'], ['tab-file', 'pane-file']] as const) {
   $(tab).addEventListener('click', () => {
-    for (const [t2, p2] of [['tab-ann', 'pane-ann'], ['tab-file', 'pane-file']]) {
+    for (const [t2, p2] of [['tab-ann', 'pane-ann'], ['tab-power', 'pane-power'], ['tab-file', 'pane-file']]) {
       $(t2).setAttribute('aria-selected', String(t2 === tab));
       $(p2).hidden = p2 !== pane;
     }

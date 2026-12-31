@@ -17,7 +17,7 @@ source below was opened and read on 2026-11-16 except where another date is name
 | BDF+ description, https://www.teuniz.net/edfbrowser/bdfplus%20format%20description.html | `BDF+C` / `BDF+D`, `BDF Annotations` label, annotation digital range -8388608..8388607 (the edfplus.info BDF+ page returns 404) |
 | pyEDFlib 0.1.42 (BSD-3-Clause), wraps EDFlib (C) | Reference reader for tests: physical = bitValue * (offset + digital), offset = pmax / bitValue - dmax |
 | MNE-Python 1.8.0 (BSD-3-Clause), `mne/io/edf/edf.py` | Second reference. Reads TALs with a regex, converts to volts, resamples lower-rate channels to the highest rate |
-| SciPy 1.13.1 documentation and behaviour (`butter`, `iirnotch`, `sosfiltfilt`, `filtfilt`, `sosfilt_zi`, `spectrogram`) | The exact filter and spectrogram definitions the engine reproduces |
+| SciPy 1.13.1 documentation and behaviour (`butter`, `iirnotch`, `sosfiltfilt`, `filtfilt`, `sosfilt_zi`, `spectrogram`, `welch`) | The exact filter and spectral definitions the engine reproduces |
 | edfcore 0.6.325 (MIT), https://github.com/tayal-sarthak/edfcore | Independent TypeScript reader used only as a test oracle (dev dependency) |
 | EDFbrowser (GPL-3) by Teunis van Beelen | Behaviour reference only (its test files). No code read or copied, because GPL code cannot go into an MIT repo |
 
@@ -262,6 +262,19 @@ column count. Segments that touch a gap are NaN. Where 256 KB or more lie betwee
 not read. The work is done in short steps, and windows are answered between them. The worker makes one
 spectrogram at a time: a newer one, or another file, stops the one before.
 
+Band power: two marked stretches are compared with Welch's method on the same density machinery as the
+spectrogram, not with a second transform. The default segment is 4 s with 50 percent overlap, a periodic Hann
+window and the segment mean removed. Linear power spectral densities are averaged, never their dB values. Delta,
+theta, alpha and beta are 0.5 to 4, 4 to 8, 8 to 13 and 13 to 30 Hz. Power is integrated by the rectangular rule
+over bin centres, with each edge in the band above it, so unequal stretch lengths are compared as mean power and
+never as sums over time. Relative power is the share of the measurable 0.5 to 30 Hz total. If Nyquist cuts a band,
+or no complete segment is usable, that number is absent rather than partly invented. Long stretches are read in
+chunks with overlap only to complete Welch segments. Segments touching recording gaps are left out and counted;
+seconds in gaps, exactly unchanged runs of at least about a second, and samples at a digital limit are disclosed.
+The current montage and display filters apply to both stretches, and the answer names them. Filters still run on
+each gap-free run separately. B/A is shown only as 10*log10 power ratio in dB, with no significance or diagnostic
+claim. The worker makes one comparison at a time: a newer one, or another file, stops the one before.
+
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
 lasts until the next stage annotation.
@@ -287,6 +300,11 @@ The README (Tested against) has the exact commands and counts. Summary:
 - 12 malformed files: each fails with its expected code or opens with a warning; none hangs.
 - Filters and spectrogram: equal to SciPy to 1e-9 relative on real EEG (5 Butterworth designs including odd
   orders, two notches, the full chain, three spectrogram settings).
+- Band power: made-up sine, noise, drift, step, flat, clipped and mixed-rate signals are compared with SciPy
+  `welch` and MNE `psd_array_welch` using the same window, overlap, detrending and mean averaging. SciPy and MNE
+  agree exactly in the proof run; Leadline is within 5.5e-12 absolute and 4.6e-13 relative. Gap framing, chunk
+  boundaries, short stretches, clipping, flat runs, Nyquist-incomplete bands and cancellation have synthetic
+  engine tests.
 
 ## 8. Limits
 
