@@ -195,11 +195,38 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   const lettered = cableLabels.size >= 5 || [...cableLabels].filter((label) => label.startsWith('C')).length >= 4;
 
   // Scalp electrodes, each with the reference its label names. Only EEG-like signals take part.
-  const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
+  const candidates = new Map<string, { s: SignalHeader; spelling: string; reference: string }[]>();
   for (const s of ordinary) {
     const p = parseElectrode(s.label);
-    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
+    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s)) {
+      const hit = { s, spelling: p.spelling, reference: p.reference };
+      candidates.set(p.electrode, [...(candidates.get(p.electrode) ?? []), hit]);
+    }
   }
+  const keyOf = (v: { s: SignalHeader; reference: string }) => `${v.s.sampleRate}|${unitKey(v.s.unit)}|${v.reference}`;
+  const montageElectrodes = [...candidates.entries()].filter(([e]) => !EAR.test(e));
+  const fitCount = new Map<string, number>();
+  for (const key of new Set(montageElectrodes.flatMap(([, list]) => list.map(keyOf)))) {
+    fitCount.set(key, montageElectrodes.filter(([, list]) => list.some((v) => keyOf(v) === key)).length);
+  }
+  const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
+  const duplicateLeads: { s: SignalHeader }[] = [];
+  for (const [electrode, list] of candidates) {
+    let best = list[0];
+    let bestFit = -1;
+    for (const hit of list) {
+      const fit = EAR.test(electrode) ? 0 : (fitCount.get(keyOf(hit)) ?? 0);
+      if (fit > bestFit) {
+        best = hit;
+        bestFit = fit;
+      }
+    }
+    byElectrode.set(electrode, best);
+    for (const hit of list) if (hit !== best) duplicateLeads.push(hit);
+  }
+  const duplicateNote = duplicateLeads.length
+    ? `${duplicateLeads.length === 1 ? 'One duplicate electrode lead is' : `${duplicateLeads.length} duplicate electrode leads are`} left out of derived montages: ${duplicateLeads.map((v) => `${v.s.index + 1} (${v.s.label || 'no label'})`).join(', ')}.`
+    : '';
   const references = [...new Set([...byElectrode.entries()].filter(([e]) => !EAR.test(e)).map(([, v]) => v.reference))].sort();
   const mixed = references.length > 1 ? `Mixed references (${references.join(', ')})` : '';
 
@@ -222,6 +249,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   if (bipolar.length === 0 && crossed === 0) bipolarNotes.push(`Needs 10-20 scalp electrodes recorded against a common reference.${cable}`);
   else if (bipolar.length < DOUBLE_BANANA.length) bipolarNotes.push(`${bipolar.length} of ${DOUBLE_BANANA.length} pairs have both electrodes on one reference.`);
   if (crossed) bipolarNotes.push(`${mixed}: ${crossed} ${crossed === 1 ? 'pair is' : 'pairs are'} left out because ${crossed === 1 ? 'its electrodes use' : 'their electrodes use'} different references.`);
+  if (duplicateNote) bipolarNotes.push(duplicateNote);
   const bipolarMontage: Montage = {
     id: 'bipolar',
     name: 'Bipolar (double banana)',
@@ -240,6 +268,11 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   const best = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
   const ok = best.length >= 3;
   const left = [...byElectrode.entries()].filter(([e]) => !EAR.test(e)).length - best.length;
+  const averageBase = !ok
+    ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
+    : mixed && left > 0
+      ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
+      : '';
   const average: Montage = {
     id: 'average',
     name: 'Average reference',
@@ -249,11 +282,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
           .sort((a, b) => a.s.index - b.s.index)
           .map((v) => ({ label: `${v.spelling}-Avg`, plus: v.s.index, minus: 'average' as const, unit: v.s.unit, sampleRate: v.s.sampleRate, kind: 'eeg' as const }))
       : [],
-    note: !ok
-      ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
-      : mixed && left > 0
-        ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
-        : undefined,
+    note: [averageBase, duplicateNote].filter(Boolean).join(' ') || undefined,
   };
   return [referential, bipolarMontage, average];
 }
