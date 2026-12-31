@@ -37,9 +37,10 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   frequency's median so changes over the night stand out.
 - Compares two marked stretches in one recording. For each chosen channel the Power tab gives delta, theta,
   alpha and beta power in both stretches, each band's share of the measured 0.5 to 30 Hz range, and the B/A
-  difference in dB, absent when either side has no power. Only EEG and EOG voltage channels are offered. The marks
-  stay visible in the whole-recording time bar, and stretches that are too short or touch gaps, filter settling,
-  flat pieces or clipping are named rather than given invented numbers.
+  difference in dB, absent when either side has no power. Only EEG and EOG voltage channels are offered, and a
+  file without one says so. The marks stay visible in the whole-recording time bar, and stretches that are too
+  short or touch gaps, filter settling at either end of a filtered run, flat pieces or clipping are named rather
+  than given invented numbers.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
 - Counts the network requests that the page and the worker reading the file make after a file opens, and shows the
   number. WebSockets are not in that count. The browser's own network panel shows everything.

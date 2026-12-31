@@ -18,17 +18,9 @@ const check = (name, ok, detail = '') => {
 };
 
 /** Made-up EDF writer for the power checks. Extra channels prove what the channel picker offers. */
-function stepEdf(ampForRecord, withExtras) {
+function makeEdf(signals, records, ampForRecord) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const fs = 256;
-  const records = 24;
-  const signals = [
-    { label: 'EEG Cz', unit: 'uV', spr: fs, eeg: true },
-    ...(withExtras ? [
-      { label: 'Status', unit: '', spr: 1, eeg: false },
-      { label: 'Trigger', unit: 'uV', spr: 1, eeg: false },
-    ] : []),
-  ];
   const fixed =
     f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.20' + '00.00.00' + f(256 * (signals.length + 1), 8) + f('', 44) + f(records, 8) + f(1, 8) + f(signals.length, 4);
   const fields = (w, get) => signals.map((s) => f(get(s), w)).join('');
@@ -45,7 +37,7 @@ function stepEdf(ampForRecord, withExtras) {
     let off = 0;
     for (const s of signals) {
       for (let k = 0; k < s.spr; k++) {
-        const amp = s.eeg ? ampForRecord(r) : 0;
+        const amp = s.active ? ampForRecord(r) : 0;
         rec.writeInt16LE(Math.round(amp * Math.sin((2 * Math.PI * 10 * (r * fs + k)) / fs)), off + 2 * k);
       }
       off += 2 * s.spr;
@@ -55,14 +47,32 @@ function stepEdf(ampForRecord, withExtras) {
   return Buffer.concat(parts);
 }
 
+function powerSignals() {
+  const fs = 256;
+  return [
+    { label: 'EEG Cz', unit: 'uV', spr: fs, active: true },
+    { label: 'EEG Pz', unit: 'uVolt', spr: fs, active: false },
+    { label: 'Status', unit: '', spr: 1, active: false },
+    { label: 'Trigger', unit: 'uV', spr: 1, active: false },
+  ];
+}
+
 /** Twenty-four seconds of made-up EEG at 256 Hz: 20 uV alpha for 8 s, then 40 uV alpha. */
 function alphaStepEdf() {
-  return stepEdf((r) => (r < 8 ? 20 : 40), true);
+  return makeEdf(powerSignals(), 24, (r) => (r < 8 ? 20 : 40));
 }
 
 /** Twenty-four seconds with no signal power for 8 s, then 20 uV alpha. */
 function flatStepEdf() {
-  return stepEdf((r) => (r < 8 ? 0 : 20), false);
+  return makeEdf([{ label: 'EEG Cz', unit: 'uV', spr: 256, active: true }], 24, (r) => (r < 8 ? 0 : 20));
+}
+
+/** A made-up file with no EEG or EOG voltage channel. */
+function statusOnlyEdf() {
+  return makeEdf([
+    { label: 'Status', unit: '', spr: 1, active: false },
+    { label: 'Trigger', unit: 'uV', spr: 1, active: false },
+  ], 24, () => 0);
 }
 
 async function newPage(viewport, colorScheme = 'light') {
@@ -84,6 +94,7 @@ async function newPage(viewport, colorScheme = 'light') {
 
 const edf = alphaStepEdf();
 const flatEdf = flatStepEdf();
+const statusEdf = statusOnlyEdf();
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 30000 });
 const settle = async (page) => {
   await page.evaluate(() => window.__leadline.whenIdle());
@@ -162,7 +173,7 @@ try {
   check('the compare button answers a pointer press before the stretches are marked', /Mark stretch A and stretch B/.test(pointerStatus), pointerStatus);
   const invalid = await page.evaluate(() => window.__powerInvalid);
   check('invalid stretch times are named and marked on the input', !!invalid && invalid.endInvalid && /start before its end/.test(invalid.status), JSON.stringify(invalid));
-  check('trigger, status and non-voltage channels are not offered for band power', Array.isArray(answer.channelOptions) && answer.channelOptions.length === 1 && answer.channelOptions[0] === 'EEG Cz', JSON.stringify(answer.channelOptions));
+  check('only EEG and EOG voltage channels are offered, with written-out volt units counting as voltage', Array.isArray(answer.channelOptions) && answer.channelOptions.length === 2 && answer.channelOptions[0] === 'EEG Cz' && answer.channelOptions[1] === 'EEG Pz', JSON.stringify(answer.channelOptions));
   await page.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
   await settle(page);
   await page.screenshot({ path: join(out, 'power-desktop-light.png') });
@@ -202,6 +213,23 @@ try {
   check('a stretch with no power gives n/a instead of an infinite dB number', flatDb.length === 4 && flatDb.every((x) => !/∞/.test(x)) && flatDb[2] === 'n/a', JSON.stringify(flatDb));
   cleanPageCheck('flat power', flatPage);
   await flatPage.close();
+
+  const emptyPage = await newPage({ width: 1280, height: 860 });
+  await emptyPage.setInputFiles('#file-input', { name: 'made-up-status.edf', mimeType: 'application/octet-stream', buffer: statusEdf });
+  await ready(emptyPage);
+  if (await emptyPage.locator('#panel-open').isVisible()) {
+    const pressed = await emptyPage.locator('#panel-open').getAttribute('aria-pressed');
+    if (pressed !== 'true') await emptyPage.click('#panel-open');
+  }
+  await emptyPage.click('#tab-power');
+  const emptyPicker = await emptyPage.evaluate(() => ({
+    options: document.querySelectorAll('#power-channels option').length,
+    text: document.getElementById('power-empty')?.textContent ?? '',
+    hidden: document.getElementById('power-empty')?.hidden ?? true,
+  }));
+  check('a file with no EEG or EOG voltage channel says why the list is empty', emptyPicker.options === 0 && !emptyPicker.hidden && emptyPicker.text === 'No EEG or EOG channel with a voltage unit in this file.', JSON.stringify(emptyPicker));
+  cleanPageCheck('empty power picker', emptyPage);
+  await emptyPage.close();
 
   const dark = await newPage({ width: 1280, height: 860 }, 'dark');
   await openAndCompare(dark);

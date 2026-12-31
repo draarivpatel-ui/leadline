@@ -952,7 +952,7 @@ function fillPowerChannels(firstEeg: number) {
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
   S.channels.forEach((c, i) => {
-    if (c.kind === 'other' || !/V$/i.test(c.unit.trim())) return;
+    if (c.kind === 'other' || !isEegLike(c)) return;
     const o = document.createElement('option');
     o.value = String(i);
     o.textContent = shown(c.label);
@@ -966,6 +966,7 @@ function fillPowerChannels(firstEeg: number) {
   }
   if (!any && sel.options.length) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
+  $('power-empty').hidden = sel.options.length > 0;
 }
 
 function powerZoneMarks() {
@@ -1151,6 +1152,7 @@ function zoneQualityText(label: string, z: BandPowerResult['channels'][number]['
   if (z.gappedFrames) bits.push(`${plural(z.gappedFrames, 'segment')} left out at gaps`);
   if (z.settlingFrames) bits.push(`${plural(z.settlingFrames, 'segment')} left out in filter settling`);
   if (z.settlingSeconds > 0.0005) bits.push(`${fmtSeconds(z.settlingSeconds)} s of filter settling`);
+  if (z.settlingMarginCapped && z.settlingSeconds > 0.0005) bits.push(`settling margin capped at ${fmtSeconds(z.settlingMarginSeconds)} s`);
   if (z.gapSeconds > 0.0005) bits.push(`${fmtSeconds(z.gapSeconds)} s in recording gaps`);
   if (z.flatSeconds > 0.0005) bits.push(`${fmtSeconds(z.flatSeconds)} s unchanged`);
   if (z.clippedSeconds > 0.0005) bits.push(`${fmtSeconds(z.clippedSeconds)} s at a digital limit`);

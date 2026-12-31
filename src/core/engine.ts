@@ -178,6 +178,10 @@ export interface BandPowerZoneResult {
   settlingFrames: number;
   /** Seconds of the requested stretch inside the settling part of a filter run. */
   settlingSeconds: number;
+  /** Settling margin used at either end of a filter run, seconds. */
+  settlingMarginSeconds: number;
+  /** True when the uncapped filter impulse response needs longer than settlingMarginSeconds. */
+  settlingMarginCapped: boolean;
   /** Seconds of the requested stretch where the recording itself has a gap. */
   gapSeconds: number;
   /** Seconds in unchanged runs of at least one second in the derived signal before filtering. */
@@ -486,6 +490,7 @@ export class Engine {
     const quality = newQuality(fs);
     const settle = filtered && chain ? chain.margin : 0;
     let settlingFrames = 0;
+    let settlingSeconds = 0;
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const advance = (framesPerChunk * step) / fs;
     let since = now();
@@ -498,6 +503,7 @@ export class Engine {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
       const [row] = await this.derive(m, [d], c0, c1, filtered, (r) => r, chain && [chain], c0, { past: true, signal }, true);
       const { x, raw, t0, breaks } = row;
+      const settling = filterSettlingIntervals(runsOf(raw, breaks).map(([i, j]) => ({ start: t0 + i / fs, end: t0 + j / fs })), settle);
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
@@ -508,12 +514,13 @@ export class Engine {
         const frameStart = t0 + first / fs;
         const frameEnd = frameStart + nperseg / fs;
         if (gap < breaks.length && breaks[gap] < first + nperseg) acc.skip();
-        else if (touchesFilterSettling(this.rec.segments, frameStart, frameEnd, settle)) settlingFrames++;
+        else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
         else acc.add(x, first);
       }
       // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
       // this non-overlapping part is scanned exactly once.
       const scanEnd = Math.min(end, c0 + advance);
+      settlingSeconds += filterSettlingSeconds(settling, c0, scanEnd);
       const q0 = Math.min(raw.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const q1 = Math.min(raw.length, Math.ceil((scanEnd - t0) * fs - GRID_TOLERANCE));
       scanQuality(quality, row, q0, q1);
@@ -530,7 +537,9 @@ export class Engine {
       validFrames: acc.validFrames,
       gappedFrames: acc.badFrames,
       settlingFrames,
-      settlingSeconds: filterSettlingSeconds(this.rec.segments, start, end, settle),
+      settlingSeconds,
+      settlingMarginSeconds: settle,
+      settlingMarginCapped: !!(chain?.marginCapped),
       gapSeconds: gapSeconds(this.rec.segments, start, end),
       flatSeconds: quality.flatSamples / fs,
       clippedSeconds: quality.clippedSamples / fs,
@@ -709,14 +718,15 @@ export class Engine {
       const fs = d.sampleRate;
       if (d.kind === 'other') {
         const any = f.highpass > 0 || f.lowpass > 0 || f.notch > 0;
-        c = { stages: [], skipped: any ? ['all filters (not an EEG channel)'] : [], margin: 0, noise: 0 };
+        c = { stages: [], skipped: any ? ['all filters (not an EEG channel)'] : [], margin: 0, marginCapped: false, noise: 0 };
       } else {
         const capped = d.kind === 'eog' && f.highpass > EOG_MAX_HIGHPASS;
         const used = capped ? { ...f, highpass: EOG_MAX_HIGHPASS } : f;
         const { stages, skipped } = designChain(used, fs);
         if (capped) skipped.unshift(`high-pass ${f.highpass} Hz (EOG keeps ${EOG_MAX_HIGHPASS} Hz)`);
         const samples = Math.max(0, ...stages.map((s) => settleSamples(s, 1e-6)));
-        c = { stages, skipped, margin: Math.min(MAX_MARGIN_S, samples / fs), noise: stages.length ? roundingNoise(used, fs) : 0 };
+        const marginSeconds = samples / fs;
+        c = { stages, skipped, margin: Math.min(MAX_MARGIN_S, marginSeconds), marginCapped: marginSeconds > MAX_MARGIN_S, noise: stages.length ? roundingNoise(used, fs) : 0 };
       }
       this.chains.set(key, c);
     }
@@ -747,6 +757,7 @@ interface Chain {
   stages: Sos[];
   skipped: string[];
   margin: number;
+  marginCapped: boolean;
   /** See roundingNoise. */
   noise: number;
 }
@@ -762,24 +773,36 @@ function filterRuns(stages: Sos[], xs: (Float32Array | Float64Array)[], breaks: 
   return ys;
 }
 
-/** True when a Welch frame touches the settling part at the start of a contiguous filtered run. */
-function touchesFilterSettling(segments: Segment[], frameStart: number, frameEnd: number, settle: number): boolean {
-  if (!(settle > 0)) return false;
-  return segments.some((s) => {
-    const end = Math.min(s.end, s.start + settle);
-    return frameStart < end - 1e-9 && frameEnd > s.start + 1e-9;
-  });
+type SettlingInterval = { start: number; end: number };
+
+/** Joined settling intervals at both ends of every contiguous filtered run. */
+function filterSettlingIntervals(runs: readonly Pick<Segment, 'start' | 'end'>[], settle: number): SettlingInterval[] {
+  if (!(settle > 0)) return [];
+  const raw: SettlingInterval[] = [];
+  for (const r of runs) {
+    raw.push({ start: r.start, end: Math.min(r.end, r.start + settle) });
+    raw.push({ start: Math.max(r.start, r.end - settle), end: r.end });
+  }
+  raw.sort((a, b) => a.start - b.start);
+  const out: SettlingInterval[] = [];
+  for (const z of raw) {
+    if (!(z.end > z.start)) continue;
+    const last = out.at(-1);
+    if (last && z.start <= last.end + 1e-9) last.end = Math.max(last.end, z.end);
+    else out.push({ ...z });
+  }
+  return out;
 }
 
-/** Seconds of [start, end) inside the settling part at the start of a contiguous filtered run. */
-function filterSettlingSeconds(segments: Segment[], start: number, end: number, settle: number): number {
-  if (!(settle > 0)) return 0;
+/** True when a Welch frame touches the settling part at either end of a contiguous filtered run. */
+function touchesFilterSettling(intervals: readonly SettlingInterval[], frameStart: number, frameEnd: number): boolean {
+  return intervals.some((z) => frameStart < z.end - 1e-9 && frameEnd > z.start + 1e-9);
+}
+
+/** Seconds of [start, end) inside the settling part at either end of a contiguous filtered run. */
+function filterSettlingSeconds(intervals: readonly SettlingInterval[], start: number, end: number): number {
   let seconds = 0;
-  for (const s of segments) {
-    const a = Math.max(start, s.start);
-    const b = Math.min(end, s.end, s.start + settle);
-    if (b > a) seconds += b - a;
-  }
+  for (const z of intervals) seconds += Math.max(0, Math.min(end, z.end) - Math.max(start, z.start));
   return seconds;
 }
 

@@ -236,7 +236,7 @@ describe('A and B stretch band power', () => {
       derivations: [0],
       zones: [
         { start: 0, duration: 40 },
-        { start: 40, duration: 8 },
+        { start: 20, duration: 8 },
       ],
       filtered: true,
     });
@@ -266,6 +266,70 @@ describe('A and B stretch band power', () => {
     expect(z.gappedFrames).toBe(2);
     expect(z.settlingFrames).toBeGreaterThan(0);
     expect((result.channels[0].zones[1] as { settlingFrames?: number }).settlingFrames).toBeGreaterThan(0);
+    const beforeGap = await e.bandPower({
+      derivations: [0],
+      zones: [
+        { start: 4, duration: 8 },
+        { start: 4, duration: 8 },
+      ],
+      filtered: true,
+    });
+    expect((beforeGap.channels[0].zones[0] as { settlingFrames?: number }).settlingFrames).toBeGreaterThan(0);
+  });
+
+
+  it('leaves end-settling frames out so a cut end agrees with the longer recording', async () => {
+    const fs = 100;
+    const makeRecords = (seconds: number) => Array.from({ length: seconds }, (_, r) =>
+      Array.from({ length: fs }, (_, k) => {
+        const t = (r * fs + k) / fs;
+        const uv = 20 * Math.sin(2 * Math.PI * 10 * t) + 20 * Math.sin(2 * Math.PI * t) + 2 * t;
+        return Math.round(uv / BIT_UV);
+      }),
+    );
+    const open = async (seconds: number) => {
+      const e = await Engine.open(synthSource({ recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, makeRecords(seconds)), label: 'EEG Cz' }] }));
+      e.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+      return e;
+    };
+    const short = await open(20);
+    const long = await open(32);
+    const zone = { start: 8, duration: 12 };
+    const req = { derivations: [0], zones: [zone, zone], filtered: true };
+    const sz = (await short.bandPower(req)).channels[0].zones[0] as { settlingFrames?: number; validFrames: number; bands: { key: string; absolute: number }[] };
+    const lz = (await long.bandPower(req)).channels[0].zones[0];
+    expect(sz.settlingFrames).toBeGreaterThan(0);
+    expect(sz.validFrames).toBe(3);
+    expect(lz.validFrames).toBe(5);
+    const sd = band(sz, 'delta').absolute;
+    const ld = band(lz, 'delta').absolute;
+    expect(Math.abs(sd - ld) / ld).toBeLessThan(1e-4);
+  });
+
+  it('does not call a backward onset jump filter settling when the filter never restarted', async () => {
+    const fs = 100;
+    const seconds = 24;
+    const records = digitalSine(seconds, fs, 20, 10);
+    const e = await Engine.open(synthSource({ recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, records), label: 'EEG Cz' }] }));
+    const rec = (e as unknown as { rec: { recordOnsets: Float64Array; segments: { firstRecord: number; endRecord: number; start: number; end: number }[] } }).rec;
+    for (let r = 12; r < seconds; r++) rec.recordOnsets[r] = r - 0.5;
+    rec.segments.splice(0, rec.segments.length, { firstRecord: 0, endRecord: 12, start: 0, end: 12 }, { firstRecord: 12, endRecord: seconds, start: 11.5, end: seconds - 0.5 });
+    e.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    const zone = { start: 8, duration: 8 };
+    const result = await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: true });
+    const z = result.channels[0].zones[0] as { settlingFrames?: number; settlingSeconds?: number };
+    expect(z.settlingFrames ?? 0).toBe(0);
+    expect(z.settlingSeconds ?? 0).toBe(0);
+  });
+
+  it('says when the 120 s filter-settling margin cap binds', async () => {
+    const e = await openSine(8, 100, 10, 20);
+    e.setSettings({ filters: { highpass: 0.01, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    const zone = { start: 0, duration: 8 };
+    const result = await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: true });
+    const z = result.channels[0].zones[0] as { settlingMarginCapped?: boolean; settlingMarginSeconds?: number };
+    expect(z.settlingMarginCapped).toBe(true);
+    expect(z.settlingMarginSeconds).toBe(120);
   });
 
   it('does not invent beta power when the Nyquist frequency cuts the band', async () => {

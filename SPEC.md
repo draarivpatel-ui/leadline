@@ -269,12 +269,15 @@ theta, alpha and beta are 0.5 to 4, 4 to 8, 8 to 13 and 13 to 30 Hz. Power is in
 over bin centres, with each edge in the band above it, so unequal stretch lengths are compared as mean power and
 never as sums over time. Relative power is the share of the measurable 0.5 to 30 Hz total. If Nyquist cuts a band,
 or no complete segment is usable, that number is absent rather than partly invented. Long stretches are read in
-chunks with overlap only to complete Welch segments. Segments touching recording gaps or the settling part at the start of a filtered gap-free run are left out and
-counted; seconds in gaps and filter settling, exactly unchanged runs of at least about a second, and samples at a
-digital limit are disclosed. The channel picker is limited to EEG and EOG voltage channels. The current montage and
-display filters apply to both stretches, and the answer names them. Filters still run on each gap-free run
-separately. B/A is shown only as 10*log10 power ratio in dB, absent when either side has no power, with no
-significance or diagnostic claim. The worker makes one comparison at a time: a newer one, or another file, stops the one before.
+chunks with overlap only to complete Welch segments. Segments touching recording gaps or the settling part at
+either end of a filtered gap-free run are left out and counted together. Forward gaps split those runs; backward
+onset overlaps do not, matching the filter. Seconds in gaps and filter settling, exactly unchanged runs of at
+least about a second, and samples at a digital limit are disclosed. When the 120 s margin cap can cut settling,
+the quality line says so. The channel picker is limited to EEG and EOG voltage channels, including units written
+as microvolt or microvolts, and says when no such channel exists. The current montage and display filters apply
+to both stretches, and the answer names them. Filters still run on each gap-free run separately. B/A is shown
+only as 10*log10 power ratio in dB, absent when either side has no power, with no significance or diagnostic
+claim. The worker makes one comparison at a time: a newer one, or another file, stops the one before.
 
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
@@ -304,8 +307,8 @@ The README (Tested against) has the exact commands and counts. Summary:
 - Band power: made-up sine, noise, drift, step, flat, clipped and mixed-rate signals are compared with SciPy
   `welch` and MNE `psd_array_welch` using the same window, overlap, detrending and mean averaging. SciPy and MNE
   agree exactly in the proof run; Leadline is within 5.5e-12 absolute and 4.6e-13 relative. Gap framing, chunk
-  boundaries, short stretches, clipping, flat runs, Nyquist-incomplete bands and cancellation have synthetic
-  engine tests.
+  boundaries, short stretches, clipping, flat runs, filter settling at recording starts and ends and around gaps,
+  backward onset overlaps, margin capping, Nyquist-incomplete bands and cancellation have synthetic engine tests.
 
 ## 8. Limits
 
