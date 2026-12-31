@@ -331,7 +331,7 @@ input {
 }
 
 #sensitivity {
-  width: 6.2rem;
+  width: 7.2rem;
 }
 
 .proof-short {
@@ -1276,7 +1276,7 @@ body.has-file .before-file {
     min-width: 96px;
   }
   .local {
-    max-width: 16ch;
+    max-width: 14ch;
   }
   .proof-long {
     display: none;

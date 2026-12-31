@@ -49,6 +49,8 @@ describe('channel kinds', () => {
   it('the "EEG " prefix is stripped before the type check', () => {
     expect(channelKind('EEG EKG1-REF', 'uV', 250)).toBe('other');
     expect(channelKind('ECG1', 'uV', 250)).toBe('other');
+    expect(channelKind('Pulse ECG', 'uV', 250)).toBe('other');
+    expect(channelKind('POL ECG', 'uV', 250)).toBe('eeg');
     expect(channelKind('EEG LOC-REF', 'uV', 250)).toBe('eog');
     expect(channelKind('EEG EOG-L', 'uV', 250)).toBe('eog');
     expect(channelKind('EEG Fp1-REF', 'uV', 250)).toBe('eeg');

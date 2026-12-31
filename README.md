@@ -14,14 +14,13 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
 
 - Opens EDF, EDF+ (continuous and discontinuous), BDF and BDF+, including annotation-only EDF+ files such as a
   separately scored hypnogram, which are aligned to the recording by their start times.
-- Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. 5 s to 5 min
-  windows, gain, a 1 s or 30 s epoch grid, drag or arrow keys to scroll.
+- Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. Duration windows run
+  from 5 s to 5 min; fixed-speed windows follow width. Gain, a 1 s or 30 s epoch grid, drag or arrow keys scroll.
 - Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
   can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
-  in the same zoom and display context. The + and - gain steps remain; the page and saved picture then name the
-  effective sensitivity. Rows whose label is a heart lead under the same ECG or EKG rule as filtering, including
-  numbered leads such as ECG1, rows without a convertible voltage unit and rows with an unknown unit keep automatic
-  fitting, and the readout and saved picture count them.
+  in the same device-pixel-ratio context. The + and - gain steps remain; the page and saved picture then name the
+  effective sensitivity. Rows with ECG or EKG as a word anywhere or as a numbered lead at the start, and rows whose
+  units are missing, unknown or non-voltage, keep automatic fitting; the readout and saved picture count them.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -69,8 +68,8 @@ Open a file with **Open** or drop it on the page. To add a hypnogram, select the
 `*-Hypnogram.edf` together.
 
 **Save picture** writes a PNG of the open view at twice the screen size: the traces with their scales and clock
-axis, the hypnogram, the spectrogram and the display settings. Fixed scale wording says nominal or measured at capture,
-because printing or resizing the PNG changes its physical size. The file name and the patient fields stay out of it.
+axis, the hypnogram, the spectrogram and the display settings. Settled fixed scale wording says nominal or measured at
+capture, because printing or resizing the PNG changes its physical size. The file name and the patient fields stay out of it.
 The marks you see are in it, so read them before you share the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
@@ -129,7 +128,7 @@ node tests/browser/clinical-e2e.mjs               # pixel measurements of fixed 
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
 Without the downloaded files, `LEADLINE_ALLOW_MISSING_DATA=1 npx vitest run` runs the tests that need none of them.
-The last two commands need Google Chrome installed, and each includes a speed check that a slow machine can fail.
+The last three commands need Google Chrome installed. The built-app check includes performance checks that a slow machine can fail.
 
 Measured on an Apple silicon Mac: a 30 s window of 64 channels with all three filters takes about 13 ms in the
 engine and about 26 to 33 ms from request to drawn frame in Chrome.
@@ -144,8 +143,8 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
-  change the real size; measure again after zooming or moving to another screen. A measurement is used only in the
-  context in which it was taken. This is display scaling, not clinical measurement accuracy.
+  change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device
+  pixel ratio. This is display scaling, not clinical measurement accuracy.
 
 ## Disclaimer
 

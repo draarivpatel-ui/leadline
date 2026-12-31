@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CSS_PX_PER_MM, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds } from '../src/app/clinical';
-import { heartChannelLabel } from '../src/core/montage';
+import { heartChannelLabel, heartScaleLabel } from '../src/core/montage';
 
 describe('clinical scale arithmetic', () => {
   it('converts only known voltage spellings to microvolts', () => {
@@ -58,6 +58,17 @@ describe('clinical scale arithmetic', () => {
     expect(heartChannelLabel('ECG1')).toBe(true);
     expect(heartChannelLabel('ecg lead ii')).toBe(true);
     expect(heartChannelLabel('PRECORDIAL')).toBe(false);
+  });
+
+  it('uses a wider scale-only heart exception without changing the filtering label rule', () => {
+    for (const label of ['ECG', 'ECG EKG2', 'Pulse ECG', 'POL ECG', 'EEG ECG', 'ECG1', 'EKG1-REF', 'EEG EKG1-REF', 'ecg lead ii']) {
+      expect(heartScaleLabel(label), label).toBe(true);
+    }
+    for (const label of ['ECGL', 'Decg', 'EEG C3-REF', 'PRECORDIAL', 'X ECG1']) {
+      expect(heartScaleLabel(label), label).toBe(false);
+    }
+    expect(heartChannelLabel('Pulse ECG')).toBe(false);
+    expect(heartChannelLabel('POL ECG')).toBe(false);
   });
 
   it('accepts decimal commas and an optional mm unit for a ruler measurement', () => {

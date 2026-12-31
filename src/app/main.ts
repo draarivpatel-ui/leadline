@@ -3,7 +3,7 @@
  * view state, input handling and drawing. Window requests are coalesced: one in flight at a time, and a reply
  * for a superseded request is dropped.
  */
-import { createEngineClient, heartChannelLabel, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import { createEngineClient, heartScaleLabel, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
 import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
@@ -42,8 +42,10 @@ interface State {
   speed: number | null;
   /** The speed setting of the window result actually drawn, which trails the control while a new window is read. */
   winSpeed: number | null;
-  /** CSS pixel width for which `win` was decimated. While the element is wider or narrower, its speed is not named. */
+  /** Actual CSS pixel width of the drawn window. While the element is wider or narrower, its speed is not named. */
   winWidth: number;
+  /** CSS px/mm context of the drawn window. A ruler or device-scale change makes its old speed unnamed. */
+  winPxmm: number;
   mmMeasurement: MmMeasurement | null;
   grid: number;
   scales: number[];
@@ -87,6 +89,7 @@ const S: State = {
   speed: null,
   winSpeed: null,
   winWidth: 0,
+  winPxmm: 0,
   mmMeasurement: loadMeasurement(),
   grid: 1,
   scales: [],
@@ -273,6 +276,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.start = 0;
   S.win = null;
   S.winWidth = 0;
+  S.winPxmm = 0;
   specTicket++;
   S.spec = null;
   S.specImage = null;
@@ -427,6 +431,7 @@ async function applyMontage() {
   pendingNote = note ?? '';
   S.win = null;
   S.winWidth = 0;
+  S.winPxmm = 0;
   S.spec = null;
   S.specImage = null;
   fillSpecChannels();
@@ -457,14 +462,17 @@ async function pump() {
   const start = S.start;
   const span = S.span;
   const requestSpeed = S.speed;
-  const width = Math.min(4096, Math.max(64, Math.round(tracesWrap.clientWidth)));
+  const cssWidth = tracesWrap.clientWidth;
+  const requestPxmm = pxmmNow();
+  const width = Math.min(4096, Math.max(64, Math.round(cssWidth)));
   try {
     const win = await eeg.readWindow({ start, duration: span, width });
     // A reply asked for under other settings is never drawn (its rows may not even be this montage's). Under the
     // same settings, a newer request supersedes it only if the view moved since it was asked.
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
-      S.winWidth = width;
+      S.winWidth = cssWidth;
+      S.winPxmm = requestPxmm;
       S.winFacts = settingFacts(win.duration, requestSpeed);
       S.winSpeed = requestSpeed;
       if (S.rescale) autoscale(win);
@@ -619,7 +627,7 @@ let rowH = 24;
 
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
-  if (!S.sensitivity || heartChannelLabel(c.label)) return Number.NaN;
+  if (!S.sensitivity || heartScaleLabel(c.label)) return Number.NaN;
   const micro = microvoltsPerUnit(c.unit);
   if (!micro) return Number.NaN;
   return fixedSensitivityScale(rowH, pxmmNow(), micro, S.sensitivity);
@@ -634,7 +642,7 @@ function applySensitivityScales() {
   });
 }
 
-const fittedScaleCount = () => S.win?.channels.filter((c) => heartChannelLabel(c.label) || microvoltsPerUnit(c.unit) === null).length ?? 0;
+const fittedScaleCount = () => S.win?.channels.filter((c) => heartScaleLabel(c.label) || microvoltsPerUnit(c.unit) === null).length ?? 0;
 const fittedRowsText = () => {
   const n = fittedScaleCount();
   return S.sensitivity && n ? `, ${n} ${n === 1 ? 'row' : 'rows'} fitted` : '';
@@ -643,20 +651,21 @@ const gainText = () => `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)
 const effectiveSensitivityText = () => `${fmtScale(S.sensitivity! / S.gain)} µV/mm ${scaleWord()}`;
 
 /** A stretched or compressed old window is honest about its duration, but not about a speed it no longer has. */
-function speedIsWidthStale() {
-  return !!S.win && S.winWidth > 0 && Math.abs(S.winWidth - tracesWrap.clientWidth) > 1;
+function speedIsScaleStale() {
+  return !!S.win && S.winWidth > 0 && (Math.abs(S.winWidth - tracesWrap.clientWidth) > 1 || Math.abs(S.winPxmm - pxmmNow()) > 1e-9);
 }
 function namedSpeed() {
-  const speed = S.win ? S.winSpeed : S.speed;
-  return speedIsWidthStale() ? null : speed;
+  if (!S.win) return null;
+  return speedIsScaleStale() ? null : S.winSpeed;
 }
 
 function scaleLineText() {
+  const sensitivityText = S.sensitivity ? `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()}` : '';
+  if (!S.win) return sensitivityText;
   const view = displayedView(S);
   const drawnSpeed = namedSpeed();
   const time = drawnSpeed ? `Window ${fmtDuration(view.duration)} at ${drawnSpeed} mm/s ${scaleWord()}` : `Window ${fmtDuration(view.duration)}`;
-  if (!S.sensitivity) return time;
-  return `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()} · ${time}`;
+  return sensitivityText ? `${sensitivityText} · ${time}` : time;
 }
 
 function updateScaleLine() {
@@ -1728,6 +1737,18 @@ function refreshMeasuredScale() {
   if (updateSpeedWindow()) requestWindow();
   draw();
 }
+
+let resolutionQuery: MediaQueryList | null = null;
+function measurementResolutionChanged() {
+  refreshMeasuredScale();
+  watchMeasurementResolution();
+}
+function watchMeasurementResolution() {
+  resolutionQuery?.removeEventListener('change', measurementResolutionChanged);
+  resolutionQuery = window.matchMedia(`(resolution: ${dprNow()}dppx)`);
+  resolutionQuery.addEventListener('change', measurementResolutionChanged);
+}
+watchMeasurementResolution();
 
 /* ---------------- controls ---------------- */
 $('controls').addEventListener('submit', (e) => e.preventDefault());

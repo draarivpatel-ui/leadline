@@ -63,10 +63,15 @@ export function heartChannelLabel(label: string): boolean {
   return /^(ECG|EKG)(?![A-Za-z])/i.test(label.trim().replace(/^EEG\s+/i, ''));
 }
 
+/** The scale-only heart exception: ECG or EKG as a word anywhere, plus the numbered-at-start leads filtering knows. */
+export function heartScaleLabel(label: string): boolean {
+  return /(?:^|[^A-Za-z0-9])(?:ECG|EKG)(?![A-Za-z0-9])/i.test(label.trim()) || heartChannelLabel(label);
+}
+
 /**
  * EDF+ standard-text signal types (edftexts.html 1.2) and common polysomnography labels that are not EEG. Matched
  * as a whole word at the start of the label, so electrode names such as "POz" or BioSemi "A1" never match. Heart
- * leads share the one exported rule above with display scaling.
+ * leads use the exported filtering rule above. Display scaling has its own wider exception, so later heart words do not change filtering.
  */
 const NOT_EEG = /^(EMG|Resp|Temp|Event|SaO2|SpO2|Pleth|Light|Sound|Snore|Pos|Position|Flow|Airflow|Pres|Pressure|Thor|Thorax|Abdo|Abdomen|Chin|Leg|HR|Pulse|Status|Trigger|Marker|ERG|MEG|MCG|Body|Effort)(?![A-Za-z])/i;
 /** EOG by word, or the AASM eye electrodes E1 and E2 on an ear or mastoid reference ("E1-M2"). Bare E1 is EGI EEG. */
