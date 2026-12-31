@@ -144,7 +144,9 @@ let workerRequests = 0;
 function updateProof() {
   const n = pageRequests + workerRequests - S.requestBaseline;
   $('req-count').textContent = String(n);
-  $('req-word').textContent = n === 1 ? 'network request' : 'network requests';
+  const word = n === 1 ? 'request' : 'requests';
+  $('req-word').textContent = `network ${word}`;
+  $('req-word-short').textContent = word;
 }
 const pageObserver = new PerformanceObserver((list) => {
   pageRequests += list.getEntries().length;

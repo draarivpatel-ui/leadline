@@ -432,6 +432,7 @@ async function topbarFit(page) {
     const modeOk = width <= 1180 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
     const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
     if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
+    if ([1200, 1280, 1366, 1440].includes(width)) await page.screenshot({ path: join(out, `clinical-width-${width}.png`), fullPage: true });
   }
   check('top bar every width 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
   await page.close();

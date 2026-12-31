@@ -1276,7 +1276,7 @@ body.has-file .before-file {
     min-width: 96px;
   }
   .local {
-    max-width: 20ch;
+    max-width: 16ch;
   }
   .proof-long {
     display: none;
