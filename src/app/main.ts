@@ -1744,9 +1744,11 @@ function measurementResolutionChanged() {
   watchMeasurementResolution();
 }
 function watchMeasurementResolution() {
-  resolutionQuery?.removeEventListener('change', measurementResolutionChanged);
+  resolutionQuery?.removeEventListener?.('change', measurementResolutionChanged);
+  resolutionQuery?.removeListener?.(measurementResolutionChanged);
   resolutionQuery = window.matchMedia(`(resolution: ${dprNow()}dppx)`);
-  resolutionQuery.addEventListener('change', measurementResolutionChanged);
+  if (typeof resolutionQuery.addEventListener === 'function') resolutionQuery.addEventListener('change', measurementResolutionChanged);
+  else resolutionQuery.addListener?.(measurementResolutionChanged);
 }
 watchMeasurementResolution();
 
