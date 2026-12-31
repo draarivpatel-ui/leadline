@@ -228,6 +228,46 @@ describe('A and B stretch band power', () => {
     expect(z.clippedSeconds).toBeCloseTo(1, 6);
   });
 
+
+  it('leaves Welch segments in filter settling out at the start of a recording', async () => {
+    const e = await openSine(48, 256, 10, 20);
+    e.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    const result = await e.bandPower({
+      derivations: [0],
+      zones: [
+        { start: 0, duration: 40 },
+        { start: 40, duration: 8 },
+      ],
+      filtered: true,
+    });
+    const z = result.channels[0].zones[0] as { settlingFrames?: number; settlingSeconds?: number; validFrames: number; gappedFrames: number };
+    expect(z.settlingFrames).toBeGreaterThan(0);
+    expect(z.settlingSeconds).toBeGreaterThan(0);
+    expect(z.validFrames).toBeGreaterThan(0);
+    expect((result.channels[0].zones[1] as { settlingFrames?: number }).settlingFrames).toBe(0);
+  });
+
+  it('leaves Welch segments in filter settling out after a gap', async () => {
+    const fs = 100;
+    const seconds = 24;
+    const records = digitalSine(seconds, fs, 20, 10);
+    const stamps = annotationSignal(Array.from({ length: seconds }, (_, r) => `+${r < 12 ? r : r + 88}\x14\x14\0`));
+    const e = await Engine.open(synthSource({ reserved: 'EDF+D', recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, records), label: 'EEG Cz' }, stamps] }));
+    e.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    const result = await e.bandPower({
+      derivations: [0],
+      zones: [
+        { start: 96, duration: 8 },
+        { start: 100, duration: 8 },
+      ],
+      filtered: true,
+    });
+    const z = result.channels[0].zones[0] as { settlingFrames?: number; gappedFrames: number };
+    expect(z.gappedFrames).toBe(2);
+    expect(z.settlingFrames).toBeGreaterThan(0);
+    expect((result.channels[0].zones[1] as { settlingFrames?: number }).settlingFrames).toBeGreaterThan(0);
+  });
+
   it('does not invent beta power when the Nyquist frequency cuts the band', async () => {
     const fs = 50;
     const records = digitalSine(8, fs, 10, 10);

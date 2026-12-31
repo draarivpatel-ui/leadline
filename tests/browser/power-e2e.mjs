@@ -17,25 +17,52 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`);
 };
 
-/** Twenty-four seconds of made-up EEG at 256 Hz: 20 uV alpha for 8 s, then 40 uV alpha. */
-function alphaStepEdf() {
+/** Made-up EDF writer for the power checks. Extra channels prove what the channel picker offers. */
+function stepEdf(ampForRecord, withExtras) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const fs = 256;
   const records = 24;
-  const head =
-    f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.20' + '00.00.00' + f(512, 8) + f('', 44) + f(records, 8) + f(1, 8) + f(1, 4) +
-    f('EEG Cz', 16) + f('', 80) + f('uV', 8) + f(-100, 8) + f(100, 8) + f(-32768, 8) + f(32767, 8) + f('', 80) + f(fs, 8) + f('', 32);
+  const signals = [
+    { label: 'EEG Cz', unit: 'uV', spr: fs, eeg: true },
+    ...(withExtras ? [
+      { label: 'Status', unit: '', spr: 1, eeg: false },
+      { label: 'Trigger', unit: 'uV', spr: 1, eeg: false },
+    ] : []),
+  ];
+  const fixed =
+    f(0, 8) + f('X X X X', 80) + f('X X', 80) + '01.01.20' + '00.00.00' + f(256 * (signals.length + 1), 8) + f('', 44) + f(records, 8) + f(1, 8) + f(signals.length, 4);
+  const fields = (w, get) => signals.map((s) => f(get(s), w)).join('');
+  const head = fixed +
+    fields(16, (s) => s.label) + fields(80, () => '') + fields(8, (s) => s.unit) +
+    fields(8, () => -32768) + fields(8, () => 32767) + fields(8, () => -32768) + fields(8, () => 32767) +
+    fields(80, () => '') + fields(8, (s) => s.spr) + fields(32, () => '');
   const header = Buffer.from(head, 'latin1');
-  if (header.length !== 512) throw new Error(`bad power test header length ${header.length}`);
+  if (header.length !== 256 * (signals.length + 1)) throw new Error(`bad power test header length ${header.length}`);
   const parts = [header];
-  const bitUv = 200 / 65535;
+  const recordBytes = 2 * signals.reduce((n, s) => n + s.spr, 0);
   for (let r = 0; r < records; r++) {
-    const rec = Buffer.alloc(2 * fs);
-    const amp = (r < 8 ? 20 : 40) / bitUv;
-    for (let k = 0; k < fs; k++) rec.writeInt16LE(Math.round(amp * Math.sin((2 * Math.PI * 10 * (r * fs + k)) / fs)), 2 * k);
+    const rec = Buffer.alloc(recordBytes);
+    let off = 0;
+    for (const s of signals) {
+      for (let k = 0; k < s.spr; k++) {
+        const amp = s.eeg ? ampForRecord(r) : 0;
+        rec.writeInt16LE(Math.round(amp * Math.sin((2 * Math.PI * 10 * (r * fs + k)) / fs)), off + 2 * k);
+      }
+      off += 2 * s.spr;
+    }
     parts.push(rec);
   }
   return Buffer.concat(parts);
+}
+
+/** Twenty-four seconds of made-up EEG at 256 Hz: 20 uV alpha for 8 s, then 40 uV alpha. */
+function alphaStepEdf() {
+  return stepEdf((r) => (r < 8 ? 20 : 40), true);
+}
+
+/** Twenty-four seconds with no signal power for 8 s, then 20 uV alpha. */
+function flatStepEdf() {
+  return stepEdf((r) => (r < 8 ? 0 : 20), false);
 }
 
 async function newPage(viewport, colorScheme = 'light') {
@@ -56,6 +83,7 @@ async function newPage(viewport, colorScheme = 'light') {
 }
 
 const edf = alphaStepEdf();
+const flatEdf = flatStepEdf();
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 30000 });
 const settle = async (page) => {
   await page.evaluate(() => window.__leadline.whenIdle());
@@ -68,14 +96,16 @@ async function typeInto(page, selector, text) {
   await page.keyboard.type(text);
 }
 
-async function openAndCompare(page) {
-  await page.setInputFiles('#file-input', { name: 'made-up-alpha.edf', mimeType: 'application/octet-stream', buffer: edf });
+async function openAndCompare(page, buffer = edf, filtersOff = false) {
+  await page.setInputFiles('#file-input', { name: 'made-up-alpha.edf', mimeType: 'application/octet-stream', buffer });
   await ready(page);
+  if (filtersOff) await page.evaluate(() => window.__leadline.eeg.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0, order: 2, notchQ: 30 } }));
   if (await page.locator('#panel-open').isVisible()) {
     const pressed = await page.locator('#panel-open').getAttribute('aria-pressed');
     if (pressed !== 'true') await page.click('#panel-open');
   }
   await page.click('#tab-power');
+  await page.evaluate(() => { window.__powerChannelOptions = [...document.querySelectorAll('#power-channels option')].map((o) => o.textContent); });
   await page.click('#power-run');
   await page.evaluate(() => { window.__powerPointerStatus = document.getElementById('power-status').textContent; });
   await typeInto(page, '#za-start', '8');
@@ -118,6 +148,7 @@ try {
       method: document.querySelector('.power-method')?.textContent ?? '',
       quality: [...document.querySelectorAll('.power-note')].map((x) => x.textContent),
       zones: window.__leadline.state.powerZones,
+      channelOptions: window.__powerChannelOptions,
     };
   });
   const db = 10 * Math.log10(answer.b / answer.a);
@@ -131,6 +162,7 @@ try {
   check('the compare button answers a pointer press before the stretches are marked', /Mark stretch A and stretch B/.test(pointerStatus), pointerStatus);
   const invalid = await page.evaluate(() => window.__powerInvalid);
   check('invalid stretch times are named and marked on the input', !!invalid && invalid.endInvalid && /start before its end/.test(invalid.status), JSON.stringify(invalid));
+  check('trigger, status and non-voltage channels are not offered for band power', Array.isArray(answer.channelOptions) && answer.channelOptions.length === 1 && answer.channelOptions[0] === 'EEG Cz', JSON.stringify(answer.channelOptions));
   await page.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
   await settle(page);
   await page.screenshot({ path: join(out, 'power-desktop-light.png') });
@@ -163,6 +195,13 @@ try {
   await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
   cleanPageCheck('desktop power', page);
   await page.close();
+
+  const flatPage = await newPage({ width: 1280, height: 860 });
+  await openAndCompare(flatPage, flatEdf, true);
+  const flatDb = await flatPage.evaluate(() => [...document.querySelectorAll('.power-db')].map((x) => x.textContent));
+  check('a stretch with no power gives n/a instead of an infinite dB number', flatDb.length === 4 && flatDb.every((x) => !/∞/.test(x)) && flatDb[2] === 'n/a', JSON.stringify(flatDb));
+  cleanPageCheck('flat power', flatPage);
+  await flatPage.close();
 
   const dark = await newPage({ width: 1280, height: 860 }, 'dark');
   await openAndCompare(dark);

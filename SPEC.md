@@ -269,11 +269,12 @@ theta, alpha and beta are 0.5 to 4, 4 to 8, 8 to 13 and 13 to 30 Hz. Power is in
 over bin centres, with each edge in the band above it, so unequal stretch lengths are compared as mean power and
 never as sums over time. Relative power is the share of the measurable 0.5 to 30 Hz total. If Nyquist cuts a band,
 or no complete segment is usable, that number is absent rather than partly invented. Long stretches are read in
-chunks with overlap only to complete Welch segments. Segments touching recording gaps are left out and counted;
-seconds in gaps, exactly unchanged runs of at least about a second, and samples at a digital limit are disclosed.
-The current montage and display filters apply to both stretches, and the answer names them. Filters still run on
-each gap-free run separately. B/A is shown only as 10*log10 power ratio in dB, with no significance or diagnostic
-claim. The worker makes one comparison at a time: a newer one, or another file, stops the one before.
+chunks with overlap only to complete Welch segments. Segments touching recording gaps or the settling part at the start of a filtered gap-free run are left out and
+counted; seconds in gaps and filter settling, exactly unchanged runs of at least about a second, and samples at a
+digital limit are disclosed. The channel picker is limited to EEG and EOG voltage channels. The current montage and
+display filters apply to both stretches, and the answer names them. Filters still run on each gap-free run
+separately. B/A is shown only as 10*log10 power ratio in dB, absent when either side has no power, with no
+significance or diagnostic claim. The worker makes one comparison at a time: a newer one, or another file, stops the one before.
 
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration

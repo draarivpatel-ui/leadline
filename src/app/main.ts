@@ -952,6 +952,7 @@ function fillPowerChannels(firstEeg: number) {
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
   S.channels.forEach((c, i) => {
+    if (c.kind === 'other' || !/V$/i.test(c.unit.trim())) return;
     const o = document.createElement('option');
     o.value = String(i);
     o.textContent = shown(c.label);
@@ -963,8 +964,8 @@ function fillPowerChannels(firstEeg: number) {
     o.selected = prev.has(Number(o.value));
     any ||= o.selected;
   }
-  if (!any && sel.options.length) sel.options[Math.max(0, firstEeg)].selected = true;
-  sel.size = Math.min(8, Math.max(2, S.channels.length));
+  if (!any && sel.options.length) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
+  sel.size = Math.min(8, Math.max(2, sel.options.length));
 }
 
 function powerZoneMarks() {
@@ -1126,8 +1127,7 @@ function fmtDb(v: number) {
 
 function powerDiffDb(a: number, b: number) {
   if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b < 0) return Number.NaN;
-  if (a === 0) return b === 0 ? Number.NaN : Infinity;
-  if (b === 0) return -Infinity;
+  if (a === 0 || b === 0) return Number.NaN;
   return 10 * Math.log10(b / a);
 }
 
@@ -1149,6 +1149,8 @@ function zoneQualityText(label: string, z: BandPowerResult['channels'][number]['
   else if (z.validFrames === 0) bits.push('no complete segment usable');
   else bits.push(`${plural(z.validFrames, 'complete segment')} averaged`);
   if (z.gappedFrames) bits.push(`${plural(z.gappedFrames, 'segment')} left out at gaps`);
+  if (z.settlingFrames) bits.push(`${plural(z.settlingFrames, 'segment')} left out in filter settling`);
+  if (z.settlingSeconds > 0.0005) bits.push(`${fmtSeconds(z.settlingSeconds)} s of filter settling`);
   if (z.gapSeconds > 0.0005) bits.push(`${fmtSeconds(z.gapSeconds)} s in recording gaps`);
   if (z.flatSeconds > 0.0005) bits.push(`${fmtSeconds(z.flatSeconds)} s unchanged`);
   if (z.clippedSeconds > 0.0005) bits.push(`${fmtSeconds(z.clippedSeconds)} s at a digital limit`);

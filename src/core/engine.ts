@@ -174,6 +174,10 @@ export interface BandPowerZoneResult {
   validFrames: number;
   /** Complete segments left out because they touched a recording gap or another NaN. */
   gappedFrames: number;
+  /** Complete segments left out because they touched the settling part of a filter run. */
+  settlingFrames: number;
+  /** Seconds of the requested stretch inside the settling part of a filter run. */
+  settlingSeconds: number;
   /** Seconds of the requested stretch where the recording itself has a gap. */
   gapSeconds: number;
   /** Seconds in unchanged runs of at least one second in the derived signal before filtering. */
@@ -480,6 +484,8 @@ export class Engine {
     const start = Math.max(0, z.start);
     const end = Math.min(this.rec.duration, z.start + z.duration);
     const quality = newQuality(fs);
+    const settle = filtered && chain ? chain.margin : 0;
+    let settlingFrames = 0;
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const advance = (framesPerChunk * step) / fs;
     let since = now();
@@ -499,7 +505,10 @@ export class Engine {
       for (let k = 0; k < count; k++) {
         const first = i0 + k * step;
         while (gap < breaks.length && breaks[gap] <= first) gap++;
+        const frameStart = t0 + first / fs;
+        const frameEnd = frameStart + nperseg / fs;
         if (gap < breaks.length && breaks[gap] < first + nperseg) acc.skip();
+        else if (touchesFilterSettling(this.rec.segments, frameStart, frameEnd, settle)) settlingFrames++;
         else acc.add(x, first);
       }
       // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
@@ -513,13 +522,15 @@ export class Engine {
     const mean = acc.mean();
     const bands = bandPowerValues(acc.freqs, mean, fs / 2);
     const totalPower = bands.every((b) => b.complete && Number.isFinite(b.absolute)) ? bands.reduce((sum, b) => sum + b.absolute, 0) : Number.NaN;
-    const framesTried = acc.validFrames + acc.badFrames;
+    const framesTried = acc.validFrames + acc.badFrames + settlingFrames;
     return {
       start,
       duration: Math.max(0, end - start),
       tooShort: framesTried === 0,
       validFrames: acc.validFrames,
       gappedFrames: acc.badFrames,
+      settlingFrames,
+      settlingSeconds: filterSettlingSeconds(this.rec.segments, start, end, settle),
       gapSeconds: gapSeconds(this.rec.segments, start, end),
       flatSeconds: quality.flatSamples / fs,
       clippedSeconds: quality.clippedSamples / fs,
@@ -749,6 +760,27 @@ function filterRuns(stages: Sos[], xs: (Float32Array | Float64Array)[], breaks: 
   const ys = xs.map((x) => new Float64Array(x.length).fill(Number.NaN));
   for (const [i, j] of runs[0]) applyChainAll(stages, xs.map((x) => x.subarray(i, j))).forEach((y, k) => ys[k].set(y, i));
   return ys;
+}
+
+/** True when a Welch frame touches the settling part at the start of a contiguous filtered run. */
+function touchesFilterSettling(segments: Segment[], frameStart: number, frameEnd: number, settle: number): boolean {
+  if (!(settle > 0)) return false;
+  return segments.some((s) => {
+    const end = Math.min(s.end, s.start + settle);
+    return frameStart < end - 1e-9 && frameEnd > s.start + 1e-9;
+  });
+}
+
+/** Seconds of [start, end) inside the settling part at the start of a contiguous filtered run. */
+function filterSettlingSeconds(segments: Segment[], start: number, end: number, settle: number): number {
+  if (!(settle > 0)) return 0;
+  let seconds = 0;
+  for (const s of segments) {
+    const a = Math.max(start, s.start);
+    const b = Math.min(end, s.end, s.start + settle);
+    if (b > a) seconds += b - a;
+  }
+  return seconds;
 }
 
 /** First and one past the last sample of each run without a gap. */
