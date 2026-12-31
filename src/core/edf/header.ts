@@ -302,7 +302,8 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       const largest = Math.max(Math.abs(atMin), Math.abs(atMax));
       const spacing = float32Spacing(largest);
       const beyond = !Number.isFinite(Math.fround(atMin)) || !Number.isFinite(Math.fround(atMax));
-      if (beyond || (Math.abs(bitValue) > 0 && spacing > 0 && Math.abs(bitValue) < spacing / 2)) unrepresentable.push(`${i + 1} (${label || 'no label'})`);
+      const underflow = largest > 0 && Math.fround(atMin) === 0 && Math.fround(atMax) === 0;
+      if (beyond || underflow || (Math.abs(bitValue) > 0 && spacing > 0 && Math.abs(bitValue) < spacing / 2)) unrepresentable.push(`${i + 1} (${label || 'no label'})`);
     }
     signals.push({
       index: i,
