@@ -173,41 +173,16 @@ export class EdfRecording {
         }
         if (gaps > 0) warnings.push(`The file is marked continuous (${header.variant}) but ${gaps} record boundaries are not contiguous; the recorded start times are used.`);
       }
-      const smallCandidates: number[] = [];
+      let smallCandidates: number[] | null = null;
       for (let r = 1; r < n; r++) {
         const size = Math.abs(onsets[r] - (onsets[r - 1] + header.recordDuration));
-        if (size > 1e-5 && size <= eps) smallCandidates.push(r);
+        if (size > 1e-5 && size <= eps) (smallCandidates ??= []).push(r);
       }
       let smallStarts = 0;
       let overlapStarts = 0;
       let largestStart = 0;
-      if (smallCandidates.length > 0) {
-        // The written precision matters only when a boundary is a candidate, so the common exact open does not scan for it.
-        const needed = new Uint8Array(n);
-        for (const r of smallCandidates) {
-          needed[r - 1] = 1;
-          needed[r] = 1;
-        }
-        const quantums = new Float64Array(n);
-        const first = annSignals[0];
-        const firstEnd = first.byteOffset + first.samplesPerRecord * header.bytesPerSample;
-        let at = 0;
-        while (at < n) {
-          while (at < n && !needed[at]) at++;
-          if (at >= n) break;
-          const start = at;
-          while (at < n && needed[at]) at++;
-          const end = at;
-          const part = { from: first.byteOffset, end: firstEnd };
-          let rr = start;
-          for await (const bytes of readAhead(bulk, recordRanges(header, start, end, perRead, [part]))) {
-            const count = Math.min(perRead, end - rr);
-            for (let k = 0; k < count; k++) {
-              quantums[rr + k] = timekeepingQuantum(bytes.subarray(k * size, k * size + firstEnd - first.byteOffset));
-            }
-            rr += count;
-          }
-        }
+      if (smallCandidates) {
+        const quantums = await onsetQuantumsFor(bulk, header, perRead, smallCandidates);
         for (const r of smallCandidates) {
           const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
           const size = Math.abs(off);
@@ -446,6 +421,37 @@ export function decodeDigital(bytes: Uint8Array, h: EdfHeader, s: SignalHeader, 
     for (let j = 0; j < spr; j++) out[r * spr + j] = sampleAt(view, j, h.bytesPerSample);
   }
   return out;
+}
+
+async function onsetQuantumsFor(bulk: ByteSource, header: EdfHeader, perRead: number, candidates: number[]): Promise<Float64Array> {
+  const n = header.recordCount;
+  const needed = new Uint8Array(n);
+  for (const r of candidates) {
+    needed[r - 1] = 1;
+    needed[r] = 1;
+  }
+  const quantums = new Float64Array(n);
+  const first = header.signals.find((s) => s.isAnnotation)!;
+  const firstEnd = first.byteOffset + first.samplesPerRecord * header.bytesPerSample;
+  const size = header.recordBytes;
+  let at = 0;
+  while (at < n) {
+    while (at < n && !needed[at]) at++;
+    if (at >= n) break;
+    const start = at;
+    while (at < n && needed[at]) at++;
+    const end = at;
+    const part = { from: first.byteOffset, end: firstEnd };
+    let rr = start;
+    for await (const bytes of readAhead(bulk, recordRanges(header, start, end, perRead, [part]))) {
+      const count = Math.min(perRead, end - rr);
+      for (let k = 0; k < count; k++) {
+        quantums[rr + k] = timekeepingQuantum(bytes.subarray(k * size, k * size + firstEnd - first.byteOffset));
+      }
+      rr += count;
+    }
+  }
+  return quantums;
 }
 
 function timekeepingQuantum(bytes: Uint8Array): number {
