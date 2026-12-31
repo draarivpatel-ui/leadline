@@ -75,6 +75,14 @@ function statusOnlyEdf() {
   ], 24, () => 0);
 }
 
+/** A made-up file whose only EEG voltage channel is too slow for this comparison. */
+function slowEegEdf() {
+  return makeEdf([
+    { label: 'EEG Cz', unit: 'uV', spr: 20, active: true },
+    { label: 'Status', unit: '', spr: 1, active: false },
+  ], 24, () => 20);
+}
+
 async function newPage(viewport, colorScheme = 'light') {
   const ctx = await browser.newContext({ viewport, deviceScaleFactor: 1, reducedMotion: 'reduce', colorScheme });
   const page = await ctx.newPage();
@@ -95,6 +103,7 @@ async function newPage(viewport, colorScheme = 'light') {
 const edf = alphaStepEdf();
 const flatEdf = flatStepEdf();
 const statusEdf = statusOnlyEdf();
+const slowEdf = slowEegEdf();
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 30000 });
 const settle = async (page) => {
   await page.evaluate(() => window.__leadline.whenIdle());
@@ -227,9 +236,26 @@ try {
     text: document.getElementById('power-empty')?.textContent ?? '',
     hidden: document.getElementById('power-empty')?.hidden ?? true,
   }));
-  check('a file with no EEG or EOG voltage channel says why the list is empty', emptyPicker.options === 0 && !emptyPicker.hidden && emptyPicker.text === 'No EEG or EOG channel with a voltage unit in this file.', JSON.stringify(emptyPicker));
+  check('a file with no EEG or EOG voltage channel says why the list is empty', emptyPicker.options === 0 && !emptyPicker.hidden && emptyPicker.text === 'This file has no EEG or EOG channel this comparison can use.', JSON.stringify(emptyPicker));
   cleanPageCheck('empty power picker', emptyPage);
   await emptyPage.close();
+
+  const slowPage = await newPage({ width: 1280, height: 860 });
+  await slowPage.setInputFiles('#file-input', { name: 'made-up-slow-eeg.edf', mimeType: 'application/octet-stream', buffer: slowEdf });
+  await ready(slowPage);
+  if (await slowPage.locator('#panel-open').isVisible()) {
+    const pressed = await slowPage.locator('#panel-open').getAttribute('aria-pressed');
+    if (pressed !== 'true') await slowPage.click('#panel-open');
+  }
+  await slowPage.click('#tab-power');
+  const slowPicker = await slowPage.evaluate(() => ({
+    options: document.querySelectorAll('#power-channels option').length,
+    text: document.getElementById('power-empty')?.textContent ?? '',
+    hidden: document.getElementById('power-empty')?.hidden ?? true,
+  }));
+  check('a too slow EEG voltage channel gets the same honest empty-list sentence', slowPicker.options === 0 && !slowPicker.hidden && slowPicker.text === 'This file has no EEG or EOG channel this comparison can use.', JSON.stringify(slowPicker));
+  cleanPageCheck('slow power picker', slowPage);
+  await slowPage.close();
 
   const dark = await newPage({ width: 1280, height: 860 }, 'dark');
   await openAndCompare(dark);
