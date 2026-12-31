@@ -176,19 +176,31 @@ export class EdfRecording {
       }
       let smallStarts = 0;
       let overlapStarts = 0;
+      let hiddenSamples = 0;
       let largestStart = 0;
       for (let r = 1; r < n; r++) {
         const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
         const size = Math.abs(off);
         if (size > TIMING_WRITE_TOLERANCE && size <= eps) {
           smallStarts++;
-          if (off < 0) overlapStarts++;
+          if (off < 0) {
+            overlapStarts++;
+            for (const s of header.signals) {
+              if (!isOrdinary(s) || s.sampleRate <= 0) continue;
+              const before = Math.round((onsets[r - 1] - onsets[0]) * s.sampleRate) + s.samplesPerRecord;
+              const start = Math.round((onsets[r] - onsets[0]) * s.sampleRate);
+              hiddenSamples += Math.max(0, before - start);
+            }
+          }
           largestStart = Math.max(largestStart, size);
         }
       }
       if (smallStarts > 0) {
         let warning = `${smallStarts} record ${smallStarts === 1 ? 'start is' : 'starts are'} off by at most ${secondsText(largestStart)} s; the records stay one continuous run.`;
-        if (overlapStarts > 0) warning += ` ${overlapStarts} of these starts overlap${overlapStarts === 1 ? 's' : ''} the previous record, so some earlier samples are not shown.`;
+        if (overlapStarts > 0) {
+          warning += ` ${overlapStarts} of these starts overlap${overlapStarts === 1 ? 's' : ''} the previous record`;
+          warning += hiddenSamples > 0 ? `, so ${hiddenSamples} recorded ${hiddenSamples === 1 ? 'sample is' : 'samples are'} not shown.` : '.';
+        }
         warnings.push(warning);
       }
       for (let r = 1; r < n; r++) {
