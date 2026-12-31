@@ -898,6 +898,11 @@ function scanQuality(q: QualityState, row: DerivedRow, from: number, to: number)
     }
     if (clipped) q.clippedSamples++;
   }
+  while (nextBreak < row.breaks.length && row.breaks[nextBreak] <= to) {
+    q.flatValue = Number.NaN;
+    q.flatRun = 0;
+    nextBreak++;
+  }
 }
 
 /** Seconds inside [start, end) where the recording has no data, from its segment list. */
