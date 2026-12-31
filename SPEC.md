@@ -17,7 +17,7 @@ source below was opened and read on 2026-11-16 except where another date is name
 | BDF+ description, https://www.teuniz.net/edfbrowser/bdfplus%20format%20description.html | `BDF+C` / `BDF+D`, `BDF Annotations` label, annotation digital range -8388608..8388607 (the edfplus.info BDF+ page returns 404) |
 | pyEDFlib 0.1.42 (BSD-3-Clause), wraps EDFlib (C) | Reference reader for tests: physical = bitValue * (offset + digital), offset = pmax / bitValue - dmax |
 | MNE-Python 1.8.0 (BSD-3-Clause), `mne/io/edf/edf.py` | Second reference. Reads TALs with a regex, converts to volts, resamples lower-rate channels to the highest rate |
-| SciPy 1.13.1 documentation and behaviour (`butter`, `iirnotch`, `sosfiltfilt`, `filtfilt`, `sosfilt_zi`, `spectrogram`) | The exact filter and spectrogram definitions the engine reproduces |
+| SciPy 1.13.1 documentation and behaviour (`butter`, `iirnotch`, `sosfiltfilt`, `filtfilt`, `sosfilt_zi`, `spectrogram`, `welch`) | The exact filter and spectral definitions the engine reproduces |
 | edfcore 0.6.325 (MIT), https://github.com/tayal-sarthak/edfcore | Independent TypeScript reader used only as a test oracle (dev dependency) |
 | EDFbrowser (GPL-3) by Teunis van Beelen | Behaviour reference only (its test files). No code read or copied, because GPL code cannot go into an MIT repo |
 
@@ -188,8 +188,8 @@ All filters are zero phase (forward and backward), because a viewer must not shi
 
 Which channels are filtered. The display filters are for EEG, so each derivation has a kind
 (`src/core/montage.ts`, `channelKind`), and the chain is chosen by rate and kind:
-- `other`, drawn exactly as recorded: a unit that is not a voltage (degC, %, bpm, Boolean, empty; the test is `/V$/i`, so uV, uv, UV and µV
-  are all voltages),
+- `other`, drawn exactly as recorded: a unit that is not a voltage (degC, %, bpm, Boolean, empty; the test is
+  `/v$|volts?$/i`, so uV, uv, UV, µV and volt words such as microvolt are voltages),
   a rate below 32 Hz, or a label that starts with a non-EEG EDF+ standard-text type or common PSG name as a whole
   word (ECG, EKG, EMG, Resp, Temp, Event, SaO2, SpO2, Pleth, Status and others), after a leading `EEG ` is
   stripped (TUH `EEG EKG1-REF` is `other`). `skippedFilters` then holds
@@ -262,6 +262,24 @@ column count. Segments that touch a gap are NaN. Where 256 KB or more lie betwee
 not read. The work is done in short steps, and windows are answered between them. The worker makes one
 spectrogram at a time: a newer one, or another file, stops the one before.
 
+Band power: two stretches, typed in seconds (other text, such as 1:02:03, is refused and never read as another
+number), are compared with Welch's method on the same density machinery as the
+spectrogram, not a second transform. The default segment is 4 s with 50 percent overlap, a periodic Hann window
+and segment-mean removal. Linear power spectral densities are averaged, never their dB values. Delta, theta,
+alpha and beta are 0.5 to 4, 4 to 8, 8 to 13 and 13 to 30 Hz. Power is integrated by the rectangular rule over
+bin centres with lower band edges included, so unequal lengths are compared as mean power, never time sums. Relative power is
+the share of the measurable 0.5 to 30 Hz total. If Nyquist cuts a band or no complete segment is usable, that
+number is absent, not partly invented. Long stretches are read in overlapping chunks only to complete Welch
+segments. Gap-touching Welch segments count at gaps. Settling-touching segments at either end of a filtered
+gap-free run share one filter-settling count; one touching both counts once, at the gap. Forward gaps split those
+runs; backward onset overlaps do not, matching the filter. Gap and settling seconds, exact unchanged runs of at
+least about a second, and samples at a digital limit are disclosed. When the 120 s margin cap can cut settling,
+the quality line says so. The picker is limited to usable EEG and EOG voltage channels; an empty picker says
+"This file has no EEG or EOG channel this comparison can use." The montage and display filters apply to both
+stretches and are named. Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
+absent when either side has no power, with no significance or diagnostic claim. The worker runs one comparison
+at a time; a newer comparison or another file stops the one before.
+
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
 lasts until the next stage annotation.
@@ -287,6 +305,11 @@ The README (Tested against) has the exact commands and counts. Summary:
 - 12 malformed files: each fails with its expected code or opens with a warning; none hangs.
 - Filters and spectrogram: equal to SciPy to 1e-9 relative on real EEG (5 Butterworth designs including odd
   orders, two notches, the full chain, three spectrogram settings).
+- Band power: made-up sine, noise, drift, step, flat, clipped and mixed-rate signals are compared with SciPy
+  `welch` and MNE `psd_array_welch` using the same window, overlap, detrending and mean averaging. SciPy and MNE
+  agree exactly in the proof run; Leadline is within 5.5e-12 absolute and 4.6e-13 relative. Gap framing, chunk
+  boundaries, short stretches, clipping, flat runs, filter settling at recording starts and ends and around gaps,
+  backward onset overlaps, margin capping, Nyquist-incomplete bands and cancellation have synthetic engine tests.
 
 ## 8. Limits
 

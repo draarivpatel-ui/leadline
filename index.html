@@ -117,6 +117,7 @@
         <aside class="panel" id="panel" aria-label="Recording details">
           <div class="tabs" role="tablist">
             <button role="tab" type="button" id="tab-ann" aria-selected="true" aria-controls="pane-ann">Annotations <span class="count" id="ann-count">0</span></button>
+            <button role="tab" type="button" id="tab-power" aria-selected="false" aria-controls="pane-power">Power</button>
             <button role="tab" type="button" id="tab-file" aria-selected="false" aria-controls="pane-file">File</button>
             <button class="btn btn-icon panel-close" type="button" id="panel-close" aria-label="Hide details"><svg class="ic" aria-hidden="true"><use href="#i-close" /></svg></button>
           </div>
@@ -130,6 +131,32 @@
               <button class="btn" type="button" id="ann-next">Next</button>
             </div>
             <ol class="ann-list" id="ann-list"></ol>
+          </div>
+          <div class="pane" id="pane-power" role="tabpanel" aria-labelledby="tab-power" hidden>
+            <div class="power-zones">
+              <fieldset class="zone-inputs">
+                <legend>Stretch A</legend>
+                <div class="zone-times">
+                  <label><span>Start (s)</span><input id="za-start" type="text" inputmode="decimal" autocomplete="off" /></label>
+                  <label><span>End (s)</span><input id="za-end" type="text" inputmode="decimal" autocomplete="off" /></label>
+                </div>
+              </fieldset>
+              <fieldset class="zone-inputs">
+                <legend>Stretch B</legend>
+                <div class="zone-times">
+                  <label><span>Start (s)</span><input id="zb-start" type="text" inputmode="decimal" autocomplete="off" /></label>
+                  <label><span>End (s)</span><input id="zb-end" type="text" inputmode="decimal" autocomplete="off" /></label>
+                </div>
+              </fieldset>
+            </div>
+            <label class="field power-channel-field"><span>Channels</span><select id="power-channels" multiple size="6"></select></label>
+            <p class="power-status" id="power-empty" hidden>This file has no EEG or EOG channel this comparison can use.</p>
+            <div class="power-actions">
+              <button class="btn btn-primary" type="button" id="power-run">Compare</button>
+              <button class="btn" type="button" id="power-cancel" hidden>Stop</button>
+            </div>
+            <p class="power-status" id="power-status" role="status"></p>
+            <div class="power-results" id="power-results"></div>
           </div>
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
             <dl class="facts" id="facts"></dl>

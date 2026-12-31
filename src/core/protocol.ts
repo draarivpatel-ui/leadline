@@ -1,12 +1,13 @@
 /** Messages between the page and the engine Worker. */
 import type { Engine } from './engine';
 
-export type EngineMethod = 'info' | 'getSettings' | 'setSettings' | 'channels' | 'annotations' | 'addAnnotationFile' | 'hypnogram' | 'readWindow' | 'spectrogram' | 'scanStatusTriggers';
+export type EngineMethod = 'info' | 'getSettings' | 'setSettings' | 'channels' | 'annotations' | 'addAnnotationFile' | 'hypnogram' | 'readWindow' | 'bandPower' | 'spectrogram' | 'scanStatusTriggers';
 
 export type Request =
   | { id: number; type: 'open'; file: Blob; name: string; allowTruncated?: boolean; requireSignals?: boolean }
   | { id: number; type: 'call'; method: EngineMethod; args: unknown[] }
-  | { id: number; type: 'close' };
+  | { id: number; type: 'close' }
+  | { id: number; type: 'cancelBandPower' };
 
 export type Response =
   | { id: number; ok: true; value: unknown }

@@ -13,6 +13,13 @@ function stopSpectrogram(): AbortSignal {
   making = new AbortController();
   return making.signal;
 }
+/** Stops the A/B band-power comparison that is under way. A newer one, or another file, takes its place. */
+let powering = new AbortController();
+function stopBandPower(): AbortSignal {
+  powering.abort();
+  powering = new AbortController();
+  return powering.signal;
+}
 /** Stops the Status scan that is under way. A newer scan, or another file, takes its place. */
 let scanning = new AbortController();
 function stopStatusScan(): AbortSignal {
@@ -46,18 +53,23 @@ scope.onmessage = async (ev: MessageEvent<Request>) => {
         onProgress: (p) => reply({ id: req.id, progress: p }),
       });
       stopSpectrogram();
+      stopBandPower();
       stopStatusScan();
       reply({ id: req.id, ok: true, value: engine.info() });
     } else if (req.type === 'close') {
       engine = null;
       stopSpectrogram();
+      stopBandPower();
       stopStatusScan();
+      reply({ id: req.id, ok: true, value: null });
+    } else if (req.type === 'cancelBandPower') {
+      powering.abort();
       reply({ id: req.id, ok: true, value: null });
     } else {
       if (!engine) throw new Error('No recording is open.');
       const fn = (engine as any)[req.method] as (...a: unknown[]) => unknown;
       if (typeof fn !== 'function') throw new Error(`Unknown method ${req.method}.`);
-      const args = req.method === 'spectrogram' ? [req.args[0], stopSpectrogram()] : req.method === 'scanStatusTriggers' ? [stopStatusScan()] : req.args;
+      const args = req.method === 'spectrogram' ? [req.args[0], stopSpectrogram()] : req.method === 'bandPower' ? [req.args[0], stopBandPower()] : req.method === 'scanStatusTriggers' ? [stopStatusScan()] : req.args;
       const value = await fn.apply(engine, args);
       reply({ id: req.id, ok: true, value }, transferables(value));
     }

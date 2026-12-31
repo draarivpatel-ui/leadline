@@ -1,6 +1,6 @@
 /** Makes the PNG figure of the open view. Data drawing uses the same canvas functions as the screen. */
 import type { AnnotationItem, Hypnogram, SpectrogramTile } from '../core/index';
-import { drawDepth, drawSpectrogram, drawTraces, type Palette, type TraceLayout, type TraceScene } from './render';
+import { drawDepth, drawSpectrogram, drawTraces, type Palette, type PowerZoneMark, type TraceLayout, type TraceScene } from './render';
 import { chooseTickStep, traceGridStep, traceMinorGridStep } from './ticks';
 import { clockTimeAt, hms } from './time';
 
@@ -40,6 +40,7 @@ export interface FigureInput {
   view: { start: number; duration: number };
   hyp: Hypnogram | null;
   marks: AnnotationItem[];
+  zones?: PowerZoneMark[];
   spec: SpectrogramTile | null;
   specImage: HTMLCanvasElement | null;
   palette: Palette;
@@ -396,7 +397,7 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   if (depthRect.height > 0) {
     ctx.save();
     ctx.translate(labelsW, chartY);
-    drawDepth(ctx, traceW, depthRect.height, input.duration, input.hyp, input.marks, input.view, P);
+    drawDepth(ctx, traceW, depthRect.height, input.duration, input.hyp, input.marks, input.view, P, input.zones ?? []);
     ctx.restore();
   }
   if (specRect.height > 0) {

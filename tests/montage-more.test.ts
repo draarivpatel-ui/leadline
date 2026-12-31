@@ -253,3 +253,14 @@ describe('a part of a lettered cap', () => {
     expect(await averages(['C1', 'C2', 'C3', 'C4', 'C5', 'C6', 'C7', 'B1', 'D1', 'E1'])).toBe(6);
   });
 });
+
+
+describe('voltage units for channel kind', () => {
+  it('counts written-out microvolt units as voltage', () => {
+    for (const unit of ['uV', 'µV', 'mV', 'uVolt', 'microvolt', 'microvolts']) {
+      expect(isEegLike({ unit, sampleRate: 200 }), unit).toBe(true);
+    }
+    expect(channelKind('Cz', 'microvolt', 200)).toBe('eeg');
+    expect(isEegLike({ unit: '', sampleRate: 200 })).toBe(false);
+  });
+});

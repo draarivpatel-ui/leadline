@@ -55,7 +55,7 @@ const ALIAS: Record<string, string> = { T7: 'T3', T8: 'T4', P7: 'T5', P8: 'T6' }
  * disagree about which rows are EEG-like.
  */
 export function isEegLike(c: { unit: string; sampleRate: number }): boolean {
-  return /V$/i.test(c.unit.trim()) && c.sampleRate >= 32;
+  return /v$|volts?$/i.test(c.unit.trim()) && c.sampleRate >= 32;
 }
 
 /**

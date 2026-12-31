@@ -29,6 +29,7 @@ class Control extends EventTarget {
   classList = { add() {}, remove() {}, toggle() {} };
   append(...items: Control[]) { this.options.push(...items); }
   setAttribute() {}
+  removeAttribute() {}
   closest(selector: string) { return selector === 'label' ? this : null; }
   getBoundingClientRect() { return { left: 0, width: this.clientWidth }; }
   setPointerCapture() {}
