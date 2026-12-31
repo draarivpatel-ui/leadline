@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { EdfRecording } from '../src/core/edf/recording';
 import { bytesSource } from '../src/core/edf/source';
+import { annotationSignal, eegSignal, synthSource } from './synth';
 
 const field = (s: string, w: number) => s.padEnd(w, ' ').slice(0, w);
 
@@ -49,6 +50,24 @@ describe('record durations rounded by the 8-character field', () => {
         expect(values.slice(0, 80), `${dur} at ${gridAt}`).toEqual(Array.from(plain.data).slice(0, 80));
       }
     }
+  });
+
+  it('warns once about record starts that are off by less than half a sample', async () => {
+    const records = Array.from({ length: 10 }, () => new Array(128).fill(0));
+    for (const [step, overlap] of [[0.003, false], [-0.003, true]] as const) {
+      const tals = annotationSignal(Array.from({ length: 10 }, (_, r) => `+${(r * (1 + step)).toFixed(7)}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', recordCount: 10, records: 10, recordDuration: 1, signals: [eegSignal(128, records), tals] }));
+      expect(rec.segments.length).toBe(1);
+      const warnings = rec.warnings.filter((w) => w.includes('record starts are off'));
+      expect(warnings.length).toBe(1);
+      expect(warnings[0]).toContain('9 record starts are off by at most 0.003 s');
+      expect(warnings[0].includes('overlap the previous record')).toBe(overlap);
+    }
+  });
+
+  it('does not warn about the last digits of rounded record durations', async () => {
+    const rec = await EdfRecording.open(bytesSource(edfPlus('0.033333', 90)));
+    expect(rec.warnings.filter((w) => w.includes('record starts are off'))).toEqual([]);
   });
 
   it('a real gap of one record is still a gap', async () => {
