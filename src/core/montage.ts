@@ -209,18 +209,19 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   for (const key of new Set(montageElectrodes.flatMap(([, list]) => list.map(keyOf)))) {
     fitCount.set(key, montageElectrodes.filter(([, list]) => list.some((v) => keyOf(v) === key)).length);
   }
+  const fitsMontage = (electrode: string, hit: { s: SignalHeader; reference: string }) => {
+    if (EAR.test(electrode)) return false;
+    const key = keyOf(hit);
+    if ((fitCount.get(key) ?? 0) >= 3) return true;
+    return DOUBLE_BANANA.some(([a, b]) => {
+      const other = a === electrode ? b : b === electrode ? a : null;
+      return other !== null && (candidates.get(other) ?? []).some((v) => keyOf(v) === key);
+    });
+  };
   const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
   const duplicateLeads: { s: SignalHeader }[] = [];
   for (const [electrode, list] of candidates) {
-    let best = list[0];
-    let bestFit = -1;
-    for (const hit of list) {
-      const fit = EAR.test(electrode) ? 0 : (fitCount.get(keyOf(hit)) ?? 0);
-      if (fit > bestFit) {
-        best = hit;
-        bestFit = fit;
-      }
-    }
+    const best = list.find((hit) => fitsMontage(electrode, hit)) ?? list[0];
     byElectrode.set(electrode, best);
     for (const hit of list) if (hit !== best) duplicateLeads.push(hit);
   }
