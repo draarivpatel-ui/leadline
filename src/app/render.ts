@@ -78,6 +78,8 @@ export interface TraceScene {
   gain: number;
   /** Channels clipped to their own row (slow, non-EEG signals). */
   tight?: boolean[];
+  /** Channels at a chosen sensitivity: a tall wave runs over the rows beside it, as on paper, and is never cut. */
+  fixed?: boolean[];
   grid: number;
   annotations: AnnotationItem[];
   cursorX: number | null;
@@ -159,8 +161,11 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
     const y = (v: number) => mid + sign * (v - off) * k;
     ctx.save();
     ctx.beginPath();
-    const reach = S.tight?.[r] ? 1 : 1.6;
-    ctx.rect(0, mid - half * reach, L.width, half * reach * 2);
+    if (S.fixed?.[r]) ctx.rect(0, 0, L.width, H);
+    else {
+      const reach = S.tight?.[r] ? 1 : 1.6;
+      ctx.rect(0, mid - half * reach, L.width, half * reach * 2);
+    }
     ctx.clip();
     ctx.beginPath();
     if (c.mode === 'minmax') {

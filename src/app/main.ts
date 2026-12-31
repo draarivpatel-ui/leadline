@@ -805,6 +805,7 @@ function currentTraceScene() {
     offsets: S.offsets,
     gain: S.gain,
     tight: S.tight,
+    fixed: win.channels.map((c) => Number.isFinite(fixedScaleFor(c))),
     grid: S.grid,
     annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
     cursorX: S.cursorX,
