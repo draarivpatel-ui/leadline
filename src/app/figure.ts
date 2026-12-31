@@ -117,7 +117,35 @@ function ellipsize(ctx: CanvasRenderingContext2D, text: string, width: number): 
 function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
   const lines: string[] = [];
   let line = '';
+  const longParts = (word: string): string[] => {
+    const parts: string[] = [];
+    let rest = word;
+    while (rest && ctx.measureText(rest).width > width) {
+      let lo = 0;
+      let hi = rest.length;
+      while (lo < hi) {
+        const mid = Math.ceil((lo + hi) / 2);
+        if (ctx.measureText(rest.slice(0, mid)).width <= width) lo = mid;
+        else hi = mid - 1;
+      }
+      const take = Math.max(1, lo);
+      parts.push(rest.slice(0, take));
+      rest = rest.slice(take);
+    }
+    if (rest) parts.push(rest);
+    return parts;
+  };
   for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (ctx.measureText(word).width > width) {
+      if (line) {
+        lines.push(line);
+        line = '';
+      }
+      const parts = longParts(word);
+      lines.push(...parts.slice(0, -1));
+      line = parts[parts.length - 1] ?? '';
+      continue;
+    }
     const next = line ? `${line} ${word}` : word;
     if (!line || ctx.measureText(next).width <= width) line = next;
     else {
@@ -338,9 +366,12 @@ function wrapFacts(input: FigureInput, width: number, line: string): { font: str
   }
   const lines: string[] = [];
   for (const fact of line.split(' · ')) {
-    const joined = lines.length ? `${lines[lines.length - 1]} · ${fact}` : fact;
-    if (lines.length && fits(joined)) lines[lines.length - 1] = joined;
-    else lines.push(fact);
+    const parts = wrapText(ctx, fact, maxWidth);
+    parts.forEach((part, i) => {
+      const joined = lines.length ? `${lines[lines.length - 1]} · ${part}` : part;
+      if (i === 0 && lines.length && fits(joined)) lines[lines.length - 1] = joined;
+      else lines.push(part);
+    });
   }
   return { font: ctx.font, lines };
 }
