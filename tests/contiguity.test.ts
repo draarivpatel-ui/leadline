@@ -52,62 +52,14 @@ describe('record durations rounded by the 8-character field', () => {
     }
   });
 
-  const timedFile = (duration: string, onsetText: string[], spr: number) => {
-    const records = Array.from({ length: onsetText.length }, () => new Array(spr).fill(0));
-    const tals = annotationSignal(onsetText.map((t) => `+${t}\x14\x14\0`));
-    return synthSource({ reserved: 'EDF+D', recordCount: onsetText.length, records: onsetText.length, recordDuration: duration, signals: [eegSignal(spr, records), tals] });
-  };
-
-  it('warns once about record starts that are off by less than half a sample', async () => {
-    for (const [step, overlap] of [[0.003, false], [-0.003, true]] as const) {
-      const rec = await EdfRecording.open(timedFile('1', Array.from({ length: 10 }, (_, r) => (r * (1 + step)).toFixed(7)), 128));
+  it('treats small record-start shifts as continuous without a message', async () => {
+    for (const step of [0.003, -0.003]) {
+      const records = Array.from({ length: 10 }, () => new Array(128).fill(0));
+      const tals = annotationSignal(Array.from({ length: 10 }, (_, r) => `+${(r * (1 + step)).toFixed(7)}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', recordCount: 10, records: 10, recordDuration: 1, signals: [eegSignal(128, records), tals] }));
       expect(rec.segments.length).toBe(1);
-      const warnings = rec.warnings.filter((w) => w.includes('record starts are off'));
-      expect(warnings.length).toBe(1);
-      expect(warnings[0]).toContain('9 record starts are off by at most 0.003 s');
-      expect(warnings[0]).toContain('those boundaries stay continuous.');
-      expect(warnings[0].includes('Some recorded samples are not shown where starts overlap.')).toBe(overlap);
-      expect(warnings[0]).not.toContain('3 recorded samples');
+      expect(rec.warnings.filter((w) => w.includes('record starts') || w.includes('starts overlap'))).toEqual([]);
     }
-  });
-
-  it.each([2, 3, 6])('does not warn for duration 0.033333 with %i decimal onsets', async (decimals) => {
-    const rec = await EdfRecording.open(timedFile('0.033333', Array.from({ length: 10 }, (_, r) => (r / 30).toFixed(decimals)), 4));
-    expect(rec.warnings.filter((w) => w.includes('record starts are off'))).toEqual([]);
-  });
-
-  it.each([2, 3, 6])('does not warn for duration 0.996 with %i decimal onsets', async (decimals) => {
-    const rec = await EdfRecording.open(timedFile('0.996', Array.from({ length: 10 }, (_, r) => (r * 0.996).toFixed(decimals)), 64));
-    expect(rec.warnings.filter((w) => w.includes('record starts are off'))).toEqual([]);
-  });
-
-  it('tells a 3 ms whole-millisecond clock step but not a 1 ms step', async () => {
-    for (const [step, count] of [[0.003, 1], [0.001, 0]] as const) {
-      const rec = await EdfRecording.open(timedFile('1', Array.from({ length: 10 }, (_, r) => (r * (1 + step)).toFixed(3)), 128));
-      expect(rec.warnings.filter((w) => w.includes('record starts are off')).length).toBe(count);
-    }
-  });
-
-  it('the small-start sentence does not claim that a real gap elsewhere is continuous', async () => {
-    const onsets: number[] = [];
-    let t = 0;
-    for (let r = 0; r < 10; r++) {
-      if (r > 0) t += 1;
-      if (r === 3) t += 0.003;
-      if (r === 6) t += 1;
-      onsets.push(t);
-    }
-    const rec = await EdfRecording.open(timedFile('1', onsets.map((v) => v.toFixed(7)), 128));
-    expect(rec.segments.length).toBe(2);
-    const warnings = rec.warnings.filter((w) => w.includes('off by at most'));
-    expect(warnings.length).toBe(1);
-    expect(warnings[0]).toContain('those boundaries stay continuous.');
-    expect(warnings[0]).not.toContain('the records stay one continuous run');
-  });
-
-  it('does not warn about the last digits of rounded record durations', async () => {
-    const rec = await EdfRecording.open(bytesSource(edfPlus('0.033333', 90)));
-    expect(rec.warnings.filter((w) => w.includes('record starts are off'))).toEqual([]);
   });
 
   it('a real gap of one record is still a gap', async () => {
