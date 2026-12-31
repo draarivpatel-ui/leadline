@@ -1432,7 +1432,7 @@ function renderPower() {
   const filters = result.filtered
     ? `high-pass ${hz(result.filters.highpass)}, low-pass ${hz(result.filters.lowpass)}, notch ${hz(result.filters.notch)}`
     : 'display filters not applied';
-  factRow(method, 'Method', `${fmtSeconds(result.segment)} s Welch segments, ${Math.round(result.overlap * 100)}% overlap, periodic Hann, mean removed`);
+  factRow(method, 'Method', `${fmtSeconds(result.segment)} s Welch segments, ${Math.round(result.overlap * 100)}% overlap, periodic Hann, mean removed; a partial segment at the end is left out, not zero padded`);
   factRow(method, 'Power', 'linear power averaged; cells give absolute power, then share of 0.5 to 30 Hz');
   factRow(method, 'Difference', '10 × log10(B / A), in dB');
   factRow(method, 'Settings', `montage ${montage}, ${filters}`);
