@@ -196,11 +196,37 @@ describe('buildMontages', () => {
     expect(bip.derivations).toEqual([]);
   });
 
-  it('the first label for an electrode wins; duplicates are ignored', () => {
+  it('the first label for an electrode wins when duplicate leads fit the same leads', () => {
     const [, bip] = buildMontages([sig(0, 'EEG FP1-REF'), sig(1, 'Fp1-REF'), sig(2, 'F7-REF')]);
     const pair = bip.derivations.find((d) => d.label.includes('F7'));
     expect(pair?.plus).toBe(0); // 'EEG FP1-REF' spelling is kept
     expect(pair?.label).toBe('FP1-F7');
+  });
+
+  it('uses the duplicate lead that shares the unit and reference of the other leads', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-LE', { unit: 'microvol' }),
+      sig(1, 'Fp1-REF'),
+      sig(2, 'F7-REF'),
+      sig(3, 'C3-REF'),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 1, minus: 2 }]);
+    expect(avg.averageOf).toEqual([1, 2, 3]);
+    expect(bip.note).toContain('Fp1-LE');
+    expect(avg.note).toContain('Fp1-LE');
+  });
+
+  it('uses the duplicate lead that shares the larger sample-rate group', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-REF', { sampleRate: 64 }),
+      sig(1, 'Fp1-REF'),
+      sig(2, 'F7-REF'),
+      sig(3, 'C3-REF'),
+      sig(4, 'F3-REF', { sampleRate: 64 }),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 1, minus: 2 }]);
+    expect(avg.averageOf).toEqual([1, 2, 3]);
+    expect(avg.note).toContain('1 (Fp1-REF)');
   });
 
   it('average reference needs three electrodes on one reference; ears stay out', () => {
