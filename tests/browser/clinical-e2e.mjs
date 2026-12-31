@@ -95,7 +95,8 @@ const singleEdf = clinicalEdf([{ label: 'EEG C3-REF', unit: 'uV', max: 200, amp:
 const mixedEdf = clinicalEdf([
   { label: 'EEG C3-REF', unit: 'uV', max: 200, amp: 0.25 },
   { label: 'EEG C4-REF', unit: 'uV', max: 200, amp: 0.25, phase: 0.4 },
-  { label: 'ECG ECG-REF', unit: 'mV', max: 0.2, amp: 0.25, phase: 0.8 },
+  { label: 'EEG EKG1-REF', unit: 'mV', max: 0.2, amp: 0.25, phase: 0.8 },
+  { label: 'ECG1', unit: 'mV', max: 0.2, amp: 0.25, phase: 1.0 },
   { label: 'EMG chin', unit: 'uV', max: 200, amp: 0.25, phase: 1.2 },
   { label: 'Temp rectal', unit: 'DegC', rate: 8, freq: 0.25, max: 40, amp: 0.5 },
   { label: 'Event marker', unit: '', rate: 8, freq: 0.25, max: 10, amp: 0.4, phase: 0.3 },
@@ -169,10 +170,10 @@ async function measureRow(page, row = 0, figure = false) {
         }
       }
     }
-    if (!pixels) return { pixels, amplitude: 0, minY: 0, maxY: 0, center: 0, rowH, scale };
+    if (!pixels) return { pixels, amplitude: 0, minY: 0, maxY: 0, center: 0, rowH, scale, width: traceW };
     // The dark ink is centred on the one-CSS-pixel stroke; half its width is anti-aliased beyond the path.
     const amplitude = (maxY - minY - 0.5) / 2;
-    return { pixels, amplitude, minY, maxY, center: (minY + maxY) / 2, rowH, scale, minX, maxX };
+    return { pixels, amplitude, minY, maxY, center: (minY + maxY) / 2, rowH, scale, minX, maxX, width: traceW };
   }, { row, figure });
 }
 
@@ -366,7 +367,7 @@ async function topbarFit(page) {
   await page.waitForTimeout(160);
   await settle(page);
   now = await stateNow();
-  check('in-flight resize: the readout and picture keep naming the window already drawn', now.line === beforeResize && now.line.includes('at 15 mm/s nominal') && now.facts.includes('at 15 mm/s nominal at capture'), JSON.stringify(now));
+  check('in-flight resize: the readout and picture omit speed while the old window is stretched', now.line === beforeResize.split(' at ')[0] && !now.line.includes('mm/s') && !now.facts.includes('mm/s'), JSON.stringify(now));
   await releaseHeldWindow(page, 2);
   await waitHeldWindows(page, 4);
   await releaseHeldWindow(page, 3);
@@ -376,7 +377,49 @@ async function topbarFit(page) {
   await page.close();
 }
 
-// Every integer width in the shipping range is checked; at and below 1400 px the settings are behind their toggle.
+// At a fixed speed a short recording fills only its own seconds, never the whole width. The end of a long one still fills its full window.
+{
+  const page = await newPage({ width: 1100, height: 900 }, 1);
+  const shortEdf = clinicalEdf([{ label: 'EEG C3-REF', unit: 'uV', max: 200, amp: 0.75 }], 3);
+  await openSynthetic(page, shortEdf);
+  await page.selectOption('#span', 'mm15');
+  await ready(page);
+  const shortGeom = await page.evaluate(() => ({
+    width: document.getElementById('traces-wrap').clientWidth,
+    recording: window.__leadline.state.info.duration,
+    span: window.__leadline.state.span,
+    drawn: window.__leadline.state.win?.duration ?? 0,
+    line: document.getElementById('scale-line').textContent,
+  }));
+  const shortRow = await measureRow(page);
+  const shortShare = shortRow.maxX / shortRow.width;
+  const expectedShare = shortGeom.recording / shortGeom.span;
+  check('short recording at 15 mm/s: the requested window is wider than the recording', shortGeom.span > shortGeom.recording && Math.abs(shortGeom.drawn - shortGeom.span) < 1e-6 && shortGeom.line.includes('at 15 mm/s'), JSON.stringify(shortGeom));
+  closeEnough('short recording at 15 mm/s: three seconds of ink keep their own width', shortShare, expectedShare, 0.025, 'of the width');
+  check('short recording at 15 mm/s: the ink is not stretched across the window', shortShare < 0.6, `share ${shortShare.toFixed(3)}`);
+  await page.close();
+
+  const longPage = await newPage({ width: 1100, height: 900 }, 1);
+  await openSynthetic(longPage);
+  await longPage.selectOption('#span', 'mm15');
+  await ready(longPage);
+  await longPage.evaluate(() => window.__leadline.goTo(window.__leadline.state.info.duration));
+  await ready(longPage);
+  const endGeom = await longPage.evaluate(() => ({
+    width: document.getElementById('traces-wrap').clientWidth,
+    recording: window.__leadline.state.info.duration,
+    start: window.__leadline.state.start,
+    span: window.__leadline.state.span,
+    drawn: window.__leadline.state.win?.duration ?? 0,
+  }));
+  const endRow = await measureRow(longPage);
+  const endShare = endRow.maxX / endRow.width;
+  check('end of a long recording at 15 mm/s: the window still ends at the recording end', Math.abs(endGeom.start + endGeom.span - endGeom.recording) < 1e-6 && Math.abs(endGeom.drawn - endGeom.span) < 1e-6, JSON.stringify(endGeom));
+  check('end of a long recording at 15 mm/s: a full window still reaches the right edge', endShare > 0.9, `share ${endShare.toFixed(3)}`);
+  await longPage.close();
+}
+
+// Every integer width in the shipping range is checked; at and below 1180 px the settings are behind their toggle.
 {
   const page = await newPage({ width: 320, height: 800 }, 1);
   await openSynthetic(page);
@@ -386,7 +429,7 @@ async function topbarFit(page) {
     await page.setViewportSize({ width, height: 800 });
     await settle(page);
     const fit = await topbarFit(page);
-    const modeOk = width <= 1400 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
+    const modeOk = width <= 1180 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
     const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
     if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
   }
@@ -403,7 +446,7 @@ async function topbarFit(page) {
     sensitivityVisible: document.getElementById('sensitivity').getBoundingClientRect().width > 0,
     boxHidden: !!document.getElementById('scale-box')?.hidden,
   }));
-  check('desktop 1200 px: sensitivity lives in the folded settings and the rest chart strip stays clean', folded.toggle && folded.sensitivityVisible && folded.boxHidden, JSON.stringify(folded));
+  check('desktop 1200 px: sensitivity stays inline with the rest of the settings and the chart strip stays clean', !folded.toggle && folded.sensitivityVisible && folded.boxHidden, JSON.stringify(folded));
   await narrow.screenshot({ path: join(out, 'clinical-desktop-1200.png'), fullPage: true });
   await narrow.close();
 
@@ -432,6 +475,12 @@ async function topbarFit(page) {
     buttons: [...document.querySelectorAll('#measure-form button')].map((b) => b.textContent.trim()),
   }));
   check('measure dialog: ruler title, one millimetre field and no helper text', dialog.title === 'Measure this line with a ruler' && dialog.notes === 0 && dialog.inputs === 1 && dialog.buttons.length === 3, JSON.stringify(dialog));
+  const measureSpacing = await wide.evaluate(() => {
+    const label = document.querySelector('.measure-field > span').getBoundingClientRect();
+    const input = document.getElementById('measure-mm').getBoundingClientRect();
+    return { gap: input.top - label.bottom, focused: document.activeElement === document.getElementById('measure-mm') };
+  });
+  check('measure dialog: the focus ring has clear room below Millimetres', measureSpacing.focused && measureSpacing.gap >= 6, JSON.stringify(measureSpacing));
   await wide.screenshot({ path: join(out, 'clinical-measure-dialog.png'), fullPage: true });
   await wide.click('#measure-cancel');
   await wide.close();
@@ -497,21 +546,24 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   const page = await newPage({ width: 1440, height: 900 }, 1);
   await openSynthetic(page, mixedEdf);
   const ecgBefore = await measureRow(page, 2);
-  const tempBefore = await measureRow(page, 4);
-  const unknownBefore = await measureRow(page, 5);
+  const ecg1Before = await measureRow(page, 3);
+  const tempBefore = await measureRow(page, 5);
+  const unknownBefore = await measureRow(page, 6);
   await selectSensitivity(page, 10);
   await measureExpected(page, 10, 50, 'mixed montage: a uV EEG row uses the chosen sensitivity', 0);
-  await measureExpected(page, 10, 50, 'mixed montage: a uV EMG row uses the chosen sensitivity', 3);
+  await measureExpected(page, 10, 50, 'mixed montage: a uV EMG row uses the chosen sensitivity', 4);
   const ecgAfter = await measureRow(page, 2);
-  const tempAfter = await measureRow(page, 4);
-  const unknownAfter = await measureRow(page, 5);
-  closeEnough('mixed montage: an mV row whose label names ECG keeps its fitted scale', ecgAfter.amplitude, ecgBefore.amplitude, Math.max(1.5, ecgBefore.amplitude * 0.08));
+  const ecg1After = await measureRow(page, 3);
+  const tempAfter = await measureRow(page, 5);
+  const unknownAfter = await measureRow(page, 6);
+  closeEnough('mixed montage: a TUH EKG1 row in mV keeps its fitted scale', ecgAfter.amplitude, ecgBefore.amplitude, Math.max(1.5, ecgBefore.amplitude * 0.08));
+  closeEnough('mixed montage: an ECG1 row in mV keeps its fitted scale', ecg1After.amplitude, ecg1Before.amplitude, Math.max(1.5, ecg1Before.amplitude * 0.08));
   closeEnough('mixed montage: a DegC row is not given uV/mm scaling', tempAfter.amplitude, tempBefore.amplitude, Math.max(1.5, tempBefore.amplitude * 0.08));
   closeEnough('mixed montage: an unknown-unit row is not given uV/mm scaling', unknownAfter.amplitude, unknownBefore.amplitude, Math.max(1.5, unknownBefore.amplitude * 0.08));
   const line = await page.locator('#scale-line').textContent();
-  check('mixed montage: fitted rows are counted in the readout', line.includes('Sensitivity 10 µV/mm nominal, 3 rows fitted'), line);
+  check('mixed montage: fitted rows are counted in the readout', line.includes('Sensitivity 10 µV/mm nominal, 4 rows fitted'), line);
   const facts = await page.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
-  check('mixed montage: fitted rows are counted in the saved picture', facts.includes('Sensitivity 10 µV/mm nominal at capture, 3 rows fitted'), facts);
+  check('mixed montage: fitted rows are counted in the saved picture', facts.includes('Sensitivity 10 µV/mm nominal at capture, 4 rows fitted'), facts);
   await page.close();
 }
 

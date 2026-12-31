@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { CSS_PX_PER_MM, fixedSensitivityScale, heartVoltageLabel, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds } from '../src/app/clinical';
+import { CSS_PX_PER_MM, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds } from '../src/app/clinical';
+import { heartChannelLabel } from '../src/core/montage';
 
 describe('clinical scale arithmetic', () => {
   it('converts only known voltage spellings to microvolts', () => {
@@ -46,13 +47,17 @@ describe('clinical scale arithmetic', () => {
     expect(pxPerMm(m, 1.5)).toBe(CSS_PX_PER_MM);
   });
 
-  it('recognises ECG and EKG only as words in a label', () => {
-    expect(heartVoltageLabel('ECG I')).toBe(true);
-    expect(heartVoltageLabel('ecg lead ii')).toBe(true);
-    expect(heartVoltageLabel('EKG-LL')).toBe(true);
-    expect(heartVoltageLabel('EEG C3-REF')).toBe(false);
-    expect(heartVoltageLabel('PRECORDIAL')).toBe(false);
-    expect(heartVoltageLabel('ECG1')).toBe(false);
+  it('uses the filtering rule for heart labels, including corpus-numbered leads', () => {
+    expect(heartChannelLabel('ECG')).toBe(true);
+    expect(heartChannelLabel('ECGL')).toBe(false);
+    expect(heartChannelLabel('EKG1-REF')).toBe(true);
+    expect(heartChannelLabel('ECG EKG2')).toBe(true);
+    expect(heartChannelLabel('Decg')).toBe(false);
+    expect(heartChannelLabel('EEG C3-REF')).toBe(false);
+    expect(heartChannelLabel('EEG EKG1-REF')).toBe(true);
+    expect(heartChannelLabel('ECG1')).toBe(true);
+    expect(heartChannelLabel('ecg lead ii')).toBe(true);
+    expect(heartChannelLabel('PRECORDIAL')).toBe(false);
   });
 
   it('accepts decimal commas and an optional mm unit for a ruler measurement', () => {

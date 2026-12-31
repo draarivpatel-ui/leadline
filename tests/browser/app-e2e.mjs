@@ -1072,7 +1072,7 @@ try {
   // the row with the controls and touch none of them (its text lines and boxes
   // compared as rectangles), every control must stay hit-testable, and no notice
   // text may be cut. The notice keeps to three lines plus "Not for diagnosis".
-  for (const width of [1401, 1600]) {
+  for (const width of [1200, 1280, 1366, 1440, 1600]) {
     const bar = await newPage({ width, height: 800 });
     await bar.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
     await bar.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
