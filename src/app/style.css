@@ -1257,7 +1257,7 @@ body.has-file .before-file {
   }
 }
 
-@media (min-width: 1181px) and (max-width: 1310px) {
+@media (min-width: 1181px) and (max-width: 1400px) {
   .bar {
     gap: 6px;
     padding: 8px;
@@ -1283,6 +1283,9 @@ body.has-file .before-file {
   }
   .proof-short {
     display: inline;
+  }
+  .controls .field select {
+    padding: 0 24px 0 6px;
   }
 }
 
