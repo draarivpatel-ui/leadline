@@ -345,7 +345,7 @@ export class EdfRecording {
       const breaks: number[] = [];
       for (let r = first + 1; r <= last; r++) {
         const k0 = Math.round((this.recordOnsets[r] - gridT0) * fs);
-        if (k0 >= 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) breaks.push(k0);
+        if (k0 > 0 && k0 < len && this.recordOnsets[r] - (this.recordOnsets[r - 1] + dur) > eps) breaks.push(k0);
       }
       return { s, t0: gridT0, sampleRate: fs, data: new Float32Array(len).fill(Number.NaN), breaks };
     });
