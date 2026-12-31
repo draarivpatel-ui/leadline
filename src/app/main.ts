@@ -6,6 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
+import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
 import { fmtVal, fmtRate } from './readout';
 import { FigureTooLargeError, makeFigure } from './figure';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
@@ -35,6 +36,13 @@ interface State {
   start: number;
   span: number;
   gain: number;
+  /** Chosen base sensitivity in microvolts per millimetre at gain 1, or null for the present fitted scale. */
+  sensitivity: number | null;
+  /** Chosen paper speed in millimetres per second, or null while the window menu is a duration. */
+  speed: number | null;
+  /** The speed setting of the window result actually drawn, which trails the control while a new window is read. */
+  winSpeed: number | null;
+  mmMeasurement: MmMeasurement | null;
   grid: number;
   scales: number[];
   offsets: number[];
@@ -73,6 +81,10 @@ const S: State = {
   start: 0,
   span: window.matchMedia('(max-width: 760px)').matches ? 10 : 30,
   gain: 1,
+  sensitivity: null,
+  speed: null,
+  winSpeed: null,
+  mmMeasurement: loadMeasurement(),
   grid: 1,
   scales: [],
   offsets: [],
@@ -101,7 +113,19 @@ const S: State = {
 };
 
 // Keep the menu choice when the current recording is shorter than that window.
-let selectedSpan = S.span;
+let selectedWindow = String(S.span);
+
+function loadMeasurement(): MmMeasurement | null {
+  try {
+    return parseMeasurement(localStorage.getItem(MEASUREMENT_KEY));
+  } catch {
+    return null;
+  }
+}
+
+const dprNow = () => window.devicePixelRatio || 1;
+const pxmmNow = () => pxPerMm(S.mmMeasurement, dprNow());
+const scaleWord = () => (measurementMatches(S.mmMeasurement, dprNow()) ? 'measured' : 'nominal');
 
 let P: Palette = readPalette();
 const tracesCanvas = $<HTMLCanvasElement>('traces');
@@ -282,8 +306,9 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   if (!S.filtersTouched) setFilterControls(isSleepRecording(S.channels, !!S.hyp) ? SLEEP_FILTERS : EEG_FILTERS);
   await applyFilters(false);
   S.announcedGen = S.settingsGen; // the row marks say it on open; the toast is for changes
-  S.span = Math.min(selectedSpan, info.duration);
-  $<HTMLSelectElement>('span').value = String(selectedSpan);
+  const spanControl = $<HTMLSelectElement>('span');
+  spanControl.value = selectedWindow;
+  useWindowChoice(false);
   S.grid = S.hyp ? 30 : 1;
   $<HTMLSelectElement>('grid').value = String(S.grid);
   document.body.classList.add('has-file');
@@ -296,6 +321,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   renderFacts();
   renderAnnotations();
   layout();
+  updateSpeedWindow();
   requestWindow();
   loadSpectrogram();
   // The first window is asked for while this file is still counted as opening. Let it reach the screen first;
@@ -423,6 +449,7 @@ async function pump() {
   const gen = S.settingsGen;
   const start = S.start;
   const span = S.span;
+  const requestSpeed = S.speed;
   const width = Math.min(4096, Math.max(64, Math.round(tracesWrap.clientWidth)));
   try {
     const win = await eeg.readWindow({ start, duration: span, width });
@@ -431,6 +458,7 @@ async function pump() {
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
       S.winFacts = settingFacts();
+      S.winSpeed = requestSpeed;
       if (S.rescale) autoscale(win);
       else updateOffsets(win);
       served = ticket;
@@ -580,6 +608,43 @@ function announceSkipped(win: WindowResult, gen: number) {
 
 /* ---------------- layout and drawing ---------------- */
 let rowH = 24;
+
+/** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
+function fixedScaleFor(c: WindowResult['channels'][number]) {
+  if (!S.sensitivity) return Number.NaN;
+  const micro = microvoltsPerUnit(c.unit);
+  if (!micro) return Number.NaN;
+  return fixedSensitivityScale(rowH, pxmmNow(), micro, S.sensitivity);
+}
+
+/** A chosen sensitivity survives paging, filters and montages. Other rows keep their fitted scales. */
+function applySensitivityScales() {
+  if (!S.sensitivity || !S.win) return;
+  S.win.channels.forEach((c, i) => {
+    const scale = fixedScaleFor(c);
+    if (Number.isFinite(scale)) S.scales[i] = scale;
+  });
+}
+
+const hasSensitivityRows = () => !!S.win?.channels.some((c) => microvoltsPerUnit(c.unit) !== null);
+const gainText = () => `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)}x`;
+const effectiveSensitivityText = () => `${fmtScale(S.sensitivity! / S.gain)} µV/mm ${scaleWord()}`;
+
+function scaleLineText() {
+  const view = displayedView(S);
+  const drawnSpeed = S.win ? S.winSpeed : S.speed;
+  const time = drawnSpeed ? `Window ${fmtDuration(view.duration)} at ${drawnSpeed} mm/s ${scaleWord()}` : `Window ${fmtDuration(view.duration)}`;
+  if (!S.sensitivity) return `Gain ${gainText()} · ${time}`;
+  const missing = S.win && !hasSensitivityRows() ? ' · no voltage rows' : '';
+  return `Sensitivity ${effectiveSensitivityText()}${missing} · ${time}`;
+}
+
+function updateScaleLine() {
+  refreshWindowFact();
+  const el = $('scale-line');
+  const text = scaleLineText();
+  if (el.textContent !== text) el.textContent = text;
+}
 function layout() {
   const n = Math.max(1, S.channels.length);
   const avail = tracesWrap.clientHeight;
@@ -724,6 +789,7 @@ function draw() {
   if (!S.info) return;
   const w = tracesWrap.clientWidth;
   const n = Math.max(1, S.channels.length);
+  applySensitivityScales();
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
   drawTraces(ctx, traceLayout(w), currentTraceScene(), P);
   drawChart();
@@ -731,7 +797,8 @@ function draw() {
   const view = displayedView(S);
   $('clock').textContent = clockAt(view.start);
   $('clock').title = `${hms(view.start)} after the recording start`;
-  $('gain-out').textContent = `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)}x`;
+  $('gain-out').textContent = gainText();
+  updateScaleLine();
   depthCanvas.setAttribute('aria-valuemax', String(Math.round(lastStart())));
   depthCanvas.setAttribute('aria-valuenow', String(Math.round(S.start)));
   depthCanvas.setAttribute('aria-valuetext', clockAt(S.start));
@@ -754,9 +821,20 @@ function selectedOptionText(id: string) {
   return $<HTMLSelectElement>(id).selectedOptions[0]?.textContent.trim() ?? '';
 }
 
+function windowFactValue(duration: number, speed: number | null) {
+  return speed ? `${fmtDuration(duration)} at ${speed} mm/s ${scaleWord()} at capture` : fmtDuration(duration);
+}
+
+/** The amplitude scale can be redrawn as soon as a ruler measurement changes, so its saved wording follows that context. */
+function refreshWindowFact() {
+  if (!S.win) return;
+  const index = S.winFacts.findIndex((f) => f.label === 'Window');
+  if (index >= 0) S.winFacts[index] = { label: 'Window', value: windowFactValue(S.win.duration, S.winSpeed ?? S.speed) };
+}
+
 function settingFacts() {
   return [
-    { label: 'Window', value: selectedOptionText('span') },
+    { label: 'Window', value: windowFactValue(S.win?.duration ?? S.span, S.speed) },
     { label: 'Montage', value: selectedOptionText('montage') },
     { label: 'High-pass', value: selectedOptionText('hp') },
     { label: 'Low-pass', value: selectedOptionText('lp') },
@@ -765,10 +843,14 @@ function settingFacts() {
 }
 
 function figureFacts() {
-  const facts = [
-    ...S.winFacts,
-    { label: 'Gain', value: $('gain-out').textContent?.trim() ?? '' },
-  ];
+  const facts = [...S.winFacts];
+  if (S.sensitivity) {
+    const missing = S.win && !hasSensitivityRows() ? ', no voltage rows' : '';
+    facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${missing}` });
+    if (S.gain !== 1) facts.push({ label: 'Gain', value: gainText() });
+  } else {
+    facts.push({ label: 'Gain', value: gainText() });
+  }
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
   else {
@@ -1586,6 +1668,46 @@ menuList.addEventListener('keydown', (e) => {
 });
 document.querySelectorAll<HTMLButtonElement>('[data-sample]').forEach((b) => b.addEventListener('click', () => openSample(b.dataset.sample!)));
 
+/* ---------------- window scale ---------------- */
+function speedOfChoice(value: string) {
+  if (!value.startsWith('mm')) return null;
+  const speed = Number(value.slice(2));
+  return Number.isFinite(speed) && speed > 0 ? speed : null;
+}
+
+/** Reads the window menu. A speed choice intentionally is not capped to a short recording: capping it would change the speed. */
+function useWindowChoice(preserveCenter = true) {
+  const value = $<HTMLSelectElement>('span').value;
+  selectedWindow = value;
+  const center = S.start + S.span / 2;
+  const speed = speedOfChoice(value);
+  S.speed = speed;
+  if (speed) {
+    const next = speedWindowSeconds(tracesWrap.clientWidth, pxmmNow(), speed);
+    if (Number.isFinite(next)) S.span = next;
+  } else {
+    S.span = Math.min(Number(value), S.info?.duration ?? 600);
+  }
+  if (preserveCenter) S.start = clampStart(center - S.span / 2);
+}
+
+/** Width changes alter the seconds shown at a fixed paper speed, never the speed itself. */
+function updateSpeedWindow() {
+  if (!S.speed) return false;
+  const next = speedWindowSeconds(tracesWrap.clientWidth, pxmmNow(), S.speed);
+  if (!Number.isFinite(next) || Math.abs(next - S.span) < 1e-9) return false;
+  const center = S.start + S.span / 2;
+  S.span = next;
+  S.start = clampStart(center - next / 2);
+  S.rescale = true;
+  return true;
+}
+
+function refreshMeasuredScale() {
+  if (updateSpeedWindow()) requestWindow();
+  draw();
+}
+
 /* ---------------- controls ---------------- */
 $('controls').addEventListener('submit', (e) => e.preventDefault());
 for (const id of ['open-files', 'choose-files']) {
@@ -1603,10 +1725,7 @@ for (const id of ['hp', 'lp', 'notch'])
   });
 $('montage').addEventListener('change', applyMontage);
 $('span').addEventListener('change', () => {
-  const center = S.start + S.span / 2;
-  selectedSpan = Number($<HTMLSelectElement>('span').value);
-  S.span = Math.min(selectedSpan, S.info?.duration ?? 600);
-  S.start = clampStart(center - S.span / 2);
+  useWindowChoice();
   S.rescale = true;
   requestWindow();
   drawChart();
@@ -1621,6 +1740,69 @@ const setGain = (g: number) => {
 };
 $('gain-up').addEventListener('click', () => setGain(S.gain * 1.5));
 $('gain-down').addEventListener('click', () => setGain(S.gain / 1.5));
+$('sensitivity').addEventListener('change', () => {
+  const value = $<HTMLSelectElement>('sensitivity').value;
+  S.sensitivity = value ? Number(value) : null;
+  if (S.sensitivity) S.gain = 1;
+  // Returning to Fit is an explicit refit of the window already drawn; choosing a fixed scale needs no new read.
+  if (!S.sensitivity && S.win) autoscale(S.win);
+  draw();
+});
+
+const measureDialog = $<HTMLDialogElement>('measure-dialog');
+function openMeasureDialog() {
+  const input = $<HTMLInputElement>('measure-mm');
+  input.value = S.mmMeasurement ? String(Number(S.mmMeasurement.mm.toPrecision(6))) : '';
+  $('measure-error').hidden = true;
+  measureDialog.showModal();
+  input.focus();
+  input.select();
+}
+
+function closeMeasureDialog() {
+  if (measureDialog.open) measureDialog.close();
+}
+
+$('measure-open').addEventListener('click', openMeasureDialog);
+$('measure-cancel').addEventListener('click', closeMeasureDialog);
+$('measure-clear').addEventListener('click', () => {
+  S.mmMeasurement = null;
+  try {
+    localStorage.removeItem(MEASUREMENT_KEY);
+  } catch {
+    // Nominal scale still works when storage is refused.
+  }
+  closeMeasureDialog();
+  refreshMeasuredScale();
+});
+$('measure-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const input = $<HTMLInputElement>('measure-mm');
+  const mm = Number(input.value.trim());
+  const error = $('measure-error');
+  if (!Number.isFinite(mm) || mm < 1 || mm > 500) {
+    error.textContent = 'Type the measured length in millimetres.';
+    error.hidden = false;
+    return;
+  }
+  const cssPx = $('measure-line').getBoundingClientRect().width;
+  if (!(cssPx > 0)) {
+    error.textContent = 'The line could not be measured by the browser.';
+    error.hidden = false;
+    return;
+  }
+  const measurement = { cssPx, mm, dpr: dprNow() };
+  try {
+    localStorage.setItem(MEASUREMENT_KEY, JSON.stringify(measurement));
+  } catch {
+    error.textContent = 'The measurement could not be kept in this browser.';
+    error.hidden = false;
+    return;
+  }
+  S.mmMeasurement = measurement;
+  closeMeasureDialog();
+  refreshMeasuredScale();
+});
 $('prev').addEventListener('click', () => page(-1));
 $('next').addEventListener('click', () => page(1));
 for (const key of ['a', 'b'] as const) {
@@ -1810,10 +1992,11 @@ window.addEventListener('drop', (e) => {
 let lastWidth = 0;
 function onResize() {
   if (!S.info) return;
+  const speedMoved = updateSpeedWindow();
   layout();
   renderAxes();
   const w = tracesWrap.clientWidth;
-  if (Math.abs(w - lastWidth) > 8) {
+  if (speedMoved || Math.abs(w - lastWidth) > 8) {
     lastWidth = w;
     requestWindow();
   }

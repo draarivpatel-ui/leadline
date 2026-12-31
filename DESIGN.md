@@ -330,7 +330,7 @@ The chart is flat. Depth is conveyed by color (the depth tints) and by the land 
 
 ### Shadow Vocabulary
 - **Menu** (`box-shadow: 0 10px 28px rgba(24, 34, 46, 0.16), 0 2px 6px rgba(24, 34, 46, 0.08)`): the Samples menu.
-- **Card** (`box-shadow: 0 18px 50px rgba(24, 34, 46, 0.08)`): the start card.
+- **Card** (`box-shadow: 0 18px 50px rgba(24, 34, 46, 0.08)`): the start card; the screen measurement dialog uses the same lifted card language.
 - **Sheet** (`box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18)`): the details panel as a phone bottom sheet.
 
 ### Named Rules
@@ -358,6 +358,9 @@ Quiet chart furniture, firm in ink when it is the one action that matters.
 - **Focus:** the shared depth-6 focus ring; hover strokes in ink-3.
 - **Disabled:** 50% opacity.
 - **Checkbox:** native, accented in ink.
+
+### Scale readout and measurement
+The exact scale readout is quiet readout type in the chart head: sensitivity or free gain, then window seconds or paper speed, always with nominal or measured for millimetre scales. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one measured-millimetre field and the normal buttons; it has no decorative icon, helper label or clinical claim.
 
 ### Navigation
 - **Tabs:** Sounding 600 in ink-2 on pale land; the selected tab turns ink with a 2px ink underline. A count sits beside the label in readout type.

@@ -16,6 +16,10 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   separately scored hypnogram, which are aligned to the recording by their start times.
 - Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. 5 s to 5 min
   windows, gain, a 1 s or 30 s epoch grid, drag or arrow keys to scroll.
+- Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
+  can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
+  in the same zoom and display context. The + and - gain steps remain; the page and saved picture then name the
+  effective sensitivity. Rows without a convertible voltage unit never receive µV/mm scaling.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -63,7 +67,8 @@ Open a file with **Open** or drop it on the page. To add a hypnogram, select the
 `*-Hypnogram.edf` together.
 
 **Save picture** writes a PNG of the open view at twice the screen size: the traces with their scales and clock
-axis, the hypnogram, the spectrogram and the display settings. The file name and the patient fields stay out of it.
+axis, the hypnogram, the spectrogram and the display settings. Fixed scale wording says nominal or measured at capture,
+because printing or resizing the PNG changes its physical size. The file name and the patient fields stay out of it.
 The marks you see are in it, so read them before you share the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
@@ -117,6 +122,7 @@ sh scripts/golden/run.sh                       # reference values from pyEDFlib,
 npx vitest run                                 # all unit tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
 npm run build && node tests/browser/app-e2e.mjs   # more than 80 checks on the built app
+node tests/browser/clinical-e2e.mjs               # pixel measurements of fixed sensitivity and paper speed
 ```
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
@@ -135,6 +141,9 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
   a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
+- Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
+  change the real size; a measurement is used only in the context in which it was taken. This is display scaling,
+  not clinical measurement accuracy.
 
 ## Disclaimer
 

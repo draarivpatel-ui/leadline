@@ -324,6 +324,109 @@ input {
   color: var(--ink);
 }
 
+.scale-sensitivity {
+  flex: none;
+  align-self: center;
+}
+
+.scale-sensitivity select {
+  width: 6.2rem;
+}
+
+.scale-box {
+  flex: 1 1 220px;
+  min-width: 160px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+
+.scale-line {
+  flex: 1 1 180px;
+  min-width: 0;
+  font: 400 var(--t-xs) / 1.25 var(--face-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.scale-measure {
+  height: 30px;
+  padding: 0 8px;
+  flex: none;
+}
+
+.measure-dialog {
+  width: min(430px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--grid-strong);
+  border-radius: 10px;
+  background: var(--water);
+  color: var(--ink);
+  box-shadow: 0 18px 50px rgba(24, 34, 46, 0.14);
+}
+
+.measure-dialog::backdrop {
+  background: rgba(24, 34, 46, 0.18);
+}
+
+.measure-dialog form {
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+}
+
+.measure-dialog h2 {
+  margin: 0;
+  font: 600 var(--t-xl) / 1.15 var(--face-chart);
+}
+
+.measure-rule {
+  padding: 10px 0;
+  border-block: 1px solid var(--grid);
+}
+
+#measure-line {
+  display: block;
+  width: 50mm;
+  height: 2px;
+  background: var(--ink);
+}
+
+.measure-field input {
+  width: 9rem;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--land-rule);
+  border-radius: 5px;
+  background: var(--water);
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.measure-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+}
+
+.measure-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-sm);
+}
+
+.measure-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .bar-settings-toggle {
   display: none;
 }
@@ -1005,6 +1108,7 @@ body.has-file .before-file {
 
 .chart-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding-left: 12px;
@@ -1282,8 +1386,15 @@ body.has-file .before-file {
     display: none;
   }
   .chart-head {
+    flex-wrap: wrap;
+    row-gap: 4px;
     gap: 8px;
     padding-left: 8px;
+  }
+  .scale-box {
+    flex-basis: 100%;
+    order: 2;
+    min-height: 24px;
   }
   .menu-list {
     min-width: min(300px, calc(100vw - 24px));

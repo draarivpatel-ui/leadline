@@ -193,7 +193,8 @@ Which channels are filtered. The display filters are for EEG, so each derivation
   a rate below 32 Hz, or a label that starts with a non-EEG EDF+ standard-text type or common PSG name as a whole
   word (ECG, EKG, EMG, Resp, Temp, Event, SaO2, SpO2, Pleth, Status and others), after a leading `EEG ` is
   stripped (TUH `EEG EKG1-REF` is `other`). `skippedFilters` then holds
-  `all filters (not an EEG channel)`. The page uses the same voltage and rate rule for its scaling.
+  `all filters (not an EEG channel)`. Filtering uses this voltage, rate and label rule; fixed display sensitivity
+  uses only whether the unit can be converted to microvolts.
 - `eog` (labels starting EOG, LOC or ROC, or the AASM `E1` or `E2` on an M1, M2, A1 or A2 reference, such as
   `E1-M2`; bare `E1` stays EEG): the same chain, but a high-pass above 0.3 Hz is lowered to 0.3 Hz, the
   AASM EOG setting, so slow eye movements survive; `skippedFilters` says so (`high-pass 1 Hz (EOG keeps 0.3 Hz)`).
@@ -253,6 +254,16 @@ one-sample spike stays visible at any zoom. When a window has at most 2 samples 
 returned instead.
 Unless a sample lies exactly on an edge, a window also gets the sample before its start and the one after its end, so the line of a 1 Hz row reaches both edges.
 A sample with a gap on both sides is drawn as a dot.
+
+Display scale. By default rows are autoscaled in their own stored unit and the free gain control multiplies that
+fit. A fixed sensitivity instead uses the ratio k = sensitivity / (px/mm * microvolts per channel unit) pixels per
+channel unit before gain, so row height cancels and uV, mV, V and their recognised words draw at the same physical
+scale. Empty units, unknown spellings and non-voltage units receive no µV/mm scaling and keep automatic fitting. A
+sensitivity choice is exact at gain 1; if the user then changes gain, the interface and figure facts name sensitivity
+divided by gain. Fixed paper speed sets window seconds = trace width / (px/mm * mm/s), so resizing changes the time
+shown rather than the speed. Screen millimetres are the CSS nominal 96/25.4 px until a ruler measurement in the same
+device-pixel-ratio context replaces them. They are display geometry, not a clinical accuracy claim. The saved PNG is
+scaled image data; its facts therefore say nominal or measured at capture, which remains true after print scaling.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
