@@ -163,6 +163,20 @@ describe('signal field validation', () => {
     );
     expect(h.warnings.filter((w) => w.includes('32 bit values used for display'))).toEqual([]);
   });
+
+
+  it('warns when every calibrated display value underflows to zero', async () => {
+    const h = await parseHeader(
+      synthSource({
+        signals: [{ label: 'EEG Cz', unit: 'uV', pmin: 0, pmax: 1e-50, dmin: 0, dmax: 1, spr: 4 }],
+        recordCount: 1,
+        records: 1,
+      }),
+    );
+    const warnings = h.warnings.filter((w) => w.includes('32 bit values used for display'));
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain('1 (EEG Cz)');
+  });
 });
 
 describe('record bookkeeping', () => {
