@@ -203,27 +203,13 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
       candidates.set(p.electrode, [...(candidates.get(p.electrode) ?? []), hit]);
     }
   }
-  const keyOf = (v: { s: SignalHeader; reference: string }) => `${v.s.sampleRate}|${unitKey(v.s.unit)}|${v.reference}`;
-  const montageElectrodes = [...candidates.entries()].filter(([e]) => !EAR.test(e));
-  const fitCount = new Map<string, number>();
-  for (const key of new Set(montageElectrodes.flatMap(([, list]) => list.map(keyOf)))) {
-    fitCount.set(key, montageElectrodes.filter(([, list]) => list.some((v) => keyOf(v) === key)).length);
-  }
-  const fitsMontage = (electrode: string, hit: { s: SignalHeader; reference: string }) => {
-    if (EAR.test(electrode)) return false;
-    const key = keyOf(hit);
-    if ((fitCount.get(key) ?? 0) >= 3) return true;
-    return DOUBLE_BANANA.some(([a, b]) => {
-      const other = a === electrode ? b : b === electrode ? a : null;
-      return other !== null && (candidates.get(other) ?? []).some((v) => keyOf(v) === key);
-    });
-  };
+  const oldUnit = (unit: string) => /V$/i.test(unit.trim());
   const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
   const duplicateLeads: { s: SignalHeader }[] = [];
   for (const [electrode, list] of candidates) {
-    const best = list.find((hit) => fitsMontage(electrode, hit)) ?? list[0];
+    const best = list.find((hit) => oldUnit(hit.s.unit)) ?? list[0];
     byElectrode.set(electrode, best);
-    for (const hit of list) if (hit !== best) duplicateLeads.push(hit);
+    if (!EAR.test(electrode)) for (const hit of list) if (hit !== best) duplicateLeads.push(hit);
   }
   const duplicateNote = duplicateLeads.length
     ? `${duplicateLeads.length === 1 ? 'One duplicate electrode lead is' : `${duplicateLeads.length} duplicate electrode leads are`} left out of derived montages: ${duplicateLeads.map((v) => `${v.s.index + 1} (${v.s.label || 'no label'})`).join(', ')}.`
