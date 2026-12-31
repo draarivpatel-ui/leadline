@@ -320,7 +320,7 @@ The viewer is one fixed screen with no page scroll: a top bar, a work area and a
 
 **The Edge Furniture Rule.** The recording is the interface: traces get the space, controls stay at the edge on land.
 
-Responsive: at 1400px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 92px, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
+Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 92px, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
 
 Spacing steps in use: 2, 4, 6, 8, 10, 12, 14 and 16px; the start card is the one roomy surface (36px padding, 22 to 26px between blocks).
 
@@ -360,7 +360,7 @@ Quiet chart furniture, firm in ink when it is the one action that matters.
 - **Checkbox:** native, accented in ink.
 
 ### Scale readout and measurement
-Sensitivity sits in the settings group beside Gain, so on narrow screens it folds away with the other display settings. The exact scale readout is quiet readout type in the chart head and appears only while a fixed sensitivity or paper speed is on: sensitivity when chosen, then the window seconds or paper speed really drawn, always with nominal or measured for millimetre scales. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one millimetre field and the normal buttons; it has no decorative icon, helper text or clinical claim.
+Sensitivity sits inside the Gain group in the display settings, so on narrow screens it folds away with the other display settings. On laptop widths the montage yields a little more and the privacy proof uses its shorter wording, keeping the base single-row breakpoint. The exact scale readout is quiet readout type in the chart head and appears only while a fixed sensitivity or paper speed is on: sensitivity when chosen, then the window seconds or paper speed really drawn, always with nominal or measured for millimetre scales. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one millimetre field and the normal buttons; it has no decorative icon, helper text or clinical claim.
 
 ### Navigation
 - **Tabs:** Sounding 600 in ink-2 on pale land; the selected tab turns ink with a 2px ink underline. A count sits beside the label in readout type.

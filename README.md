@@ -19,8 +19,9 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
 - Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
   can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
   in the same zoom and display context. The + and - gain steps remain; the page and saved picture then name the
-  effective sensitivity. Rows whose label names ECG or EKG as a word, rows without a convertible voltage unit and
-  rows with an unknown unit keep automatic fitting, and the readout and saved picture count them.
+  effective sensitivity. Rows whose label is a heart lead under the same ECG or EKG rule as filtering, including
+  numbered leads such as ECG1, rows without a convertible voltage unit and rows with an unknown unit keep automatic
+  fitting, and the readout and saved picture count them.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on

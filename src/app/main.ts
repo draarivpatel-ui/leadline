@@ -3,10 +3,10 @@
  * view state, input handling and drawing. Window requests are coalesced: one in flight at a time, and a reply
  * for a superseded request is dropped.
  */
-import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import { createEngineClient, heartChannelLabel, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
-import { MEASUREMENT_KEY, fixedSensitivityScale, heartVoltageLabel, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
+import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
 import { fmtVal, fmtRate } from './readout';
 import { FigureTooLargeError, makeFigure } from './figure';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
@@ -42,6 +42,8 @@ interface State {
   speed: number | null;
   /** The speed setting of the window result actually drawn, which trails the control while a new window is read. */
   winSpeed: number | null;
+  /** CSS pixel width for which `win` was decimated. While the element is wider or narrower, its speed is not named. */
+  winWidth: number;
   mmMeasurement: MmMeasurement | null;
   grid: number;
   scales: number[];
@@ -84,6 +86,7 @@ const S: State = {
   sensitivity: null,
   speed: null,
   winSpeed: null,
+  winWidth: 0,
   mmMeasurement: loadMeasurement(),
   grid: 1,
   scales: [],
@@ -267,6 +270,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   fileNotes = notes;
   S.start = 0;
   S.win = null;
+  S.winWidth = 0;
   specTicket++;
   S.spec = null;
   S.specImage = null;
@@ -420,6 +424,7 @@ async function applyMontage() {
   if (note) showToast(note);
   pendingNote = note ?? '';
   S.win = null;
+  S.winWidth = 0;
   S.spec = null;
   S.specImage = null;
   fillSpecChannels();
@@ -457,6 +462,7 @@ async function pump() {
     // same settings, a newer request supersedes it only if the view moved since it was asked.
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
+      S.winWidth = width;
       S.winFacts = settingFacts(win.duration, requestSpeed);
       S.winSpeed = requestSpeed;
       if (S.rescale) autoscale(win);
@@ -611,7 +617,7 @@ let rowH = 24;
 
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
-  if (!S.sensitivity || heartVoltageLabel(c.label)) return Number.NaN;
+  if (!S.sensitivity || heartChannelLabel(c.label)) return Number.NaN;
   const micro = microvoltsPerUnit(c.unit);
   if (!micro) return Number.NaN;
   return fixedSensitivityScale(rowH, pxmmNow(), micro, S.sensitivity);
@@ -626,7 +632,7 @@ function applySensitivityScales() {
   });
 }
 
-const fittedScaleCount = () => S.win?.channels.filter((c) => heartVoltageLabel(c.label) || microvoltsPerUnit(c.unit) === null).length ?? 0;
+const fittedScaleCount = () => S.win?.channels.filter((c) => heartChannelLabel(c.label) || microvoltsPerUnit(c.unit) === null).length ?? 0;
 const fittedRowsText = () => {
   const n = fittedScaleCount();
   return S.sensitivity && n ? `, ${n} ${n === 1 ? 'row' : 'rows'} fitted` : '';
@@ -634,9 +640,18 @@ const fittedRowsText = () => {
 const gainText = () => `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)}x`;
 const effectiveSensitivityText = () => `${fmtScale(S.sensitivity! / S.gain)} µV/mm ${scaleWord()}`;
 
+/** A stretched or compressed old window is honest about its duration, but not about a speed it no longer has. */
+function speedIsWidthStale() {
+  return !!S.win && S.winWidth > 0 && Math.abs(S.winWidth - tracesWrap.clientWidth) > 1;
+}
+function namedSpeed() {
+  const speed = S.win ? S.winSpeed : S.speed;
+  return speedIsWidthStale() ? null : speed;
+}
+
 function scaleLineText() {
   const view = displayedView(S);
-  const drawnSpeed = S.win ? S.winSpeed : S.speed;
+  const drawnSpeed = namedSpeed();
   const time = drawnSpeed ? `Window ${fmtDuration(view.duration)} at ${drawnSpeed} mm/s ${scaleWord()}` : `Window ${fmtDuration(view.duration)}`;
   if (!S.sensitivity) return time;
   return `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()} · ${time}`;
@@ -834,7 +849,7 @@ function windowFactValue(duration: number, speed: number | null) {
 function refreshWindowFact() {
   if (!S.win) return;
   const index = S.winFacts.findIndex((f) => f.label === 'Window');
-  if (index >= 0) S.winFacts[index] = { label: 'Window', value: windowFactValue(S.win.duration, S.winSpeed) };
+  if (index >= 0) S.winFacts[index] = { label: 'Window', value: windowFactValue(S.win.duration, namedSpeed()) };
 }
 
 function settingFacts(duration: number, speed: number | null) {

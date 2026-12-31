@@ -324,8 +324,18 @@ input {
   color: var(--ink);
 }
 
+.gain-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 #sensitivity {
-  width: 7.2rem;
+  width: 6.2rem;
+}
+
+.proof-short {
+  display: none;
 }
 
 .scale-box {
@@ -386,6 +396,10 @@ input {
   width: 50mm;
   height: 2px;
   background: var(--ink);
+}
+
+.measure-field {
+  gap: 8px;
 }
 
 .measure-field input {
@@ -1229,7 +1243,7 @@ body.has-file .before-file {
 /* On a laptop the single row is tight. The montage list, the widest control,
    gives way first, then the proof notice wraps. In a wide window the row has
    room, and nothing gives way. */
-@media (min-width: 1401px) {
+@media (min-width: 1181px) {
   .controls {
     flex-shrink: 100;
   }
@@ -1243,7 +1257,7 @@ body.has-file .before-file {
   }
 }
 
-@media (min-width: 1401px) and (max-width: 1550px) {
+@media (min-width: 1181px) and (max-width: 1310px) {
   .bar {
     gap: 6px;
     padding: 8px;
@@ -1255,7 +1269,24 @@ body.has-file .before-file {
   }
 }
 
-@media (max-width: 1400px) {
+/* The single laptop row keeps every control visible. The montage gives way a
+   little more, and the privacy proof keeps its meaning in fewer words. */
+@media (min-width: 1181px) and (max-width: 1400px) {
+  .field:has(> #montage) {
+    min-width: 96px;
+  }
+  .local {
+    max-width: 20ch;
+  }
+  .proof-long {
+    display: none;
+  }
+  .proof-short {
+    display: inline;
+  }
+}
+
+@media (max-width: 1180px) {
   .bar {
     flex-wrap: wrap;
   }

@@ -194,7 +194,7 @@ Which channels are filtered. The display filters are for EEG, so each derivation
   word (ECG, EKG, EMG, Resp, Temp, Event, SaO2, SpO2, Pleth, Status and others), after a leading `EEG ` is
   stripped (TUH `EEG EKG1-REF` is `other`). `skippedFilters` then holds
   `all filters (not an EEG channel)`. Filtering uses this voltage, rate and label rule; fixed display sensitivity
-  uses only whether the unit can be converted to microvolts.
+  uses the same heart-label rule together with whether the unit can be converted to microvolts.
 - `eog` (labels starting EOG, LOC or ROC, or the AASM `E1` or `E2` on an M1, M2, A1 or A2 reference, such as
   `E1-M2`; bare `E1` stays EEG): the same chain, but a high-pass above 0.3 Hz is lowered to 0.3 Hz, the
   AASM EOG setting, so slow eye movements survive; `skippedFilters` says so (`high-pass 1 Hz (EOG keeps 0.3 Hz)`).
@@ -256,9 +256,9 @@ Unless a sample lies exactly on an edge, a window also gets the sample before it
 A sample with a gap on both sides is drawn as a dot.
 
 Display scale. By default rows are autoscaled in their own stored unit and the free gain control multiplies that
-fit. A fixed sensitivity instead uses the ratio k = sensitivity / (px/mm * microvolts per channel unit) pixels per
+fit. A fixed sensitivity instead uses the ratio k = (px/mm * microvolts per channel unit) / sensitivity pixels per
 channel unit before gain, so row height cancels and uV, mV, V and their recognised words draw at the same physical
-scale. Rows whose label names ECG or EKG as a word, empty units, unknown spellings and non-voltage units receive no
+scale. Rows whose label is a heart lead under the same ECG or EKG rule as filtering, empty units, unknown spellings and non-voltage units receive no
 µV/mm scaling and keep automatic fitting; while a sensitivity is on the readout and figure facts count these fitted
 rows. A sensitivity choice is exact at gain 1; if the user then changes gain, the interface and figure facts name sensitivity
 divided by gain. Fixed paper speed sets window seconds = trace width / (px/mm * mm/s), so resizing changes the time

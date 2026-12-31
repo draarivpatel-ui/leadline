@@ -2,11 +2,6 @@
 export const CSS_PX_PER_MM = 96 / 25.4;
 export const MEASUREMENT_KEY = 'leadline-mm-measurement';
 
-/** True when ECG or EKG appears as its own word in a channel label. */
-export function heartVoltageLabel(label: string): boolean {
-  return /\b(?:ecg|ekg)\b/i.test(label);
-}
-
 /** Parses a typed ruler length. Decimal commas and a trailing mm unit are ordinary typing, not errors. */
 export function parseMeasurementLength(text: string): number {
   const m = text.trim().match(/^(\d+(?:[.,]\d+)?)(?:\s*mm)?$/i);
