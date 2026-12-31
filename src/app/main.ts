@@ -874,6 +874,7 @@ function settingFacts(duration: number, speed: number | null) {
 }
 
 function figureFacts() {
+  refreshWindowFact();
   const facts = [...S.winFacts];
   if (S.sensitivity) {
     facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${fittedRowsText()}` });
