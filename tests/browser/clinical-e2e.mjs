@@ -250,6 +250,16 @@ async function setPageZoom(page, factor) {
   }
   await settle(page);
 }
+async function setDeviceScale(page, factor) {
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    const size = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
+    await cdp.send('Emulation.setDeviceMetricsOverride', { ...size, deviceScaleFactor: factor, mobile: false });
+  } catch (e) {
+    console.log(`device scale emulation note: ${e.message}`);
+  }
+  await settle(page);
+}
 
 async function topbarFit(page) {
   return page.evaluate(() => {
@@ -433,7 +443,7 @@ async function topbarFit(page) {
   check('in-flight ruler save: once the measured window is drawn, measured speed returns', now.line.includes('at 30 mm/s measured') && now.facts.includes('at 30 mm/s measured at capture'), JSON.stringify(now));
 
   const dprBefore = await page.evaluate(() => window.devicePixelRatio);
-  await setPageZoom(page, 1.5);
+  await setDeviceScale(page, 1.5);
   const dprAfter = await page.evaluate(() => window.devicePixelRatio);
   check('device scale change: zoom emulation really changes devicePixelRatio', dprAfter !== dprBefore, `${dprBefore} to ${dprAfter}`);
   await waitHeldWindows(page, 6);
@@ -444,7 +454,7 @@ async function topbarFit(page) {
   now = await stateNow();
   check('in-flight device scale change: once the nominal window is drawn, nominal speed returns', now.line.includes('at 30 mm/s nominal') && now.facts.includes('at 30 mm/s nominal at capture'), JSON.stringify(now));
 
-  await setPageZoom(page, 1);
+  await setDeviceScale(page, 1);
   await waitHeldWindows(page, 7);
   await settle(page);
   now = await stateNow();
