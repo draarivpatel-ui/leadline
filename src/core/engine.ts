@@ -867,7 +867,14 @@ function newQuality(fs: number): QualityState {
 
 /** Adds one aligned piece of a stretch to the flat and clipping counts. Runs may continue across pieces. */
 function scanQuality(q: QualityState, row: DerivedRow, from: number, to: number): void {
+  let nextBreak = 0;
+  while (nextBreak < row.breaks.length && row.breaks[nextBreak] < from) nextBreak++;
   for (let k = from; k < to; k++) {
+    while (nextBreak < row.breaks.length && row.breaks[nextBreak] === k) {
+      q.flatValue = Number.NaN;
+      q.flatRun = 0;
+      nextBreak++;
+    }
     const v = row.raw[k];
     if (Number.isNaN(v)) {
       q.flatValue = Number.NaN;
