@@ -58,9 +58,12 @@ export function isEegLike(c: { unit: string; sampleRate: number }): boolean {
   return isVoltage(c.unit) && c.sampleRate >= 32;
 }
 
-/** Whether a unit is a voltage, also when it is written as a word such as microvolt. */
+/**
+ * Whether a unit is a voltage, also when it is written as a word such as microvolt. An EDF or BDF header has room for
+ * eight characters, so microvolt and millivolt arrive as "microvol" and "millivol".
+ */
 export function isVoltage(unit: string): boolean {
-  return /v$|volts?$/i.test(unit.trim());
+  return /v$|volts?$|^(micro|milli)vol$/i.test(unit.trim());
 }
 
 /** A heart lead at the start of a label, after the same TUH "EEG " prefix stripping as filtering. Digits number the lead; letters make another word. */

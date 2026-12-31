@@ -811,6 +811,33 @@ for (const scheme of ['light', 'dark']) {
   await page.close();
 }
 
+// A phone picture is too narrow for all settings in one line. What is drawn counts here, not the text that was meant.
+{
+  const page = await newPage({ width: 390, height: 844 }, 2);
+  await openSynthetic(page, mixedEdf);
+  await selectSensitivity(page, 10);
+  await page.selectOption('#span', 'mm30');
+  await ready(page);
+  const drawn = await page.evaluate(() => {
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    const texts = [];
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+      texts.push({ text: String(text), y });
+      return fill.call(this, text, x, y, ...rest);
+    };
+    try {
+      const canvas = window.__leadline.makeFigure();
+      const facts = canvas.figureFacts.split(' · ');
+      const lines = texts.filter((t) => t.text.split(' · ').every((part) => facts.includes(part)));
+      return { facts: canvas.figureFacts, lines: lines.map((t) => t.text), lowest: Math.max(...lines.map((t) => t.y)) * 2, height: canvas.height };
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+  });
+  check('phone picture: every setting is drawn, none is cut away', drawn.lines.join(' · ') === drawn.facts && drawn.facts.includes('Sensitivity 10 µV/mm nominal at capture') && drawn.lowest < drawn.height - 8, JSON.stringify(drawn));
+  await page.close();
+}
+
 // 200 percent root text is the closest deterministic browser test for text zoom.
 {
   const page = await newPage({ width: 1440, height: 900 }, 1);

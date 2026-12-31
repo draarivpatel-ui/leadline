@@ -88,7 +88,7 @@ it('draws every spelling of a voltage unit negative up, and other units positive
     start: 0, duration: 7, scales: [10], offsets: [0], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
     channels: [{ label: 'Fp1', unit, sampleRate: 1, kind: 'eeg', mode: 'raw', t0: 0, dt: 1, columns: 700, data: Float32Array.of(5, 5), skippedFilters: [], noise: 0 }],
   })[0][1];
-  for (const unit of ['uV', 'µV', 'mV', 'uv', 'microvolt', 'microVolts', 'Volts ']) expect(firstY(unit)).toBe(30);
+  for (const unit of ['uV', 'µV', 'mV', 'uv', 'microvolt', 'microVolts', 'Volts ', 'microvol', 'Millivol']) expect(firstY(unit)).toBe(30);
   for (const unit of ['%', 'DegC', '']) expect(firstY(unit)).toBe(10);
 });
 

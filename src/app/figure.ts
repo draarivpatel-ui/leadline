@@ -320,21 +320,38 @@ function figureFactsLine(facts: FigureInput['facts']): string {
     .join(' · ');
 }
 
-function drawFactsLine(ctx: CanvasRenderingContext2D, input: FigureInput, y0: number, width: number, height: number, line: string): void {
-  if (!line) return;
+const FACTS_LINE_HEIGHT = 12;
+
+/** The settings in one line, or in as many as a narrow picture needs, so that no setting is cut away. */
+function wrapFacts(input: FigureInput, width: number, line: string): { font: string; lines: string[] } {
   const style = getComputedStyle(input.depthAxis);
   const maxWidth = Math.max(0, width - 16);
   let size = Number.parseFloat(style.fontSize) || 11;
   const fontAt = (n: number) => `${style.fontStyle} ${style.fontWeight} ${n}px ${style.fontFamily}`;
+  const ctx = document.createElement('canvas').getContext('2d');
+  if (!ctx) return { font: fontAt(size), lines: [line] };
+  const fits = (text: string) => ctx.measureText(text).width <= maxWidth;
   ctx.font = fontAt(size);
-  while (size > 8.5 && ctx.measureText(line).width > maxWidth) {
+  while (size > 8.5 && !fits(line)) {
     size -= 0.5;
     ctx.font = fontAt(size);
   }
+  const lines: string[] = [];
+  for (const fact of line.split(' · ')) {
+    const joined = lines.length ? `${lines[lines.length - 1]} · ${fact}` : fact;
+    if (lines.length && fits(joined)) lines[lines.length - 1] = joined;
+    else lines.push(fact);
+  }
+  return { font: ctx.font, lines };
+}
+
+function drawFacts(ctx: CanvasRenderingContext2D, input: FigureInput, y0: number, width: number, facts: { font: string; lines: string[] }): void {
+  const style = getComputedStyle(input.depthAxis);
+  ctx.font = facts.font;
   ctx.fillStyle = style.color || input.palette.ink2;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText(ellipsize(ctx, line, maxWidth), 8, y0 + height / 2 + 0.5);
+  facts.lines.forEach((line, i) => ctx.fillText(ellipsize(ctx, line, Math.max(0, width - 16)), 8, y0 + FIGURE_FACTS_HEIGHT / 2 + 0.5 + i * FACTS_LINE_HEIGHT));
 }
 
 /** The visible traces and the chart strips as one image, without the top bar, controls, details panel or file facts. */
@@ -352,7 +369,10 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   const axisY = traceH;
   const chartY = traceH + TRACE_AXIS_HEIGHT + TRACE_AXIS_GAP;
   const factsY = chartY + stripH;
-  const height = factsY + FIGURE_FACTS_HEIGHT;
+  const factsLine = figureFactsLine(input.facts);
+  const facts = wrapFacts(input, width, factsLine);
+  const factsH = FIGURE_FACTS_HEIGHT + (facts.lines.length - 1) * FACTS_LINE_HEIGHT;
+  const height = factsY + factsH;
   if (figureTooLarge(width, height)) throw new FigureTooLargeError();
 
   const pixelW = Math.ceil(width * FIGURE_SCALE);
@@ -369,7 +389,7 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   ctx.fillStyle = P.land2;
   ctx.fillRect(0, 0, labelsW, height);
   ctx.fillRect(0, axisY, width, TRACE_AXIS_HEIGHT);
-  ctx.fillRect(0, chartY, width, stripH + FIGURE_FACTS_HEIGHT);
+  ctx.fillRect(0, chartY, width, stripH + factsH);
   ctx.strokeStyle = P.landRule;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -420,8 +440,7 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
     const text = ellipsize(ctx, emptyText, Math.max(0, traceW - 16));
     ctx.fillText(text, labelsW + traceW / 2, chartY + specOffset + specRect.height / 2);
   }
-  const factsLine = figureFactsLine(input.facts);
-  drawFactsLine(ctx, input, factsY, width, FIGURE_FACTS_HEIGHT, factsLine);
+  drawFacts(ctx, input, factsY, width, facts);
   const result = out as HTMLCanvasElement & { traceTicks?: DrawnTraceAxisTick[]; figureFacts?: string };
   result.traceTicks = traceTicks;
   result.figureFacts = factsLine;

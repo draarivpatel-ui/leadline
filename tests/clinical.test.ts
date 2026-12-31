@@ -15,6 +15,9 @@ describe('clinical scale arithmetic', () => {
     expect(microvoltsPerUnit('volts')).toBe(1_000_000);
     expect(microvoltsPerUnit('microV')).toBe(1);
     expect(microvoltsPerUnit('millivolt')).toBe(1000);
+    // What the eight characters of an EDF or BDF header leave of the two words.
+    expect(microvoltsPerUnit('microvol')).toBe(1);
+    expect(microvoltsPerUnit('millivol')).toBe(1000);
     expect(microvoltsPerUnit('')).toBeNull();
     expect(microvoltsPerUnit('DegC')).toBeNull();
     expect(microvoltsPerUnit('Boolean')).toBeNull();

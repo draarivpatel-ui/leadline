@@ -189,7 +189,8 @@ All filters are zero phase (forward and backward), because a viewer must not shi
 Which channels are filtered. The display filters are for EEG, so each derivation has a kind
 (`src/core/montage.ts`, `channelKind`), and the chain is chosen by rate and kind:
 - `other`, drawn exactly as recorded: a unit that is not a voltage (degC, %, bpm, Boolean, empty; the test is
-  `/v$|volts?$/i`, so uV, uv, UV, µV and volt words such as microvolt are voltages),
+  `/v$|volts?$|^(micro|milli)vol$/i`, so uV, uv, UV, µV and volt words such as uVolt are voltages, also microvolt
+  and millivolt, of which the eight characters of the header field keep `microvol` and `millivol`),
   a rate below 32 Hz, or a label that starts with a non-EEG EDF+ standard-text type or common PSG name as a whole
   word (ECG, EKG, EMG, Resp, Temp, Event, SaO2, SpO2, Pleth, Status and others), after a leading `EEG ` is
   stripped (TUH `EEG EKG1-REF` is `other`). `skippedFilters` then holds

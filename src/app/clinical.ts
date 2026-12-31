@@ -21,9 +21,9 @@ export interface MmMeasurement {
 export function microvoltsPerUnit(unit: string): number | null {
   const u = unit.trim();
   const lower = u.toLowerCase();
-  if (lower === 'uv' || lower === 'µv' || lower === 'μv' || lower === 'microv' || lower === 'microvolt' || lower === 'microvolts' || lower === 'µvolt' || lower === 'μvolt') return 1;
+  if (lower === 'uv' || lower === 'µv' || lower === 'μv' || lower === 'microv' || lower === 'microvol' || lower === 'microvolt' || lower === 'microvolts' || lower === 'µvolt' || lower === 'μvolt') return 1;
   // MV is deliberately absent: it can mean megavolt, while mV and mv are spellings the viewer already groups.
-  if (u === 'mV' || u === 'mv' || lower === 'milliv' || lower === 'millivolt' || lower === 'millivolts') return 1000;
+  if (u === 'mV' || u === 'mv' || lower === 'milliv' || lower === 'millivol' || lower === 'millivolt' || lower === 'millivolts') return 1000;
   if (lower === 'v' || lower === 'volt' || lower === 'volts') return 1_000_000;
   return null;
 }

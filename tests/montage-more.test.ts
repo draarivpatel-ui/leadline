@@ -257,7 +257,7 @@ describe('a part of a lettered cap', () => {
 
 describe('voltage units for channel kind', () => {
   it('counts written-out microvolt units as voltage', () => {
-    for (const unit of ['uV', 'µV', 'mV', 'uVolt', 'microvolt', 'microvolts']) {
+    for (const unit of ['uV', 'µV', 'mV', 'uVolt', 'microvolt', 'microvolts', 'microvol', 'millivol']) {
       expect(isEegLike({ unit, sampleRate: 200 }), unit).toBe(true);
     }
     expect(channelKind('Cz', 'microvolt', 200)).toBe('eeg');
