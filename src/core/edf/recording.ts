@@ -90,7 +90,6 @@ export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number 
   return fastest > 0 ? Math.max(1e-7, 0.5 / fastest) : 1e-7;
 }
 
-const TIMING_WRITE_TOLERANCE = 1e-5;
 
 export class EdfRecording {
   readonly header: EdfHeader;
@@ -118,6 +117,7 @@ export class EdfRecording {
     const warnings = [...header.warnings];
     const n = header.recordCount;
     const onsets = new Float64Array(n);
+    const onsetQuantums = new Float64Array(n);
     const annotations: Annotation[] = [];
     const annSignals = header.signals.filter((s) => s.isAnnotation);
 
@@ -139,9 +139,13 @@ export class EdfRecording {
         const count = Math.min(perRead, n - r0);
         for (let k = 0; k < count; k++) {
           let onset: number | null = null;
+          let onsetQuantum = 0;
           annSignals.forEach((s, si) => {
             const res = parseTals(bytes.subarray(k * size + s.byteOffset - from, k * size + ends[si] - from), si === 0);
-            if (si === 0) onset = res.recordOnset;
+            if (si === 0) {
+              onset = res.recordOnset;
+              onsetQuantum = res.recordOnsetQuantum ?? 0;
+            }
             for (const a of res.annotations) annotations.push(a);
             for (const p of res.problems) problemSet.add(p);
           });
@@ -150,6 +154,7 @@ export class EdfRecording {
             onsets[r0 + k] = r0 + k === 0 ? 0 : onsets[r0 + k - 1] + header.recordDuration;
           } else {
             onsets[r0 + k] = onset;
+            onsetQuantums[r0 + k] = onsetQuantum;
           }
         }
         const done = Math.floor(((r0 + count) / n) * 100);
@@ -176,31 +181,20 @@ export class EdfRecording {
       }
       let smallStarts = 0;
       let overlapStarts = 0;
-      let hiddenSamples = 0;
       let largestStart = 0;
       for (let r = 1; r < n; r++) {
         const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
         const size = Math.abs(off);
-        if (size > TIMING_WRITE_TOLERANCE && size <= eps) {
+        const written = Math.max(1e-5, (onsetQuantums[r - 1] + onsetQuantums[r]) / 2 + header.recordDurationQuantum / 2);
+        if (size > written + 1e-12 && size <= eps) {
           smallStarts++;
-          if (off < 0) {
-            overlapStarts++;
-            for (const s of header.signals) {
-              if (!isOrdinary(s) || s.sampleRate <= 0) continue;
-              const before = Math.round((onsets[r - 1] - onsets[0]) * s.sampleRate) + s.samplesPerRecord;
-              const start = Math.round((onsets[r] - onsets[0]) * s.sampleRate);
-              hiddenSamples += Math.max(0, before - start);
-            }
-          }
+          if (off < 0) overlapStarts++;
           largestStart = Math.max(largestStart, size);
         }
       }
       if (smallStarts > 0) {
-        let warning = `${smallStarts} record ${smallStarts === 1 ? 'start is' : 'starts are'} off by at most ${secondsText(largestStart)} s; the records stay one continuous run.`;
-        if (overlapStarts > 0) {
-          warning += ` ${overlapStarts} of these starts overlap${overlapStarts === 1 ? 's' : ''} the previous record`;
-          warning += hiddenSamples > 0 ? `, so ${hiddenSamples} recorded ${hiddenSamples === 1 ? 'sample is' : 'samples are'} not shown.` : '.';
-        }
+        let warning = `${smallStarts} record ${smallStarts === 1 ? 'start is' : 'starts are'} off by at most ${secondsText(largestStart)} s; those boundaries stay continuous.`;
+        if (overlapStarts > 0) warning += ' Some recorded samples are not shown where starts overlap.';
         warnings.push(warning);
       }
       for (let r = 1; r < n; r++) {
