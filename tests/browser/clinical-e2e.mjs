@@ -117,9 +117,12 @@ async function controlsVisible(page) {
   if ((await page.locator('#span option[value="mm30"]').count()) === 0) throw new Error('fixed paper speed choices are missing');
   if (!(await page.locator('#hp').isVisible())) await page.click('#settings-toggle');
 }
-async function openSynthetic(page, buffer = singleEdf) {
+async function openFile(page, buffer) {
   await page.setInputFiles('#file-input', { name: 'clinical-scale.edf', mimeType: 'application/octet-stream', buffer });
   await ready(page);
+}
+async function openSynthetic(page, buffer = singleEdf) {
+  await openFile(page, buffer);
   await controlsVisible(page);
   await page.selectOption('#lp', '0');
   await ready(page);
@@ -140,7 +143,9 @@ async function measureRow(page, row = 0, figure = false) {
     const cssW = figure ? labelsW + traceW : traceW;
     const scale = canvas.width / cssW;
     // The drawing floors the available row height. Measuring with the unfloored wrap height drifts into the next row.
-    const rowH = canvas.height / (rows * scale);
+    // Read it from the page canvas even for a saved figure, whose canvas also holds the strips below the rows.
+    const pageCanvas = document.getElementById('traces');
+    const rowH = pageCanvas.height / (rows * (pageCanvas.width / traceW));
     const x0 = figure ? labelsW : 0;
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const xStart = Math.max(0, Math.floor((x0 + 1) * scale));
@@ -441,7 +446,7 @@ async function topbarFit(page) {
 // Width evidence opens a fresh file at each laptop width, so a narrow-width default from the sweep cannot appear in it.
 for (const width of [1200, 1280, 1366, 1440]) {
   const page = await newPage({ width, height: 900 }, 1);
-  await openSynthetic(page);
+  await openFile(page, singleEdf);
   await page.screenshot({ path: join(out, `clinical-width-${width}.png`), fullPage: true });
   await page.close();
 }
