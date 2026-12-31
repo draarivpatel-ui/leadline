@@ -16,8 +16,6 @@ export interface Annotation {
 export interface TalResult {
   /** Onset of the record's time-keeping annotation, or null if absent. */
   recordOnset: number | null;
-  /** Rounding quantum of the written fractional decimals of that onset, present only when fractional digits were written. */
-  recordOnsetQuantum?: number;
   annotations: Annotation[];
   problems: string[];
 }
@@ -31,7 +29,6 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
   const annotations: Annotation[] = [];
   const problems: string[] = [];
   let recordOnset: number | null = null;
-  let recordOnsetQuantum: number | null = null;
   let p = 0;
   let talIndex = 0;
   const n = bytes.length;
@@ -104,8 +101,6 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
     // A stamp that was cut sets no record time: a wrong one would move every sample of the record.
     if (closed && firstSignal && talIndex === 0 && texts.length > 0 && texts[0] === '') {
       recordOnset = onset;
-      const fraction = onsetText.split('.')[1] ?? '';
-      recordOnsetQuantum = fraction.length > 0 ? 10 ** -fraction.length : 0;
       startText = 1;
     }
     for (let i = startText; i < texts.length; i++) {
@@ -114,5 +109,5 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
     }
     talIndex++;
   }
-  return { recordOnset, ...(recordOnsetQuantum ? { recordOnsetQuantum } : {}), annotations, problems };
+  return { recordOnset, annotations, problems };
 }

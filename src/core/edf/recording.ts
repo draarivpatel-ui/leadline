@@ -117,7 +117,6 @@ export class EdfRecording {
     const warnings = [...header.warnings];
     const n = header.recordCount;
     const onsets = new Float64Array(n);
-    const onsetQuantums = new Float64Array(n);
     const annotations: Annotation[] = [];
     const annSignals = header.signals.filter((s) => s.isAnnotation);
 
@@ -139,13 +138,9 @@ export class EdfRecording {
         const count = Math.min(perRead, n - r0);
         for (let k = 0; k < count; k++) {
           let onset: number | null = null;
-          let onsetQuantum = 0;
           annSignals.forEach((s, si) => {
             const res = parseTals(bytes.subarray(k * size + s.byteOffset - from, k * size + ends[si] - from), si === 0);
-            if (si === 0) {
-              onset = res.recordOnset;
-              onsetQuantum = res.recordOnsetQuantum ?? 0;
-            }
+            if (si === 0) onset = res.recordOnset;
             for (const a of res.annotations) annotations.push(a);
             for (const p of res.problems) problemSet.add(p);
           });
@@ -154,7 +149,6 @@ export class EdfRecording {
             onsets[r0 + k] = r0 + k === 0 ? 0 : onsets[r0 + k - 1] + header.recordDuration;
           } else {
             onsets[r0 + k] = onset;
-            onsetQuantums[r0 + k] = onsetQuantum;
           }
         }
         const done = Math.floor(((r0 + count) / n) * 100);
@@ -179,17 +173,50 @@ export class EdfRecording {
         }
         if (gaps > 0) warnings.push(`The file is marked continuous (${header.variant}) but ${gaps} record boundaries are not contiguous; the recorded start times are used.`);
       }
+      const smallCandidates: number[] = [];
+      for (let r = 1; r < n; r++) {
+        const size = Math.abs(onsets[r] - (onsets[r - 1] + header.recordDuration));
+        if (size > 1e-5 && size <= eps) smallCandidates.push(r);
+      }
       let smallStarts = 0;
       let overlapStarts = 0;
       let largestStart = 0;
-      for (let r = 1; r < n; r++) {
-        const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
-        const size = Math.abs(off);
-        const written = Math.max(1e-5, (onsetQuantums[r - 1] + onsetQuantums[r]) / 2 + header.recordDurationQuantum / 2);
-        if (size > written + 1e-12 && size <= eps) {
-          smallStarts++;
-          if (off < 0) overlapStarts++;
-          largestStart = Math.max(largestStart, size);
+      if (smallCandidates.length > 0) {
+        // The written precision matters only when a boundary is a candidate, so the common exact open does not scan for it.
+        const needed = new Uint8Array(n);
+        for (const r of smallCandidates) {
+          needed[r - 1] = 1;
+          needed[r] = 1;
+        }
+        const quantums = new Float64Array(n);
+        const first = annSignals[0];
+        const firstEnd = first.byteOffset + first.samplesPerRecord * header.bytesPerSample;
+        let at = 0;
+        while (at < n) {
+          while (at < n && !needed[at]) at++;
+          if (at >= n) break;
+          const start = at;
+          while (at < n && needed[at]) at++;
+          const end = at;
+          const part = { from: first.byteOffset, end: firstEnd };
+          let rr = start;
+          for await (const bytes of readAhead(bulk, recordRanges(header, start, end, perRead, [part]))) {
+            const count = Math.min(perRead, end - rr);
+            for (let k = 0; k < count; k++) {
+              quantums[rr + k] = timekeepingQuantum(bytes.subarray(k * size, k * size + firstEnd - first.byteOffset));
+            }
+            rr += count;
+          }
+        }
+        for (const r of smallCandidates) {
+          const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
+          const size = Math.abs(off);
+          const written = Math.max(1e-5, (quantums[r - 1] + quantums[r]) / 2 + header.recordDurationQuantum / 2);
+          if (size > written + 1e-12) {
+            smallStarts++;
+            if (off < 0) overlapStarts++;
+            largestStart = Math.max(largestStart, size);
+          }
         }
       }
       if (smallStarts > 0) {
@@ -419,6 +446,39 @@ export function decodeDigital(bytes: Uint8Array, h: EdfHeader, s: SignalHeader, 
     for (let j = 0; j < spr; j++) out[r * spr + j] = sampleAt(view, j, h.bytesPerSample);
   }
   return out;
+}
+
+function timekeepingQuantum(bytes: Uint8Array): number {
+  let p = 0;
+  while (p < bytes.length && bytes[p] === 0) p++;
+  if (p >= bytes.length) return 0;
+  let end = p;
+  while (end < bytes.length && bytes[end] !== 0) end++;
+  if (end >= bytes.length) return 0;
+  const tal = bytes.subarray(p, end);
+  if (tal[tal.length - 1] !== 0x14) return 0;
+  const firstSep = tal.indexOf(0x14);
+  if (firstSep < 1 || tal[firstSep + 1] !== 0x14) return 0;
+  const stamp = tal.subarray(0, firstSep);
+  const dSep = stamp.indexOf(0x15);
+  const stampEnd = dSep >= 0 ? dSep : stamp.length;
+  if ((stamp[0] !== 0x2b && stamp[0] !== 0x2d) || stampEnd < 2) return 0;
+  let i = 1;
+  let integerDigits = 0;
+  while (i < stampEnd && stamp[i] >= 0x30 && stamp[i] <= 0x39) {
+    integerDigits++;
+    i++;
+  }
+  let fractionDigits = 0;
+  if (i < stampEnd && stamp[i] === 0x2e) {
+    i++;
+    while (i < stampEnd && stamp[i] >= 0x30 && stamp[i] <= 0x39) {
+      fractionDigits++;
+      i++;
+    }
+  }
+  if (i !== stampEnd || integerDigits + fractionDigits === 0) return 0;
+  return fractionDigits > 0 ? 10 ** -fractionDigits : 0;
 }
 
 function secondsText(seconds: number): string {
