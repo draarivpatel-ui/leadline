@@ -120,9 +120,9 @@ async function openSynthetic(page, buffer = singleEdf) {
   await page.setInputFiles('#file-input', { name: 'clinical-scale.edf', mimeType: 'application/octet-stream', buffer });
   await ready(page);
   await controlsVisible(page);
-  await page.selectOption('#hp', '0');
-  await ready(page);
   await page.selectOption('#lp', '0');
+  await ready(page);
+  await page.selectOption('#hp', '0');
   await ready(page);
 }
 
@@ -376,16 +376,13 @@ async function topbarFit(page) {
   await page.close();
 }
 
-// The top bar is swept across the shipping width range; at and below 1400 px the settings are behind their toggle.
+// Every integer width in the shipping range is checked; at and below 1400 px the settings are behind their toggle.
 {
   const page = await newPage({ width: 320, height: 800 }, 1);
   await openSynthetic(page);
   await closeSettings(page);
-  const widths = new Set();
-  for (let width = 320; width <= 1900; width += 20) widths.add(width);
-  for (const width of [1399, 1400, 1401, 1550, 1551, 1900]) widths.add(width);
   const bad = [];
-  for (const width of [...widths].sort((a, b) => a - b)) {
+  for (let width = 320; width <= 1900; width++) {
     await page.setViewportSize({ width, height: 800 });
     await settle(page);
     const fit = await topbarFit(page);
@@ -393,7 +390,7 @@ async function topbarFit(page) {
     const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
     if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
   }
-  check('top bar sweep 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
+  check('top bar every width 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
   await page.close();
 }
 

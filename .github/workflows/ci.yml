@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, proof/lead-clin-1]
   pull_request:
     branches: [main]
 
@@ -37,5 +37,13 @@ jobs:
         run: node tests/browser/power-e2e.mjs
       - name: Clinical scale checks on the built app
         run: node tests/browser/clinical-e2e.mjs
+      - name: Upload clinical scale evidence
+        if: always() && github.ref == 'refs/heads/proof/lead-clin-1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: clinical-scale-evidence
+          path: .scratch/clinical-e2e/
+          retention-days: 14
+          if-no-files-found: warn
       - name: Figure export checks on the built app
         run: node tests/browser/figure-e2e.mjs
