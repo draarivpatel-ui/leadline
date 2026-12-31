@@ -229,6 +229,46 @@ describe('A and B stretch band power', () => {
   });
 
 
+  it('gives a dead channel no power through the filters, instead of a share and dB of their rounding or tail', async () => {
+    const fs = 256;
+    for (const value of [0, 12345, 32767]) {
+      const records = digitalSine(100, fs, 20, 10);
+      for (let r = 40; r < 100; r++) records[r] = new Array(fs).fill(value);
+      const e = await Engine.open(synthSource({ recordCount: 100, records: 100, signals: [{ ...eegSignal(fs, records), label: 'EEG Cz' }] }));
+      for (const filters of [{ highpass: 1, lowpass: 70, notch: 0 }, { highpass: 0.3, lowpass: 35, notch: 50 }, { highpass: 0, lowpass: 35, notch: 0 }]) {
+        e.setSettings({ filters });
+        const result = await e.bandPower({ derivations: [0], zones: [{ start: 15, duration: 8 }, { start: 43, duration: 8 }], filtered: true });
+        const later = await e.bandPower({ derivations: [0], zones: [{ start: 70, duration: 8 }, { start: 38, duration: 8 }], filtered: true });
+        const [live, justDead] = result.channels[0].zones;
+        const [longDead, partlyDead] = later.channels[0].zones;
+        for (const dead of [justDead, longDead]) {
+          expect(dead.validFrames).toBe(3);
+          expect(dead.flatSeconds).toBeCloseTo(8, 6);
+          expect(dead.bands.map((b) => b.absolute)).toEqual([0, 0, 0, 0]);
+          expect(dead.bands.every((b) => Number.isNaN(b.relative))).toBe(true);
+        }
+        expect(band(live, 'alpha').absolute).toBeGreaterThan(150);
+        expect(band(partlyDead, 'alpha').absolute).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it('counts a segment that runs into a gap at the gap, with filters as without', async () => {
+    const fs = 100;
+    const seconds = 40;
+    const records = digitalSine(seconds, fs, 20, 10);
+    const stamps = annotationSignal(Array.from({ length: seconds }, (_, r) => `+${r < 20 ? r : r + 60}\x14\x14\0`));
+    const e = await Engine.open(synthSource({ reserved: 'EDF+D', recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, records), label: 'EEG Cz' }, stamps] }));
+    // 12 to 30 s: segments start every 2 s, the recording stops at 20 s and goes on at 80 s.
+    const zone = { start: 12, duration: 18 };
+    for (const highpass of [0, 1]) {
+      e.setSettings({ filters: { highpass, lowpass: 0, notch: 0 } });
+      const z = (await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: true })).channels[0].zones[0];
+      expect(z.gappedFrames).toBe(5);
+      expect(z.validFrames + z.settlingFrames).toBe(3);
+    }
+  });
+
   it('leaves Welch segments in filter settling out at the start of a recording', async () => {
     const e = await openSine(48, 256, 10, 20);
     e.setSettings({ filters: { highpass: 1, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });

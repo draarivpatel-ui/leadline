@@ -491,6 +491,7 @@ export class Engine {
     const settle = filtered && chain ? chain.margin : 0;
     let settlingFrames = 0;
     let settlingSeconds = 0;
+    let changes = false;
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const advance = (framesPerChunk * step) / fs;
     let since = now();
@@ -513,9 +514,10 @@ export class Engine {
         while (gap < breaks.length && breaks[gap] <= first) gap++;
         const frameStart = t0 + first / fs;
         const frameEnd = frameStart + nperseg / fs;
-        if (gap < breaks.length && breaks[gap] < first + nperseg) acc.skip();
+        // A segment touches a gap when one ends inside it, or when it runs into one that ends later.
+        if ((gap < breaks.length && breaks[gap] < first + nperseg) || Number.isNaN(raw[first + nperseg - 1])) acc.skip();
         else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
-        else acc.add(x, first);
+        else if (acc.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
       }
       // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
       // this non-overlapping part is scanned exactly once.
@@ -527,6 +529,8 @@ export class Engine {
       if (now() - since > STEP_MS) await pause();
     }
     const mean = acc.mean();
+    // Nothing changes in any segment used: what is left is the filters' rounding or fading tail, not recorded power.
+    if (!changes) mean?.fill(0);
     const bands = bandPowerValues(acc.freqs, mean, fs / 2);
     const totalPower = bands.every((b) => b.complete && Number.isFinite(b.absolute)) ? bands.reduce((sum, b) => sum + b.absolute, 0) : Number.NaN;
     const framesTried = acc.validFrames + acc.badFrames + settlingFrames;
@@ -842,6 +846,11 @@ function isStill(x: Float32Array | Float64Array, from: number, end: number): boo
     if (x[k] === value) same++;
   }
   return same > 0.98 * all;
+}
+
+function isConstant(x: Float32Array | Float64Array, from: number, end: number): boolean {
+  for (let k = from + 1; k < end; k++) if (x[k] !== x[from]) return false;
+  return true;
 }
 
 interface QualityState {
