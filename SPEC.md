@@ -262,7 +262,8 @@ column count. Segments that touch a gap are NaN. Where 256 KB or more lie betwee
 not read. The work is done in short steps, and windows are answered between them. The worker makes one
 spectrogram at a time: a newer one, or another file, stops the one before.
 
-Band power: two marked stretches are compared with Welch's method on the same density machinery as the
+Band power: two stretches, typed in seconds (other text, such as 1:02:03, is refused and never read as another
+number), are compared with Welch's method on the same density machinery as the
 spectrogram, not a second transform. The default segment is 4 s with 50 percent overlap, a periodic Hann window
 and segment-mean removal. Linear power spectral densities are averaged, never their dB values. Delta, theta,
 alpha and beta are 0.5 to 4, 4 to 8, 8 to 13 and 13 to 30 Hz. Power is integrated by the rectangular rule over

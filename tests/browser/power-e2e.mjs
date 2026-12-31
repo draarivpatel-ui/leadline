@@ -112,7 +112,7 @@ const settle = async (page) => {
 
 async function typeInto(page, selector, text) {
   await page.focus(selector);
-  await page.keyboard.press('Control+A');
+  await page.keyboard.press('ControlOrMeta+A');
   await page.keyboard.type(text);
 }
 
@@ -215,6 +215,43 @@ try {
   await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
   cleanPageCheck('desktop power', page);
   await page.close();
+
+  const timesPage = await newPage({ width: 1280, height: 860 });
+  await openAndCompare(timesPage);
+  const times = () => timesPage.evaluate(() => ({
+    values: ['za-start', 'za-end', 'zb-start', 'zb-end'].map((id) => document.getElementById(id).value),
+    invalid: [...document.querySelectorAll('.zone-times input[aria-invalid="true"]')].map((x) => x.id),
+    status: document.getElementById('power-status').textContent,
+    result: window.__leadline.state.power !== null || window.__leadline.state.powerBusy || document.querySelector('.power-table') !== null,
+    zones: window.__leadline.state.powerZones,
+  }));
+  const good = { 'za-start': '0', 'za-end': '8', 'zb-start': '8', 'zb-end': '16' };
+  const refused = [];
+  for (const [id, text] of [['za-start', '1:02:03'], ['za-end', '12:5'], ['zb-start', '8,5'], ['zb-end', '1 6'], ['zb-end', '0x10'], ['za-start', 'abc']]) {
+    await typeInto(timesPage, `#${id}`, text);
+    await timesPage.click('#power-run');
+    const got = await times();
+    const kept = got.values[Object.keys(good).indexOf(id)] === text;
+    if (!kept || got.result || got.invalid.join() !== id || got.status !== 'Type each time in seconds, for example 90 or 12.5.') refused.push(`${id} ${text}: ${JSON.stringify(got)}`);
+    await typeInto(timesPage, `#${id}`, good[id]);
+  }
+  check('a time that is not a number of seconds stays as typed and is refused in words', refused.length === 0, refused.join(' | '));
+  await typeInto(timesPage, '#za-start', '2.5');
+  await typeInto(timesPage, '#zb-end', '1.6e1');
+  await timesPage.click('#power-run');
+  await timesPage.waitForFunction(() => window.__leadline.state.power !== null, null, { timeout: 30000 });
+  const decimals = await times();
+  check('numbers with a decimal point or an exponent work', decimals.zones.a?.start === 2.5 && decimals.zones.b?.end === 16 && decimals.invalid.length === 0, JSON.stringify(decimals));
+  const stepped = [];
+  for (const [text, key, want] of [['8', 'ArrowUp', '8.1'], ['8', 'ArrowDown', '7.9'], ['8.05', 'ArrowUp', '8.1'], ['8.05', 'ArrowDown', '8'], ['24', 'ArrowUp', '24'], ['0', 'ArrowDown', '0'], ['0.2', 'ArrowUp', '0.3']]) {
+    await typeInto(timesPage, '#zb-end', text);
+    await timesPage.keyboard.press(key);
+    const value = (await times()).values[3];
+    if (value !== want) stepped.push(`${text} ${key} gave ${value}, not ${want}`);
+  }
+  check('the arrow keys step a time by a tenth of a second inside the recording', stepped.length === 0, stepped.join(' | '));
+  cleanPageCheck('stretch times', timesPage);
+  await timesPage.close();
 
   const flatPage = await newPage({ width: 1280, height: 860 });
   await openAndCompare(flatPage, flatEdf, true);

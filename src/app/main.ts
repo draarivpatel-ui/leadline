@@ -994,6 +994,24 @@ function zoneInput(key: 'a' | 'b', part: 'start' | 'end') {
   return $<HTMLInputElement>(`z${key}-${part}`);
 }
 
+/** The seconds typed into a stretch field, or NaN for anything that is not one plain number: a clock time, a decimal comma. */
+function typedSeconds(text: string) {
+  return /^-?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i.test(text) ? Number(text) : Number.NaN;
+}
+
+/** Up and Down move a stretch field to the next tenth of a second inside the recording. Text that is no number stays. */
+function stepZone(input: HTMLInputElement, up: boolean) {
+  const text = input.value.trim();
+  const now = text ? typedSeconds(text) : 0;
+  const last = Math.floor((S.info?.duration ?? 0) * 10 + 1e-6);
+  if (!Number.isFinite(now)) return;
+  const tenths = up ? Math.floor(now * 10 + 1e-6) + 1 : Math.ceil(now * 10 - 1e-6) - 1;
+  const next = Math.min(last, Math.max(0, tenths)) / 10;
+  if (text && (up ? next <= now : next >= now)) return;
+  input.value = String(next);
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 function readZone(key: 'a' | 'b'): PowerZone | null {
   const startInput = zoneInput(key, 'start');
   const endInput = zoneInput(key, 'end');
@@ -1002,11 +1020,11 @@ function readZone(key: 'a' | 'b'): PowerZone | null {
   startInput.removeAttribute('aria-invalid');
   endInput.removeAttribute('aria-invalid');
   if (!sv && !ev) return null;
-  const start = Number(sv);
-  const end = Number(ev);
+  const start = typedSeconds(sv);
+  const end = typedSeconds(ev);
   const duration = S.info?.duration ?? 0;
-  const badStart = !sv || !Number.isFinite(start) || start < 0 || start >= duration;
-  const badEnd = !ev || !Number.isFinite(end) || end <= start || end > duration + 1e-9;
+  const badStart = !Number.isFinite(start) || start < 0 || start >= duration;
+  const badEnd = !Number.isFinite(end) || end <= start || end > duration + 1e-9;
   if (badStart || badEnd) {
     if (badStart) startInput.setAttribute('aria-invalid', 'true');
     if (badEnd) endInput.setAttribute('aria-invalid', 'true');
@@ -1042,7 +1060,6 @@ function resetPower() {
     for (const part of ['start', 'end'] as const) {
       const input = zoneInput(key, part);
       input.value = '';
-      input.max = S.info ? String(S.info.duration) : '';
       input.removeAttribute('aria-invalid');
     }
   }
@@ -1059,8 +1076,10 @@ async function runPower() {
   const b = readZone('b');
   const derivations = [...new Set(selectedPowerChannels())];
   if (!a || !b) {
-    const empty = (['a', 'b'] as const).every((key) => !zoneInput(key, 'start').value.trim() && !zoneInput(key, 'end').value.trim());
-    S.powerStatus = empty ? 'Mark stretch A and stretch B first.' : 'Use a start before its end, inside the recording.';
+    const typed = (['a', 'b'] as const).flatMap((key) => [zoneInput(key, 'start').value.trim(), zoneInput(key, 'end').value.trim()]).filter(Boolean);
+    if (typed.length === 0) S.powerStatus = 'Mark stretch A and stretch B first.';
+    else if (typed.some((text) => Number.isNaN(typedSeconds(text)))) S.powerStatus = 'Type each time in seconds, for example 90 or 12.5.';
+    else S.powerStatus = 'Use a start before its end, inside the recording.';
     renderPower();
     return;
   }
@@ -1605,7 +1624,15 @@ $('gain-down').addEventListener('click', () => setGain(S.gain / 1.5));
 $('prev').addEventListener('click', () => page(-1));
 $('next').addEventListener('click', () => page(1));
 for (const key of ['a', 'b'] as const) {
-  for (const part of ['start', 'end'] as const) zoneInput(key, part).addEventListener('input', () => updateZone(key));
+  for (const part of ['start', 'end'] as const) {
+    const input = zoneInput(key, part);
+    input.addEventListener('input', () => updateZone(key));
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+      e.preventDefault();
+      stepZone(input, e.key === 'ArrowUp');
+    });
+  }
 }
 $('power-channels').addEventListener('change', invalidatePower);
 $('power-run').addEventListener('click', () => void runPower());
