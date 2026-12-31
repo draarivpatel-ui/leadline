@@ -100,6 +100,8 @@ const mixedEdf = clinicalEdf([
   { label: 'EMG chin', unit: 'uV', max: 200, amp: 0.25, phase: 1.2 },
   { label: 'Temp rectal', unit: 'DegC', rate: 8, freq: 0.25, max: 40, amp: 0.5 },
   { label: 'Event marker', unit: '', rate: 8, freq: 0.25, max: 10, amp: 0.4, phase: 0.3 },
+  { label: 'Pulse ECG', unit: 'mV', max: 0.2, amp: 0.25, phase: 1.4 },
+  { label: 'POL ECG', unit: 'mV', max: 0.2, amp: 0.25, phase: 1.6 },
 ]);
 const montageEdf = clinicalEdf(['FP1', 'F7', 'T3', 'T5', 'O1'].map((electrode, i) => ({
   label: `EEG ${electrode}-REF`, unit: 'uV', max: 200, amp: 0.25, phase: i * 0.45,
@@ -186,7 +188,7 @@ async function measureRow(page, row = 0, figure = false) {
 function expectedAmplitudePx(amplitudeUv, sensitivity) {
   return (amplitudeUv / sensitivity) * CSS_PX_PER_MM;
 }
-function ampTolerance(expected) {
+function ampTolerance() {
   return 1.25;
 }
 async function selectSensitivity(page, sensitivity) {
@@ -196,7 +198,7 @@ async function selectSensitivity(page, sensitivity) {
 async function measureExpected(page, sensitivity, amplitudeUv, name, row = 0, figure = false) {
   const measured = await measureRow(page, row, figure);
   const expected = expectedAmplitudePx(amplitudeUv, sensitivity);
-  closeEnough(name, measured.amplitude, expected, ampTolerance(expected));
+  closeEnough(name, measured.amplitude, expected, ampTolerance());
   return measured;
 }
 
@@ -226,6 +228,27 @@ async function waitHeldWindows(page, count) {
 }
 async function releaseHeldWindow(page, index) {
   await page.evaluate((i) => window.__heldReads[i].release(), index);
+}
+async function releaseLastHeldWindow(page) {
+  const index = await page.evaluate(() => window.__heldReads.length - 1);
+  await releaseHeldWindow(page, index);
+  await ready(page);
+}
+async function saveHalfMeasurement(page) {
+  await page.click('#measure-open');
+  const line = await page.locator('#measure-line').boundingBox();
+  const measuredMm = line.width / (2 * CSS_PX_PER_MM);
+  await page.fill('#measure-mm', `${measuredMm.toFixed(2).replace('.', ',')} mm`);
+  await page.click('#measure-save');
+}
+async function setPageZoom(page, factor) {
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: factor });
+  } catch (e) {
+    console.log(`zoom emulation note: ${e.message}`);
+  }
+  await settle(page);
 }
 
 async function topbarFit(page) {
@@ -262,6 +285,22 @@ async function topbarFit(page) {
       return !!at && (at === el || el.contains(at));
     });
     const sensitivity = document.getElementById('sensitivity');
+    const sensitivityStyle = getComputedStyle(sensitivity);
+    const probe = document.createElement('span');
+    probe.style.position = 'absolute';
+    probe.style.visibility = 'hidden';
+    probe.style.whiteSpace = 'nowrap';
+    probe.style.fontFamily = sensitivityStyle.fontFamily;
+    probe.style.fontSize = sensitivityStyle.fontSize;
+    probe.style.fontStyle = sensitivityStyle.fontStyle;
+    probe.style.fontWeight = sensitivityStyle.fontWeight;
+    probe.style.letterSpacing = sensitivityStyle.letterSpacing;
+    probe.textContent = '50 µV/mm';
+    document.body.append(probe);
+    const longestTextWidth = probe.getBoundingClientRect().width;
+    probe.remove();
+    // The longest choice needs the text, its left padding, the 14 px chevron 6 px from the edge, and 12 px of clear room before it.
+    const selectTextNeed = longestTextWidth + (parseFloat(sensitivityStyle.paddingLeft) || 0) + 14 + 6 + 12;
     const controlsEl = document.getElementById('controls');
     return {
       overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -273,6 +312,9 @@ async function topbarFit(page) {
       toggleVisible: vis(document.getElementById('settings-toggle')),
       selectVisible: vis(sensitivity),
       selectExtraWidth: sensitivity.scrollWidth - sensitivity.clientWidth,
+      selectTextShortfall: selectTextNeed - sensitivity.clientWidth,
+      longestTextWidth,
+      proofText: document.querySelector('.bar-proof p')?.innerText ?? '',
     };
   });
 }
@@ -380,6 +422,46 @@ async function topbarFit(page) {
   await ready(page);
   now = await stateNow();
   check('in-flight resize: once the resized window is drawn, the readout and picture name 30 mm/s', now.line.includes('at 30 mm/s nominal') && now.facts.includes('at 30 mm/s nominal at capture') && now.winSpeed === 30 && Math.abs(now.drawn - now.span) < 1e-6, JSON.stringify(now));
+
+  await saveHalfMeasurement(page);
+  await waitHeldWindows(page, 5);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight ruler save: the page and picture omit speed while the old window has the other px/mm', !now.line.includes('mm/s') && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseLastHeldWindow(page);
+  now = await stateNow();
+  check('in-flight ruler save: once the measured window is drawn, measured speed returns', now.line.includes('at 30 mm/s measured') && now.facts.includes('at 30 mm/s measured at capture'), JSON.stringify(now));
+
+  const dprBefore = await page.evaluate(() => window.devicePixelRatio);
+  await setPageZoom(page, 1.5);
+  const dprAfter = await page.evaluate(() => window.devicePixelRatio);
+  check('device scale change: zoom emulation really changes devicePixelRatio', dprAfter !== dprBefore, `${dprBefore} to ${dprAfter}`);
+  await waitHeldWindows(page, 6);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight device scale change: the page and picture omit speed while the old window has the other px/mm', !now.line.includes('mm/s') && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseLastHeldWindow(page);
+  now = await stateNow();
+  check('in-flight device scale change: once the nominal window is drawn, nominal speed returns', now.line.includes('at 30 mm/s nominal') && now.facts.includes('at 30 mm/s nominal at capture'), JSON.stringify(now));
+
+  await setPageZoom(page, 1);
+  await waitHeldWindows(page, 7);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight device scale return: the page and picture omit speed until the measured context is drawn again', !now.line.includes('mm/s') && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseLastHeldWindow(page);
+  now = await stateNow();
+  check('in-flight device scale return: measured speed returns with the measured context', now.line.includes('at 30 mm/s measured') && now.facts.includes('at 30 mm/s measured at capture'), JSON.stringify(now));
+
+  await page.click('#measure-open');
+  await page.click('#measure-clear');
+  await waitHeldWindows(page, 8);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight ruler clear: the page and picture omit speed while the old window has the other px/mm', !now.line.includes('mm/s') && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseLastHeldWindow(page);
+  now = await stateNow();
+  check('in-flight ruler clear: once the nominal window is drawn, nominal speed returns', now.line.includes('at 30 mm/s nominal') && now.facts.includes('at 30 mm/s nominal at capture'), JSON.stringify(now));
   await page.close();
 }
 
@@ -425,10 +507,48 @@ async function topbarFit(page) {
   await longPage.close();
 }
 
+// A trace wider than the worker's decimation cap still gets its speed back once the wide window is drawn.
+{
+  const page = await newPage({ width: 4700, height: 700 }, 1);
+  await openSynthetic(page);
+  await page.selectOption('#span', 'mm30');
+  await ready(page);
+  const geom = await page.evaluate(() => ({
+    width: document.getElementById('traces-wrap').clientWidth,
+    winWidth: window.__leadline.state.winWidth,
+    line: document.getElementById('scale-line').textContent,
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  check('wide trace over 4096 px: the browser width really crosses the decimation cap', geom.width > 4096, JSON.stringify(geom));
+  check('wide trace over 4096 px: speed returns after the wide window is drawn', Math.abs(geom.winWidth - geom.width) <= 1 && geom.line.includes('at 30 mm/s nominal') && geom.facts.includes('at 30 mm/s nominal at capture'), JSON.stringify(geom));
+  await page.close();
+}
+
+// When a replacement read fails and no window is drawn, the readout does not describe the request as a drawn window.
+{
+  const page = await newPage({ width: 1100, height: 900 }, 1);
+  await openSynthetic(page);
+  await page.selectOption('#span', 'mm30');
+  await ready(page);
+  await page.evaluate(() => {
+    window.__leadline.eeg.readWindow = () => Promise.reject(new Error('forced read failure'));
+  });
+  await page.selectOption('#span', 'mm15');
+  await ready(page);
+  const state = await page.evaluate(() => ({
+    win: !!window.__leadline.state.win,
+    line: document.getElementById('scale-line').textContent,
+  }));
+  check('failed speed read: no window is drawn', !state.win, JSON.stringify(state));
+  check('failed speed read: the line says nothing about a window', !state.line.includes('Window'), JSON.stringify(state));
+  await page.close();
+}
+
 // Every integer width in the shipping range is checked; at and below 1180 px the settings are behind their toggle.
 {
   const page = await newPage({ width: 320, height: 800 }, 1);
   await openSynthetic(page);
+  await selectSensitivity(page, 50);
   await closeSettings(page);
   const bad = [];
   for (let width = 320; width <= 1900; width++) {
@@ -436,18 +556,20 @@ async function topbarFit(page) {
     await settle(page);
     const fit = await topbarFit(page);
     const modeOk = width <= 1180 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
-    const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
-    if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
+    const selectOk = !fit.selectVisible || (fit.selectExtraWidth <= 2 && fit.selectTextShortfall <= 1);
+    const proofOk = width < 1181 || width > 1400 || fit.proofText.includes('since opening');
+    if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk && proofOk)) bad.push({ width, ...fit });
   }
   check('top bar every width 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
   await page.close();
 }
 
-// Width evidence opens a fresh file at each laptop width, so a narrow-width default from the sweep cannot appear in it.
-for (const width of [1200, 1280, 1366, 1440]) {
+// Fixed-sensitivity width evidence opens a fresh file at each requested width.
+for (const width of [1200, 1366, 1600]) {
   const page = await newPage({ width, height: 900 }, 1);
-  await openFile(page, singleEdf);
-  await page.screenshot({ path: join(out, `clinical-width-${width}.png`), fullPage: true });
+  await openSynthetic(page);
+  await selectSensitivity(page, 10);
+  await page.screenshot({ path: join(out, `clinical-width-${width}-fixed.png`), fullPage: true });
   await page.close();
 }
 
@@ -563,6 +685,8 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   const ecg1Before = await measureRow(page, 3);
   const tempBefore = await measureRow(page, 5);
   const unknownBefore = await measureRow(page, 6);
+  const pulseBefore = await measureRow(page, 7);
+  const polBefore = await measureRow(page, 8);
   await selectSensitivity(page, 10);
   await measureExpected(page, 10, 50, 'mixed montage: a uV EEG row uses the chosen sensitivity', 0);
   await measureExpected(page, 10, 50, 'mixed montage: a uV EMG row uses the chosen sensitivity', 4);
@@ -570,14 +694,18 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   const ecg1After = await measureRow(page, 3);
   const tempAfter = await measureRow(page, 5);
   const unknownAfter = await measureRow(page, 6);
+  const pulseAfter = await measureRow(page, 7);
+  const polAfter = await measureRow(page, 8);
   closeEnough('mixed montage: a TUH EKG1 row in mV keeps its fitted scale', ecgAfter.amplitude, ecgBefore.amplitude, Math.max(1.5, ecgBefore.amplitude * 0.08));
   closeEnough('mixed montage: an ECG1 row in mV keeps its fitted scale', ecg1After.amplitude, ecg1Before.amplitude, Math.max(1.5, ecg1Before.amplitude * 0.08));
   closeEnough('mixed montage: a DegC row is not given uV/mm scaling', tempAfter.amplitude, tempBefore.amplitude, Math.max(1.5, tempBefore.amplitude * 0.08));
   closeEnough('mixed montage: an unknown-unit row is not given uV/mm scaling', unknownAfter.amplitude, unknownBefore.amplitude, Math.max(1.5, unknownBefore.amplitude * 0.08));
+  closeEnough('mixed montage: a Pulse ECG row in mV keeps its fitted scale', pulseAfter.amplitude, pulseBefore.amplitude, Math.max(1.5, pulseBefore.amplitude * 0.08));
+  closeEnough('mixed montage: a POL ECG row in mV keeps its fitted scale', polAfter.amplitude, polBefore.amplitude, Math.max(1.5, polBefore.amplitude * 0.08));
   const line = await page.locator('#scale-line').textContent();
-  check('mixed montage: fitted rows are counted in the readout', line.includes('Sensitivity 10 µV/mm nominal, 4 rows fitted'), line);
+  check('mixed montage: fitted rows are counted in the readout', line.includes('Sensitivity 10 µV/mm nominal, 6 rows fitted'), line);
   const facts = await page.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
-  check('mixed montage: fitted rows are counted in the saved picture', facts.includes('Sensitivity 10 µV/mm nominal at capture, 4 rows fitted'), facts);
+  check('mixed montage: fitted rows are counted in the saved picture', facts.includes('Sensitivity 10 µV/mm nominal at capture, 6 rows fitted'), facts);
   await page.close();
 }
 
