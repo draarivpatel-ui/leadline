@@ -1238,6 +1238,46 @@ try {
     await long.close();
   }
 
+  // ---------- ruler measurement polling and tab visibility ----------
+  const ruler = await newPage({ width: 900, height: 760 });
+  await ruler.evaluate(() => localStorage.setItem('leadline-mm-measurement', JSON.stringify({ cssPx: 189, mm: 50, dpr: window.devicePixelRatio || 1 })));
+  await ruler.addInitScript(() => {
+    window.__intervals = [];
+    const set = window.setInterval;
+    const clear = window.clearInterval;
+    window.setInterval = function (fn, ms, ...args) {
+      const id = set.call(this, fn, ms, ...args);
+      window.__intervals.push({ id, ms, active: true });
+      return id;
+    };
+    window.clearInterval = function (id) {
+      const row = window.__intervals.find((x) => x.id === id);
+      if (row) row.active = false;
+      return clear.call(this, id);
+    };
+  });
+  await ruler.reload();
+  await ruler.waitForFunction(() => window.__leadline && window.__intervals?.some((x) => x.ms === 200 && x.active), null, { timeout: 20000 });
+  const rulerVisible = await ruler.evaluate(() => window.__intervals.filter((x) => x.ms === 200 && x.active).length);
+  const hiddenSet = await ruler.evaluate(() => {
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return { ok: true, active: window.__intervals.filter((x) => x.ms === 200 && x.active).length };
+    } catch (e) {
+      return { ok: false, error: String(e), active: -1 };
+    }
+  });
+  const shownAgain = await ruler.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return window.__intervals.filter((x) => x.ms === 200 && x.active).length;
+  });
+  check('the ruler measurement poll sleeps in a hidden tab and wakes when shown', rulerVisible === 1 && hiddenSet.ok && hiddenSet.active === 0 && shownAgain === 1, JSON.stringify({ rulerVisible, hiddenSet, shownAgain }));
+  await ruler.close();
+
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);
   await hero.click('#samples-btn');

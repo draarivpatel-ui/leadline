@@ -1780,12 +1780,17 @@ function measurementResolutionPoll() {
   if (dprNow() !== watchedDpr) measurementResolutionChanged();
 }
 function updateResolutionPoll() {
-  if (S.mmMeasurement && resolutionTimer === null) resolutionTimer = window.setInterval(measurementResolutionPoll, 200);
-  if (!S.mmMeasurement && resolutionTimer !== null) {
+  const active = S.mmMeasurement && !document.hidden;
+  if (active && resolutionTimer === null) resolutionTimer = window.setInterval(measurementResolutionPoll, 200);
+  if (!active && resolutionTimer !== null) {
     window.clearInterval(resolutionTimer);
     resolutionTimer = null;
   }
 }
+document.addEventListener('visibilitychange', () => {
+  updateResolutionPoll();
+  if (!document.hidden) measurementResolutionPoll();
+});
 function watchMeasurementResolution() {
   resolutionQuery?.removeEventListener?.('change', measurementResolutionChanged);
   resolutionQuery?.removeListener?.(measurementResolutionChanged);
