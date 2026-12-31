@@ -16,8 +16,8 @@ export interface Annotation {
 export interface TalResult {
   /** Onset of the record's time-keeping annotation, or null if absent. */
   recordOnset: number | null;
-  /** Rounding quantum of the written fractional decimals of that onset, or null if absent. */
-  recordOnsetQuantum: number | null;
+  /** Rounding quantum of the written fractional decimals of that onset, present only when fractional digits were written. */
+  recordOnsetQuantum?: number;
   annotations: Annotation[];
   problems: string[];
 }
@@ -114,5 +114,5 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
     }
     talIndex++;
   }
-  return { recordOnset, recordOnsetQuantum, annotations, problems };
+  return { recordOnset, ...(recordOnsetQuantum ? { recordOnsetQuantum } : {}), annotations, problems };
 }
