@@ -90,6 +90,8 @@ export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number 
   return fastest > 0 ? Math.max(1e-7, 0.5 / fastest) : 1e-7;
 }
 
+const TIMING_WRITE_TOLERANCE = 1e-5;
+
 export class EdfRecording {
   readonly header: EdfHeader;
   readonly source: ByteSource;
@@ -171,6 +173,23 @@ export class EdfRecording {
           if (Math.abs(onsets[r] - onsets[r - 1] - header.recordDuration) > eps) gaps++;
         }
         if (gaps > 0) warnings.push(`The file is marked continuous (${header.variant}) but ${gaps} record boundaries are not contiguous; the recorded start times are used.`);
+      }
+      let smallStarts = 0;
+      let overlapStarts = 0;
+      let largestStart = 0;
+      for (let r = 1; r < n; r++) {
+        const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
+        const size = Math.abs(off);
+        if (size > TIMING_WRITE_TOLERANCE && size <= eps) {
+          smallStarts++;
+          if (off < 0) overlapStarts++;
+          largestStart = Math.max(largestStart, size);
+        }
+      }
+      if (smallStarts > 0) {
+        let warning = `${smallStarts} record ${smallStarts === 1 ? 'start is' : 'starts are'} off by at most ${secondsText(largestStart)} s; the records stay one continuous run.`;
+        if (overlapStarts > 0) warning += ` ${overlapStarts} of these starts overlap${overlapStarts === 1 ? 's' : ''} the previous record, so some earlier samples are not shown.`;
+        warnings.push(warning);
       }
       for (let r = 1; r < n; r++) {
         if (onsets[r] < onsets[r - 1] + header.recordDuration - eps) {
@@ -394,6 +413,10 @@ export function decodeDigital(bytes: Uint8Array, h: EdfHeader, s: SignalHeader, 
     for (let j = 0; j < spr; j++) out[r * spr + j] = sampleAt(view, j, h.bytesPerSample);
   }
   return out;
+}
+
+function secondsText(seconds: number): string {
+  return String(Number(seconds.toPrecision(6)));
 }
 
 function scanNow(): number {
