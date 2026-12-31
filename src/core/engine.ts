@@ -525,6 +525,10 @@ export class Engine {
       settlingSeconds += filterSettlingSeconds(settling, c0, scanEnd);
       const q0 = Math.min(raw.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const q1 = Math.min(raw.length, Math.ceil((scanEnd - t0) * fs - GRID_TOLERANCE));
+      if (this.rec.segments.some((segment) => Math.abs(segment.start - c0) * fs <= 1 + GRID_TOLERANCE)) {
+        quality.flatValue = Number.NaN;
+        quality.flatRun = 0;
+      }
       scanQuality(quality, row, q0, q1);
       if (now() - since > STEP_MS) await pause();
     }
@@ -897,11 +901,6 @@ function scanQuality(q: QualityState, row: DerivedRow, from: number, to: number)
       }
     }
     if (clipped) q.clippedSamples++;
-  }
-  while (nextBreak < row.breaks.length && row.breaks[nextBreak] <= to) {
-    q.flatValue = Number.NaN;
-    q.flatRun = 0;
-    nextBreak++;
   }
 }
 
