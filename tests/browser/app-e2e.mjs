@@ -397,6 +397,26 @@ try {
     return runs;
   });
   check('a slow window reply during a montage switch is dropped; rows rescale to the new list', race.every(([n, a, b, c, r]) => a === n && b === n && c === n && r === false), JSON.stringify(race));
+
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await settle(page);
+  await page.selectOption('#montage', 'referential');
+  await ready(page);
+  await page.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = Math.min(420, wrap.scrollHeight - wrap.clientHeight);
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  const beforeSwitch = await page.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  await page.selectOption('#montage', 'bipolar');
+  await ready(page);
+  const afterSwitch = await page.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  check('a montage change starts its new channel list at the top', beforeSwitch > 0 && afterSwitch === 0, `${beforeSwitch} -> ${afterSwitch}`);
+  await page.selectOption('#montage', 'referential');
+  await ready(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(page);
+
   // A broken file shows a clear message and stays on the start screen.
   await page.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await page.waitForFunction(() => /could not be opened/.test(document.getElementById('busy').textContent), null, { timeout: 20000 });

@@ -434,6 +434,7 @@ async function applyMontage() {
   S.winPxmm = 0;
   S.spec = null;
   S.specImage = null;
+  tracesWrap.scrollTop = 0;
   fillSpecChannels();
   layout();
   requestWindow();
