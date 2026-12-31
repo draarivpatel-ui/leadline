@@ -324,23 +324,17 @@ input {
   color: var(--ink);
 }
 
-.scale-sensitivity {
-  flex: none;
-  align-self: center;
-}
-
-.scale-sensitivity select {
-  width: 6.2rem;
+#sensitivity {
+  width: 7.2rem;
 }
 
 .scale-box {
-  flex: 1 1 220px;
-  min-width: 160px;
+  flex: 1 1 180px;
+  min-width: 150px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
 }
 
 .scale-line {
@@ -403,12 +397,6 @@ input {
   background: var(--water);
   font-size: var(--t-sm);
   color: var(--ink);
-}
-
-.measure-note {
-  margin: 0;
-  color: var(--ink-2);
-  font-size: var(--t-sm);
 }
 
 .measure-error {
@@ -1241,7 +1229,7 @@ body.has-file .before-file {
 /* On a laptop the single row is tight. The montage list, the widest control,
    gives way first, then the proof notice wraps. In a wide window the row has
    room, and nothing gives way. */
-@media (min-width: 1181px) {
+@media (min-width: 1401px) {
   .controls {
     flex-shrink: 100;
   }
@@ -1255,7 +1243,7 @@ body.has-file .before-file {
   }
 }
 
-@media (min-width: 1181px) and (max-width: 1310px) {
+@media (min-width: 1401px) and (max-width: 1550px) {
   .bar {
     gap: 6px;
     padding: 8px;
@@ -1267,7 +1255,7 @@ body.has-file .before-file {
   }
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1400px) {
   .bar {
     flex-wrap: wrap;
   }
@@ -1386,13 +1374,13 @@ body.has-file .before-file {
     display: none;
   }
   .chart-head {
-    flex-wrap: wrap;
     row-gap: 4px;
     gap: 8px;
     padding-left: 8px;
   }
   .scale-box {
     flex-basis: 100%;
+    flex-wrap: nowrap;
     order: 2;
     min-height: 24px;
   }

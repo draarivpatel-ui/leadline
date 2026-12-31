@@ -1,8 +1,17 @@
 /** Arithmetic for nominal or ruler-measured screen millimetres. No display state lives here. */
 export const CSS_PX_PER_MM = 96 / 25.4;
 export const MEASUREMENT_KEY = 'leadline-mm-measurement';
-export const SENSITIVITIES = [3, 5, 7, 10, 15, 20, 30, 50];
-export const PAPER_SPEEDS = [10, 15, 30, 60];
+
+/** True when ECG or EKG appears as its own word in a channel label. */
+export function heartVoltageLabel(label: string): boolean {
+  return /\b(?:ecg|ekg)\b/i.test(label);
+}
+
+/** Parses a typed ruler length. Decimal commas and a trailing mm unit are ordinary typing, not errors. */
+export function parseMeasurementLength(text: string): number {
+  const m = text.trim().match(/^(\d+(?:[.,]\d+)?)(?:\s*mm)?$/i);
+  return m ? Number(m[1].replace(',', '.')) : Number.NaN;
+}
 
 export interface MmMeasurement {
   /** CSS pixels the measured line occupied when the ruler measurement was typed. */
@@ -55,11 +64,6 @@ export function pxPerMm(m: MmMeasurement | null, dpr: number): number {
 export function fixedSensitivityScale(rowH: number, pxmm: number, microPerUnit: number, sensitivity: number): number {
   if (!(rowH > 0) || !(pxmm > 0) || !(microPerUnit > 0) || !(sensitivity > 0)) return Number.NaN;
   return ((rowH / 2) * sensitivity) / (pxmm * microPerUnit);
-}
-
-/** CSS pixels of deflection for one channel unit at the scale returned by fixedSensitivityScale, before gain. */
-export function pixelsPerUnit(rowH: number, scale: number): number {
-  return rowH / 2 / scale;
 }
 
 /** Seconds shown across `width` CSS px at a paper speed in millimetres per second. */

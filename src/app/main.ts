@@ -6,7 +6,7 @@
 import { createEngineClient, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
-import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
+import { MEASUREMENT_KEY, fixedSensitivityScale, heartVoltageLabel, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
 import { fmtVal, fmtRate } from './readout';
 import { FigureTooLargeError, makeFigure } from './figure';
 import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeCanvas, specAxis, spectrogramImage, type Palette } from './render';
@@ -457,7 +457,7 @@ async function pump() {
     // same settings, a newer request supersedes it only if the view moved since it was asked.
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
-      S.winFacts = settingFacts();
+      S.winFacts = settingFacts(win.duration, requestSpeed);
       S.winSpeed = requestSpeed;
       if (S.rescale) autoscale(win);
       else updateOffsets(win);
@@ -611,7 +611,7 @@ let rowH = 24;
 
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
-  if (!S.sensitivity) return Number.NaN;
+  if (!S.sensitivity || heartVoltageLabel(c.label)) return Number.NaN;
   const micro = microvoltsPerUnit(c.unit);
   if (!micro) return Number.NaN;
   return fixedSensitivityScale(rowH, pxmmNow(), micro, S.sensitivity);
@@ -626,7 +626,11 @@ function applySensitivityScales() {
   });
 }
 
-const hasSensitivityRows = () => !!S.win?.channels.some((c) => microvoltsPerUnit(c.unit) !== null);
+const fittedScaleCount = () => S.win?.channels.filter((c) => heartVoltageLabel(c.label) || microvoltsPerUnit(c.unit) === null).length ?? 0;
+const fittedRowsText = () => {
+  const n = fittedScaleCount();
+  return S.sensitivity && n ? `, ${n} ${n === 1 ? 'row' : 'rows'} fitted` : '';
+};
 const gainText = () => `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)}x`;
 const effectiveSensitivityText = () => `${fmtScale(S.sensitivity! / S.gain)} µV/mm ${scaleWord()}`;
 
@@ -634,15 +638,16 @@ function scaleLineText() {
   const view = displayedView(S);
   const drawnSpeed = S.win ? S.winSpeed : S.speed;
   const time = drawnSpeed ? `Window ${fmtDuration(view.duration)} at ${drawnSpeed} mm/s ${scaleWord()}` : `Window ${fmtDuration(view.duration)}`;
-  if (!S.sensitivity) return `Gain ${gainText()} · ${time}`;
-  const missing = S.win && !hasSensitivityRows() ? ' · no voltage rows' : '';
-  return `Sensitivity ${effectiveSensitivityText()}${missing} · ${time}`;
+  if (!S.sensitivity) return time;
+  return `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()} · ${time}`;
 }
 
 function updateScaleLine() {
   refreshWindowFact();
+  const active = !!(S.sensitivity || S.speed);
+  $('scale-box').hidden = !active;
   const el = $('scale-line');
-  const text = scaleLineText();
+  const text = active ? scaleLineText() : '';
   if (el.textContent !== text) el.textContent = text;
 }
 function layout() {
@@ -829,12 +834,12 @@ function windowFactValue(duration: number, speed: number | null) {
 function refreshWindowFact() {
   if (!S.win) return;
   const index = S.winFacts.findIndex((f) => f.label === 'Window');
-  if (index >= 0) S.winFacts[index] = { label: 'Window', value: windowFactValue(S.win.duration, S.winSpeed ?? S.speed) };
+  if (index >= 0) S.winFacts[index] = { label: 'Window', value: windowFactValue(S.win.duration, S.winSpeed) };
 }
 
-function settingFacts() {
+function settingFacts(duration: number, speed: number | null) {
   return [
-    { label: 'Window', value: windowFactValue(S.win?.duration ?? S.span, S.speed) },
+    { label: 'Window', value: windowFactValue(duration, speed) },
     { label: 'Montage', value: selectedOptionText('montage') },
     { label: 'High-pass', value: selectedOptionText('hp') },
     { label: 'Low-pass', value: selectedOptionText('lp') },
@@ -845,8 +850,7 @@ function settingFacts() {
 function figureFacts() {
   const facts = [...S.winFacts];
   if (S.sensitivity) {
-    const missing = S.win && !hasSensitivityRows() ? ', no voltage rows' : '';
-    facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${missing}` });
+    facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${fittedRowsText()}` });
     if (S.gain !== 1) facts.push({ label: 'Gain', value: gainText() });
   } else {
     facts.push({ label: 'Gain', value: gainText() });
@@ -1759,12 +1763,8 @@ function openMeasureDialog() {
   input.select();
 }
 
-function closeMeasureDialog() {
-  if (measureDialog.open) measureDialog.close();
-}
-
 $('measure-open').addEventListener('click', openMeasureDialog);
-$('measure-cancel').addEventListener('click', closeMeasureDialog);
+$('measure-cancel').addEventListener('click', () => measureDialog.close());
 $('measure-clear').addEventListener('click', () => {
   S.mmMeasurement = null;
   try {
@@ -1772,13 +1772,13 @@ $('measure-clear').addEventListener('click', () => {
   } catch {
     // Nominal scale still works when storage is refused.
   }
-  closeMeasureDialog();
+  measureDialog.close();
   refreshMeasuredScale();
 });
 $('measure-form').addEventListener('submit', (e) => {
   e.preventDefault();
   const input = $<HTMLInputElement>('measure-mm');
-  const mm = Number(input.value.trim());
+  const mm = parseMeasurementLength(input.value);
   const error = $('measure-error');
   if (!Number.isFinite(mm) || mm < 1 || mm > 500) {
     error.textContent = 'Type the measured length in millimetres.';
@@ -1800,7 +1800,7 @@ $('measure-form').addEventListener('submit', (e) => {
     return;
   }
   S.mmMeasurement = measurement;
-  closeMeasureDialog();
+  measureDialog.close();
   refreshMeasuredScale();
 });
 $('prev').addEventListener('click', () => page(-1));

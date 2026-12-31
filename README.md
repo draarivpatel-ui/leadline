@@ -19,7 +19,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
 - Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
   can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
   in the same zoom and display context. The + and - gain steps remain; the page and saved picture then name the
-  effective sensitivity. Rows without a convertible voltage unit never receive µV/mm scaling.
+  effective sensitivity. Rows whose label names ECG or EKG as a word, rows without a convertible voltage unit and
+  rows with an unknown unit keep automatic fitting, and the readout and saved picture count them.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -142,8 +143,8 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
-  change the real size; a measurement is used only in the context in which it was taken. This is display scaling,
-  not clinical measurement accuracy.
+  change the real size; measure again after zooming or moving to another screen. A measurement is used only in the
+  context in which it was taken. This is display scaling, not clinical measurement accuracy.
 
 ## Disclaimer
 

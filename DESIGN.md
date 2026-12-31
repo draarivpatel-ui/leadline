@@ -360,7 +360,7 @@ Quiet chart furniture, firm in ink when it is the one action that matters.
 - **Checkbox:** native, accented in ink.
 
 ### Scale readout and measurement
-The exact scale readout is quiet readout type in the chart head: sensitivity or free gain, then window seconds or paper speed, always with nominal or measured for millimetre scales. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one measured-millimetre field and the normal buttons; it has no decorative icon, helper label or clinical claim.
+Sensitivity sits in the settings group beside Gain, so on narrow screens it folds away with the other display settings. The exact scale readout is quiet readout type in the chart head and appears only while a fixed sensitivity or paper speed is on: sensitivity when chosen, then the window seconds or paper speed really drawn, always with nominal or measured for millimetre scales. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one millimetre field and the normal buttons; it has no decorative icon, helper text or clinical claim.
 
 ### Navigation
 - **Tabs:** Sounding 600 in ink-2 on pale land; the selected tab turns ink with a 2px ink underline. A count sits beside the label in readout type.

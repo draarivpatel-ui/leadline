@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CSS_PX_PER_MM, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, pixelsPerUnit, pxPerMm, speedWindowSeconds } from '../src/app/clinical';
+import { CSS_PX_PER_MM, fixedSensitivityScale, heartVoltageLabel, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds } from '../src/app/clinical';
 
 describe('clinical scale arithmetic', () => {
   it('converts only known voltage spellings to microvolts', () => {
@@ -22,13 +22,13 @@ describe('clinical scale arithmetic', () => {
 
   it('makes ten microvolts at ten microvolts per millimetre exactly one nominal millimetre', () => {
     const scale = fixedSensitivityScale(100, CSS_PX_PER_MM, 1, 10);
-    expect(pixelsPerUnit(100, scale) * 10).toBeCloseTo(CSS_PX_PER_MM, 10);
+    expect((100 / 2 / scale) * 10).toBeCloseTo(CSS_PX_PER_MM, 10);
   });
 
   it('cancels row height and converts millivolts before scaling', () => {
     for (const rowH of [18, 37, 100, 513]) {
       const scale = fixedSensitivityScale(rowH, CSS_PX_PER_MM, 1000, 10);
-      expect(pixelsPerUnit(rowH, scale) * 0.01).toBeCloseTo(CSS_PX_PER_MM, 10);
+      expect((rowH / 2 / scale) * 0.01).toBeCloseTo(CSS_PX_PER_MM, 10);
     }
   });
 
@@ -44,6 +44,24 @@ describe('clinical scale arithmetic', () => {
     expect(measurementMatches(m, 2.005)).toBe(true);
     expect(measurementMatches(m, 1.5)).toBe(false);
     expect(pxPerMm(m, 1.5)).toBe(CSS_PX_PER_MM);
+  });
+
+  it('recognises ECG and EKG only as words in a label', () => {
+    expect(heartVoltageLabel('ECG I')).toBe(true);
+    expect(heartVoltageLabel('ecg lead ii')).toBe(true);
+    expect(heartVoltageLabel('EKG-LL')).toBe(true);
+    expect(heartVoltageLabel('EEG C3-REF')).toBe(false);
+    expect(heartVoltageLabel('PRECORDIAL')).toBe(false);
+    expect(heartVoltageLabel('ECG1')).toBe(false);
+  });
+
+  it('accepts decimal commas and an optional mm unit for a ruler measurement', () => {
+    expect(parseMeasurementLength('50')).toBe(50);
+    expect(parseMeasurementLength('50,5')).toBe(50.5);
+    expect(parseMeasurementLength('50.5 mm')).toBe(50.5);
+    expect(parseMeasurementLength('50mm')).toBe(50);
+    expect(parseMeasurementLength('abc')).toBeNaN();
+    expect(parseMeasurementLength('50 cm')).toBeNaN();
   });
 
   it('refuses missing, malformed and impossible measurements', () => {
