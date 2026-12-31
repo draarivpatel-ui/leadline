@@ -445,7 +445,7 @@ async function topbarFit(page) {
   const dprBefore = await page.evaluate(() => window.devicePixelRatio);
   await setDeviceScale(page, 1.5);
   const dprAfter = await page.evaluate(() => window.devicePixelRatio);
-  check('device scale change: zoom emulation really changes devicePixelRatio', dprAfter !== dprBefore, `${dprBefore} to ${dprAfter}`);
+  check('device scale change: emulation really changes devicePixelRatio', dprAfter !== dprBefore, `${dprBefore} to ${dprAfter}`);
   await waitHeldWindows(page, 6);
   await settle(page);
   now = await stateNow();
@@ -779,13 +779,7 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   await page.selectOption('#span', 'mm30');
   await ready(page);
   const beforeZoom = await measureRow(page);
-  try {
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1.5 });
-  } catch (e) {
-    console.log(`zoom emulation note: ${e.message}`);
-  }
-  await settle(page);
+  await setPageZoom(page, 1.5);
   const afterZoom = await measureRow(page);
   closeEnough('at zoom: CSS-pixel sensitivity remains stable', afterZoom.amplitude, beforeZoom.amplitude, Math.max(1.6, beforeZoom.amplitude * 0.06));
 

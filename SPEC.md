@@ -258,9 +258,9 @@ A sample with a gap on both sides is drawn as a dot.
 Display scale. By default rows are autoscaled in their own stored unit and the free gain control multiplies that
 fit. A fixed sensitivity instead uses the ratio k = (px/mm * microvolts per channel unit) / sensitivity pixels per
 channel unit before gain, so row height cancels and uV, mV, V and their recognised words draw at the same physical
-scale. Rows with ECG or EKG as a word anywhere or numbered at the start after one leading EEG prefix, and rows
-with empty, unknown or non-voltage units, receive no µV/mm scaling and keep automatic fitting; while a
-sensitivity is on the readout and figure facts count these fitted rows. A sensitivity choice is exact at gain 1; if
+scale. Rows with ECG or EKG as a word anywhere, numbered heart leads at the start (after one leading EEG prefix),
+and rows with empty, unknown or non-voltage units receive no µV/mm scaling and keep automatic fitting. In
+sensitivity mode the readout and figure facts count these fitted rows. A sensitivity choice is exact at gain 1; if
 the user then changes gain, the interface and figure facts name sensitivity divided by gain. Fixed paper speed sets
 window seconds = trace width / (px/mm * mm/s), so resizing changes the time shown rather than the speed. While a
 replacement is read, the page and picture omit speed rather than attribute it to a stretched old window. Screen

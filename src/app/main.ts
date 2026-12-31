@@ -1734,14 +1734,29 @@ function updateSpeedWindow() {
 }
 
 function refreshMeasuredScale() {
+  updateResolutionPoll();
   if (updateSpeedWindow()) requestWindow();
   draw();
 }
 
 let resolutionQuery: MediaQueryList | null = null;
+let resolutionTimer: number | null = null;
+let watchedDpr = dprNow();
 function measurementResolutionChanged() {
+  if (dprNow() === watchedDpr) return;
+  watchedDpr = dprNow();
   refreshMeasuredScale();
   watchMeasurementResolution();
+}
+function measurementResolutionPoll() {
+  if (dprNow() !== watchedDpr) measurementResolutionChanged();
+}
+function updateResolutionPoll() {
+  if (S.mmMeasurement && resolutionTimer === null) resolutionTimer = window.setInterval(measurementResolutionPoll, 200);
+  if (!S.mmMeasurement && resolutionTimer !== null) {
+    window.clearInterval(resolutionTimer);
+    resolutionTimer = null;
+  }
 }
 function watchMeasurementResolution() {
   resolutionQuery?.removeEventListener?.('change', measurementResolutionChanged);
@@ -1751,6 +1766,7 @@ function watchMeasurementResolution() {
   else resolutionQuery.addListener?.(measurementResolutionChanged);
 }
 watchMeasurementResolution();
+updateResolutionPoll();
 
 /* ---------------- controls ---------------- */
 $('controls').addEventListener('submit', (e) => e.preventDefault());
