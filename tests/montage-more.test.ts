@@ -216,7 +216,7 @@ describe('buildMontages', () => {
     expect(avg.note).toContain('Fp1-LE');
   });
 
-  it('uses the duplicate lead that shares the larger sample-rate group', () => {
+  it('keeps the first duplicate lead when its rate still forms a montage row', () => {
     const [, bip, avg] = buildMontages([
       sig(0, 'Fp1-REF', { sampleRate: 64 }),
       sig(1, 'Fp1-REF'),
@@ -224,9 +224,9 @@ describe('buildMontages', () => {
       sig(3, 'C3-REF'),
       sig(4, 'F3-REF', { sampleRate: 64 }),
     ]);
-    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 1, minus: 2 }]);
-    expect(avg.averageOf).toEqual([1, 2, 3]);
-    expect(avg.note).toContain('1 (Fp1-REF)');
+    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F3', plus: 0, minus: 4 }]);
+    expect(avg.averageOf).toEqual([]);
+    expect(avg.note).toContain('2 (Fp1-REF)');
   });
 
   it('average reference needs three electrodes on one reference; ears stay out', () => {
