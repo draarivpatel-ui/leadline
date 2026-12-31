@@ -1,5 +1,6 @@
 /** Canvas drawing for the trace view, the depth profile (hypnogram) and the spectrogram. No state lives here. */
 import type { AnnotationItem, ChannelWindow, Hypnogram, SpectrogramTile, Stage } from '../core/index';
+import { isVoltage } from '../core/montage';
 import { traceGridStep, traceMinorGridStep } from './ticks';
 
 export interface Palette {
@@ -154,7 +155,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
     const k = (half / (S.scales[r] || 1)) * S.gain;
     const off = S.offsets[r] ?? 0;
     // EEG convention: negative up. Non-voltage channels draw positive up.
-    const sign = /V$/i.test(c.unit.trim()) ? 1 : -1;
+    const sign = isVoltage(c.unit) ? 1 : -1;
     const y = (v: number) => mid + sign * (v - off) * k;
     ctx.save();
     ctx.beginPath();

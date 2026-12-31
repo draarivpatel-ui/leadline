@@ -55,7 +55,12 @@ const ALIAS: Record<string, string> = { T7: 'T3', T8: 'T4', P7: 'T5', P8: 'T6' }
  * disagree about which rows are EEG-like.
  */
 export function isEegLike(c: { unit: string; sampleRate: number }): boolean {
-  return /v$|volts?$/i.test(c.unit.trim()) && c.sampleRate >= 32;
+  return isVoltage(c.unit) && c.sampleRate >= 32;
+}
+
+/** Whether a unit is a voltage, also when it is written as a word such as microvolt. */
+export function isVoltage(unit: string): boolean {
+  return /v$|volts?$/i.test(unit.trim());
 }
 
 /** A heart lead at the start of a label, after the same TUH "EEG " prefix stripping as filtering. Digits number the lead; letters make another word. */
