@@ -62,6 +62,7 @@ describe('record durations rounded by the 8-character field', () => {
       expect(warnings.length).toBe(1);
       expect(warnings[0]).toContain('9 record starts are off by at most 0.003 s');
       expect(warnings[0].includes('overlap the previous record')).toBe(overlap);
+      if (overlap) expect(warnings[0]).toContain('3 recorded samples are not shown.');
     }
   });
 
