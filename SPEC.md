@@ -288,7 +288,8 @@ least about a second, and samples at a digital limit are disclosed. When the 120
 the quality line says so. The picker is limited to usable EEG and EOG voltage channels; an empty picker says
 "This file has no EEG or EOG channel this comparison can use." The montage and display filters apply to both
 stretches and are named. Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
-absent when either side has no power, with no significance or diagnostic claim. The worker runs one comparison
+absent when either side has no power, with no significance or diagnostic claim. When no usable segment of a stretch
+changes at all in the recording, its power is 0 also after filtering, and share and B/A are absent. The worker runs one comparison
 at a time; a newer comparison or another file stops the one before.
 
 Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
