@@ -401,7 +401,7 @@ async function topbarFit(page) {
 {
   const narrow = await newPage({ width: 1200, height: 900 }, 1);
   await openSynthetic(narrow);
-  const folded = await page.evaluate(() => ({
+  const folded = await narrow.evaluate(() => ({
     toggle: getComputedStyle(document.getElementById('settings-toggle')).display !== 'none',
     sensitivityVisible: document.getElementById('sensitivity').getBoundingClientRect().width > 0,
     boxHidden: !!document.getElementById('scale-box')?.hidden,
@@ -411,7 +411,7 @@ async function topbarFit(page) {
   await narrow.close();
 
   const wide = await newPage({ width: 1600, height: 900 }, 1);
-  await openSynthetic(page);
+  await openSynthetic(wide);
   await selectSensitivity(wide, 10);
   await wide.selectOption('#span', 'mm30');
   await ready(wide);
