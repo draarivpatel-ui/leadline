@@ -229,6 +229,68 @@ describe('buildMontages', () => {
     expect(avg.note).toContain('2 (Fp1-REF)');
   });
 
+
+  it('uses the first lead in a unit spelling the old montage code knew', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-LE', { unit: 'microvol' }),
+      sig(1, 'Fp1-REF'),
+      sig(2, 'F7-REF'),
+      sig(3, 'F7-LE', { unit: 'microvol' }),
+      sig(4, 'C3-REF'),
+      sig(5, 'C3-LE', { unit: 'microvol' }),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 1, minus: 2 }]);
+    expect(avg.averageOf).toEqual([1, 2, 4]);
+    expect(avg.note).toContain('1 (Fp1-LE)');
+    expect(avg.note).toContain('4 (F7-LE)');
+    expect(avg.note).toContain('6 (C3-LE)');
+  });
+
+  it('keeps the first old-style duplicate lead even when it fits no other rate', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-REF', { sampleRate: 64 }),
+      sig(1, 'F7-REF', { sampleRate: 256 }),
+      sig(2, 'C3-REF', { sampleRate: 256 }),
+      sig(3, 'P3-REF', { sampleRate: 256 }),
+      sig(4, 'Fp1-REF', { sampleRate: 256 }),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'C3-P3', plus: 2, minus: 3 }]);
+    expect(bip.derivations.some((d) => d.label === 'Fp1-F7')).toBe(false);
+    expect(avg.averageOf).toEqual([1, 2, 3]);
+    expect(avg.note).toContain('5 (Fp1-REF)');
+  });
+
+  it('uses the first old-style unit among three duplicate leads', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-LE', { unit: 'microvol', sampleRate: 128 }),
+      sig(1, 'Fp1-REF', { sampleRate: 64 }),
+      sig(2, 'F7-REF', { sampleRate: 256 }),
+      sig(3, 'C3-REF', { sampleRate: 256 }),
+      sig(4, 'P3-REF', { sampleRate: 256 }),
+      sig(5, 'Fp1-REF', { sampleRate: 256 }),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'C3-P3', plus: 3, minus: 4 }]);
+    expect(avg.averageOf).toEqual([2, 3, 4]);
+    expect(avg.note).toContain('1 (Fp1-LE)');
+    expect(avg.note).toContain('6 (Fp1-REF)');
+  });
+
+  it('does not add a duplicate-lead note for ears or mastoids', () => {
+    const [, bip, avg] = buildMontages([
+      sig(0, 'Fp1-REF'),
+      sig(1, 'F7-REF'),
+      sig(2, 'C3-REF'),
+      sig(3, 'A1-REF'),
+      sig(4, 'A1-LE'),
+      sig(5, 'M1-REF'),
+      sig(6, 'M1-LE'),
+    ]);
+    expect(bip.derivations).toMatchObject([{ label: 'Fp1-F7', plus: 0, minus: 1 }]);
+    expect(avg.averageOf).toEqual([0, 1, 2]);
+    expect(bip.note ?? '').not.toContain('duplicate electrode lead');
+    expect(avg.note ?? '').not.toContain('duplicate electrode lead');
+  });
+
   it('average reference needs three electrodes on one reference; ears stay out', () => {
     const two = buildMontages([sig(0, 'Fp1-REF'), sig(1, 'Cz-REF')])[2];
     expect(two.derivations).toEqual([]);
