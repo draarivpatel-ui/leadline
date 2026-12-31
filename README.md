@@ -30,7 +30,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   cable labels are recognised through case, spaces, a leading `EEG ` and common reference suffixes. The clear
   labels are `A3` to `A32`, `C7` and up, numbered `B`, `D`, `E`, `G` and `H` labels, and numbered `F` labels outside
   the true 10-10 `F` positions. Five clear labels, or four from `C7` up, are needed before the ambiguous `C1` to `C6`
-  are read as cable names, so a cap with a `C7` and a `C8` between electrode names and a `B1`, `D1`, `E1`, `E2` set of auxiliary channels do not trigger the rule. A file
+  are read as cable names, so neither a cap with a `C7` and a `C8` between electrode names nor a `B1`, `D1`, `E1`, `E2` set
+  of auxiliary channels triggers the rule on its own. A file
   containing nothing but `C1` to `C6` cannot be told from a true 10-10 file. Lettered cap files, including
   64-channel files such as `A1` to `B32`, receive no average reference; Leadline does not map those labels to
   positions.

@@ -66,7 +66,7 @@ samples are 2 bytes, BDF samples 3 bytes, both little endian two's complement (B
 ### Start date and year
 
 EDF+ item 2: two-digit years use 1985 as the clipping year (85..99 are 1985..1999, 00..84 are 2000..2084). When
-an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, its four-digit year wins (item 4). Times are local
+an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, that date wins (item 4). Times are local
 wall-clock time of the recording site with no time zone, so the engine keeps them zone-less.
 
 A date with day or month `00` (left by tools that remove the date) counts as unknown: the file opens with a warning, and
@@ -207,7 +207,7 @@ Defaults on the page: a sleep recording opens at 0.3 to 35 Hz, other EEG at
 slow waves). A recording is sleep (`isSleepRecording`) when it has scored stages, or an EOG row together with a
 signal only a sleep study records (chin, submental or leg EMG, airflow, oximetry, breathing effort, snoring). An
 eye channel alone is not enough: routine clinical EEG often carries EOG, LOC or ROC, and bare `EMG` and `Resp` rows
-too (TUH `EMG-REF`, `EEG RESP1-REF`), so none of those counts. Kinds and this rule come from labels only. The EEG sample rate is not used.
+too (TUH `EMG-REF`, `EEG RESP1-REF`), so none of those counts. Kinds come from label, unit and rate as above; this rule looks only at the kinds and the labels.
 Once the user picks a filter, later files keep it.
 
 Each request takes the montage and filter chains once, before its first read, so a settings change while a window
@@ -295,9 +295,9 @@ absent when either side has no power, with no significance or diagnostic claim. 
 changes at all in the recording, its power is 0 also after filtering, and share and B/A are absent. The worker runs one comparison
 at a time; a newer comparison or another file stops the one before.
 
-Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
+Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/M/N/N1/N2/N3` or `Movement time` (`M` is movement time, too). R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
-lasts until the next stage annotation.
+lasts until the next stage annotation, and the last one lasts 30 s.
 
 ## 7. Verification
 
