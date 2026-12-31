@@ -133,6 +133,36 @@ describe('signal field validation', () => {
     expect(s.bitValue * (s.offset + s.digitalMin)).toBeCloseTo(-100, 9);
     expect(s.bitValue * (s.offset + s.digitalMax)).toBeCloseTo(300, 9);
   });
+
+
+  it('warns once when the 32 bit display samples cannot hold the calibration', async () => {
+    const h = await parseHeader(
+      synthSource({
+        signals: [
+          { label: 'EEG Cz', unit: 'uV', pmin: 10000000, pmax: 10000001, dmin: -100, dmax: 100, spr: 4 },
+          { label: 'EEG Fz', unit: 'uV', pmin: -1e40, pmax: 1e40, dmin: -100, dmax: 100, spr: 4 },
+        ],
+        recordCount: 1,
+        records: 1,
+      }),
+    );
+    const warnings = h.warnings.filter((w) => w.includes('32 bit values used for display'));
+    expect(warnings.length).toBe(1);
+    expect(warnings[0]).toContain('1 (EEG Cz)');
+    expect(warnings[0]).toContain('2 (EEG Fz)');
+  });
+
+  it('does not warn for a 24 bit amplifier range with an offset', async () => {
+    const h = await parseHeader(
+      synthSource({
+        format: 'BDF',
+        signals: [{ label: 'EEG Cz', unit: 'uV', pmin: 0, pmax: 5, dmin: -8388608, dmax: 8388607, spr: 4 }],
+        recordCount: 1,
+        records: 1,
+      }),
+    );
+    expect(h.warnings.filter((w) => w.includes('32 bit values used for display'))).toEqual([]);
+  });
 });
 
 describe('record bookkeeping', () => {
