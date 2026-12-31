@@ -286,6 +286,27 @@ try {
   check('dpr 1: the bottom line gives the trace settings in the page words', stats.figureFacts === stats.factsExpected && stats.factsInk > 30, `${stats.figureFacts} / ink ${stats.factsInk}`);
   await saveFigureImage(page, 'figure-normal-light.png');
 
+  // The new window takes a moment to read. Until then the picture has the old traces, so it names the old settings.
+  for (const [id, value] of [['hp', '5'], ['lp', '15'], ['notch', '50'], ['montage', 'referential'], ['span', '10']]) {
+    const early = await page.evaluate(([id, value]) => {
+      const api = window.__leadline;
+      const win = api.state.win;
+      const before = api.makeFigure().figureFacts;
+      const select = document.getElementById(id);
+      select.value = value;
+      select.dispatchEvent(new Event('change'));
+      return { sameTraces: api.state.win === win, before, during: api.makeFigure().figureFacts };
+    }, [id, value]);
+    await page.waitForFunction((before) => window.__leadline.ready && window.__leadline.makeFigure().figureFacts !== before, early.before, { timeout: 10000 }).catch(() => {});
+    await settle(page);
+    const after = await figureStats(page);
+    check(
+      `a picture saved right after a change of ${id} names the settings of its own traces`,
+      early.sameTraces && early.during === early.before && after.figureFacts === after.factsExpected && after.figureFacts !== early.before,
+      `during: ${early.during} / after: ${after.figureFacts}`,
+    );
+  }
+
   const downloadPromise = page.waitForEvent('download', { timeout: 10000 });
   await page.focus('#save-figure');
   await page.keyboard.press('Enter');
@@ -389,6 +410,28 @@ try {
   check('small window: figure is exported with labels and time axis', stats.width === stats.expectedW && stats.labelInk > 50 && stats.timeInk > 8, JSON.stringify(stats));
   check('small window: trace axis times are real and labels fit', axisTimesOk(stats) && axisLayoutOk(stats), axisDetail(stats));
   await saveFigureImage(small, 'figure-small-light.png');
+  const measurementProbe = await small.evaluate(() => {
+    const measure = CanvasRenderingContext2D.prototype.measureText;
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    const texts = [];
+    CanvasRenderingContext2D.prototype.measureText = function (text) {
+      const metrics = measure.call(this, text);
+      return typeof text === 'string' && text.startsWith('22:00:') ? { width: metrics.width + 0.75 } : metrics;
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push(String(text));
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    try {
+      window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.measureText = measure;
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+    return texts;
+  });
+  const probeTimes = measurementProbe.filter((text) => text.startsWith('22:00'));
+  check('small browser measurement differences keep whole timeline labels', measurementProbe.includes('22:00:30'), JSON.stringify(probeTimes));
   check('small window: no horizontal page scroll', await small.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
   check('small window: no page errors', small.errors.length === 0, small.errors.join(' | '));
   await small.close();
