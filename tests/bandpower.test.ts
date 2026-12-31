@@ -272,6 +272,40 @@ describe('A and B stretch band power', () => {
     expect(z.flatSeconds).toBe(0);
   });
 
+
+  it('starts the unchanged-sample count anew when a break rounds one sample past a quality-piece edge', async () => {
+    const fs = 64;
+    const fast = 256;
+    const seconds = 602;
+    const slow = Array.from({ length: seconds }, (_, r) =>
+      Array.from({ length: fs }, (_, k) => (r === 599 && k >= 24) || (r === 600 && k < 40) ? 0 : (r * fs + k) % 2 ? 20 : -20),
+    );
+    const quick = Array.from({ length: seconds }, () => new Array(fast).fill(0));
+    const onsets = Array.from({ length: seconds }, (_, r) => (r === 599 ? 598.9984375 : r >= 600 ? r + 0.0125 : r));
+    const tals = annotationSignal(onsets.map((t) => `+${t.toFixed(7)}\x14\x14\0`));
+    const e = await Engine.open(synthSource({ reserved: 'EDF+D', recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, slow), label: 'EEG Cz' }, { ...eegSignal(fast, quick), label: 'EEG Fz' }, tals] }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const zone = { start: 0, duration: 602 };
+    const z = (await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: false })).channels[0].zones[0];
+    expect(z.flatSeconds).toBe(0);
+  });
+
+  it('counts a real flat stretch across a quality-piece edge when there is no gap', async () => {
+    const fs = 64;
+    const fast = 256;
+    const seconds = 602;
+    const slow = Array.from({ length: seconds }, (_, r) =>
+      Array.from({ length: fs }, (_, k) => (r === 599 && k >= 24) || (r === 600 && k < 40) ? 0 : (r * fs + k) % 2 ? 20 : -20),
+    );
+    const quick = Array.from({ length: seconds }, () => new Array(fast).fill(0));
+    const tals = annotationSignal(Array.from({ length: seconds }, (_, r) => `+${r}\x14\x14\0`));
+    const e = await Engine.open(synthSource({ reserved: 'EDF+D', recordCount: seconds, records: seconds, signals: [{ ...eegSignal(fs, slow), label: 'EEG Cz' }, { ...eegSignal(fast, quick), label: 'EEG Fz' }, tals] }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const zone = { start: 0, duration: 602 };
+    const z = (await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: false })).channels[0].zones[0];
+    expect(z.flatSeconds).toBeCloseTo(1.25, 6);
+  });
+
   it('gives a dead channel no power through the filters, instead of a share and dB of their rounding or tail', async () => {
     const fs = 256;
     for (const value of [0, 12345, 32767]) {
