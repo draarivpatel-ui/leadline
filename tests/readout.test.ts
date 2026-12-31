@@ -31,3 +31,8 @@ it('writes sample rates without endless digits', () => {
   // ResMed stores a checksum once in each record of 60 s; ds003574 of OpenNeuro has 1000 samples in 0.888 s.
   expect([1 / 60, 1000 / 0.888, 256, 0.5, 16384].map(fmtRate)).toEqual(['0.0166667 Hz', '1126.13 Hz', '256 Hz', '0.5 Hz', '16384 Hz']);
 });
+
+it('uses the same precision for every spelling of a voltage unit', () => {
+  for (const unit of ['V', 'Volts', 'volt', 'v']) expect(fmtVal(0.00004, unit)).toBe(`0.000040 ${unit}`);
+  for (const unit of ['mV', 'millivol']) expect(fmtVal(0.004, unit)).toBe(`0.0040 ${unit}`);
+});
