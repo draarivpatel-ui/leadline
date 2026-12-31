@@ -23,6 +23,7 @@ class Control extends EventTarget {
   clientWidth = 600;
   clientHeight = 100;
   options: Control[] = [];
+  selectedOptions: Control[] = [];
   set innerHTML(_: string) { this.options = []; }
   style = {};
   classList = { add() {}, remove() {}, toggle() {} };

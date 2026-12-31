@@ -40,6 +40,8 @@ interface State {
   offsets: number[];
   tight: boolean[];
   win: WindowResult | null;
+  /** The settings `win` was read with. The controls are ahead of it while a new window is being read. */
+  winFacts: { label: string; value: string }[];
   annotations: AnnotationItem[];
   triggerScan: 'none' | 'reading' | 'ready' | 'limited' | 'error';
   triggerCount: number;
@@ -76,6 +78,7 @@ const S: State = {
   offsets: [],
   tight: [],
   win: null,
+  winFacts: [],
   annotations: [],
   triggerScan: 'none',
   triggerCount: 0,
@@ -427,6 +430,7 @@ async function pump() {
     // same settings, a newer request supersedes it only if the view moved since it was asked.
     if (gen === S.settingsGen && (ticket === wanted || (start === S.start && span === S.span))) {
       S.win = win;
+      S.winFacts = settingFacts();
       if (S.rescale) autoscale(win);
       else updateOffsets(win);
       served = ticket;
@@ -750,13 +754,19 @@ function selectedOptionText(id: string) {
   return $<HTMLSelectElement>(id).selectedOptions[0]?.textContent.trim() ?? '';
 }
 
-function figureFacts() {
-  const facts = [
+function settingFacts() {
+  return [
     { label: 'Window', value: selectedOptionText('span') },
     { label: 'Montage', value: selectedOptionText('montage') },
     { label: 'High-pass', value: selectedOptionText('hp') },
     { label: 'Low-pass', value: selectedOptionText('lp') },
     { label: 'Notch', value: selectedOptionText('notch') },
+  ];
+}
+
+function figureFacts() {
+  const facts = [
+    ...S.winFacts,
     { label: 'Gain', value: $('gain-out').textContent?.trim() ?? '' },
   ];
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
