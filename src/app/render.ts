@@ -175,7 +175,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
       for (let i = 0; i < c.columns; i++) {
         const mn = c.data[2 * i];
         const mx = c.data[2 * i + 1];
-        if (Number.isNaN(mn)) {
+        if (!Number.isFinite(mn) || !Number.isFinite(mx)) {
           prevLo = prevHi = Number.NaN;
           continue;
         }
@@ -202,7 +202,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
           gap++;
         }
         const v = c.data[i];
-        if (Number.isNaN(v)) {
+        if (!Number.isFinite(v)) {
           pen = false;
           continue;
         }
@@ -211,7 +211,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
         else {
           ctx.moveTo(x, y(v));
           // A sample with a gap on both sides has no line to its neighbours: a dot, or it would not be seen at all.
-          if (i + 1 === c.breaks?.[gap] || Number.isNaN(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
+          if (i + 1 === c.breaks?.[gap] || !Number.isFinite(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
         }
         pen = true;
       }
