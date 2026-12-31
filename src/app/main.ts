@@ -946,6 +946,36 @@ async function saveFigure() {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+let timelineLabelObserver: ResizeObserver | null = null;
+
+function positionTimelineLabels() {
+  const tl = $('timeline');
+  const width = tl.clientWidth;
+  if (!width) return;
+  for (const child of [...tl.children] as HTMLElement[]) {
+    const x = Number(child.dataset.x);
+    if (!Number.isFinite(x)) continue;
+    const center = (x / 100) * width;
+    const half = child.offsetWidth / 2;
+    if (center - half < 0) {
+      child.style.left = '0';
+      child.style.transform = 'none';
+    } else if (center + half > width) {
+      child.style.left = '100%';
+      child.style.transform = 'translateX(-100%)';
+    } else {
+      child.style.left = `${x}%`;
+      child.style.transform = 'translateX(-50%)';
+    }
+  }
+  // A label that would touch the one before it is left out.
+  let right = -Infinity;
+  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+    if (box.left < right + 4) el.remove();
+    else right = box.right;
+  }
+}
+
 function renderAxes() {
   const da = $('depth-axis');
   da.innerHTML = '';
@@ -981,23 +1011,18 @@ function renderAxes() {
   const first = Math.ceil((startClock) / step) * step - startClock;
   for (let t = first; t <= d; t += step) {
     const s = document.createElement('span');
+    s.dataset.x = String((t / d) * 100);
     s.style.left = `${(t / d) * 100}%`;
     s.textContent = step >= 60 ? clockAt(t).slice(0, 5) : clockAt(t);
     // Over more than a day the same clock time comes again, so the day stands with it.
     if (d > 86400) s.textContent = `Day ${Math.floor((startClock + t) / 86400) + 1} ${s.textContent}`;
     tl.append(s);
   }
-  // A label is centred on its tick; the last one can sit at the right edge, where
-  // that would push half of it outside the axis and widen the page. Pull it back
-  // only as far as needed to keep it inside; labels that already fit stay put.
-  const last = tl.lastElementChild as HTMLElement | null;
-  if (!last) return;
-  last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
-  // A label that would touch the one before it is left out.
-  let right = -Infinity;
-  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
-    if (box.left < right + 4) el.remove();
-    else right = box.right;
+  positionTimelineLabels();
+  timelineLabelObserver?.disconnect();
+  if ('ResizeObserver' in window) {
+    timelineLabelObserver ??= new ResizeObserver(positionTimelineLabels);
+    for (const child of tl.children) timelineLabelObserver.observe(child);
   }
 }
 

@@ -397,7 +397,6 @@ try {
     return runs;
   });
   check('a slow window reply during a montage switch is dropped; rows rescale to the new list', race.every(([n, a, b, c, r]) => a === n && b === n && c === n && r === false), JSON.stringify(race));
-
   // A broken file shows a clear message and stays on the start screen.
   await page.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await page.waitForFunction(() => /could not be opened/.test(document.getElementById('busy').textContent), null, { timeout: 20000 });
@@ -1064,6 +1063,30 @@ try {
     await narrow.screenshot({ path: join(out, `narrow-${width}.png`) });
     check(`${width} px: no page errors`, narrow.errors.length === 0, narrow.errors.join(' | '));
     await narrow.close();
+  }
+
+  // ---------- 200 percent text outside the Power panel ----------
+  for (const width of [1280, 390]) {
+    const zoomed = await newPage({ width, height: width === 390 ? 844 : 860 });
+    await zoomed.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await zoomed.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
+    await settle(zoomed);
+    await zoomed.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await settle(zoomed);
+    const zfit = await zoomed.evaluate(() => {
+      const name = (el) => `${el.tagName.toLowerCase()}#${el.id}.${String(el.className).replace(/\s+/g, '.')}"${(el.textContent ?? '').trim().slice(0, 32)}"<${el.parentElement ? `${el.parentElement.tagName.toLowerCase()}#${el.parentElement.id}.${String(el.parentElement.className).replace(/\s+/g, '.')}` : ''}`;
+      const wide = [...document.querySelectorAll('body *')]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && (r.right > window.innerWidth + 0.5 || r.left < -0.5))
+        .map(({ el, r }) => `${name(el)}[${Math.round(r.left)},${Math.round(r.right)}]`)
+        .slice(0, 12);
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, win: window.innerWidth, wide };
+    });
+    check(`${width} px with 200 percent text: the page stays inside the window`, zfit.overflow <= 0, JSON.stringify(zfit));
+    await zoomed.screenshot({ path: join(out, `text200-${width}.png`) });
+    await zoomed.close();
   }
 
   // ---------- top bar at wide widths ----------
