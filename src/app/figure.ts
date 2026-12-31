@@ -376,6 +376,26 @@ function wrapFacts(input: FigureInput, width: number, line: string): { font: str
   return { font: ctx.font, lines };
 }
 
+function drawSpectrogramChannel(ctx: CanvasRenderingContext2D, input: FigureInput, x0: number, y0: number, width: number, height: number): void {
+  const label = (input.spec?.label ?? '').trim().replace(/\.+$/, '');
+  if (!label || width <= 0 || height <= 0) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, width, height);
+  ctx.clip();
+  ctx.font = fontOf(input.specAxis);
+  const text = ellipsize(ctx, label, Math.min(180, Math.max(0, width - 24)));
+  const boxW = ctx.measureText(text).width + 10;
+  const boxH = 14;
+  ctx.fillStyle = 'rgba(252,253,251,0.88)';
+  ctx.fillRect(x0 + 4, y0 + 4, boxW, boxH);
+  ctx.fillStyle = getComputedStyle(input.specAxis).color || input.palette.ink2;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, x0 + 9, y0 + 4 + boxH / 2 + 0.5);
+  ctx.restore();
+}
+
 function drawFacts(ctx: CanvasRenderingContext2D, input: FigureInput, y0: number, width: number, facts: { font: string; lines: string[] }): void {
   const style = getComputedStyle(input.depthAxis);
   ctx.font = facts.font;
@@ -456,6 +476,7 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
     ctx.translate(labelsW, chartY + specOffset);
     drawSpectrogram(ctx, traceW, specRect.height, input.duration, input.spec, input.specImage, input.view, P);
     ctx.restore();
+    drawSpectrogramChannel(ctx, input, labelsW, chartY + specOffset, traceW, specRect.height);
   }
   drawAxisLabels(ctx, input.depthAxis, chartY);
   drawAxisLabels(ctx, input.specAxis, chartY + specOffset);

@@ -284,7 +284,29 @@ try {
   check('dpr 1: trace axis times equal real window times at three places', axisTimesOk(stats), axisDetail(stats));
   check('dpr 1: trace axis labels do not overlap and keep edge gaps', axisLayoutOk(stats), axisDetail(stats));
   check('dpr 1: the bottom line gives the trace settings in the page words', stats.figureFacts === stats.factsExpected && stats.factsInk > 30, `${stats.figureFacts} / ink ${stats.factsInk}`);
-  const early = await page.evaluate(([id, value]) => {
+  const specLabel = await page.evaluate(() => {
+    const texts = [];
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push({ text: String(text), x, y });
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    try {
+      window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+    const label = window.__leadline.state.spec?.label ?? '';
+    const labelsW = document.getElementById('labels').getBoundingClientRect().width;
+    const hits = texts.filter((t) => t.text === label).map((t) => [Math.round(t.x), Math.round(t.y)]);
+    return { label, labelsW, hits, seen: texts.some((t) => t.text === label && t.x >= labelsW) };
+  });
+  check('dpr 1: the spectrogram in the picture names its channel', Boolean(specLabel.label) && specLabel.seen, JSON.stringify(specLabel));
+  await saveFigureImage(page, 'figure-normal-light.png');
+
+  // The new window takes a moment to read. Until then the picture has the old traces, so it names the old settings.
+  for (const [id, value] of [['hp', '5'], ['lp', '15'], ['notch', '50'], ['montage', 'referential'], ['span', '10']]) {
+    const early = await page.evaluate(([id, value]) => {
       const api = window.__leadline;
       const win = api.state.win;
       const before = api.makeFigure().figureFacts;
