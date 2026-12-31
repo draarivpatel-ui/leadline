@@ -544,7 +544,8 @@ async function topbarFit(page) {
     window.__leadline.eeg.readWindow = () => Promise.reject(new Error('forced read failure'));
   });
   await page.selectOption('#span', 'mm15');
-  await ready(page);
+  await page.evaluate(() => window.__leadline.whenIdle());
+  await settle(page);
   const state = await page.evaluate(() => ({
     win: !!window.__leadline.state.win,
     line: document.getElementById('scale-line').textContent,
