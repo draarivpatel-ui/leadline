@@ -87,8 +87,6 @@ export interface EdfHeader {
   /** Value written in the header (-1 means unknown). */
   recordCountInHeader: number;
   recordDuration: number;
-  /** Rounding quantum of the written fractional decimals of the record duration, or 0 for an integer. */
-  recordDurationQuantum: number;
   recordBytes: number;
   signals: SignalHeader[];
   warnings: string[];
@@ -125,13 +123,6 @@ function int(value: string, field: string): number {
   const n = num(value, field);
   if (!Number.isInteger(n)) throw new EdfError('BAD_FIELD', `The header field "${field}" is not a whole number: "${value}"`);
   return n;
-}
-
-function writtenDecimalQuantum(value: string): number {
-  const m = /^[+-]?(?:\d+(?:\.(\d*))?|\.(\d+))(?:[eE]([+-]?\d+))?$/.exec(value);
-  if (!m) return 0;
-  const digits = (m[1] ?? m[2] ?? '').length;
-  return digits > 0 ? 10 ** (Number(m[3] ?? 0) - digits) : 0;
 }
 
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
@@ -211,9 +202,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const headerBytes = int(text(fixed, 184, 8), 'number of bytes in header');
   const reservedField = text(fixed, 192, 44);
   const recordCountInHeader = int(text(fixed, 236, 8), 'number of data records');
-  const recordDurationField = text(fixed, 244, 8);
-  const recordDuration = num(recordDurationField, 'duration of a data record');
-  const recordDurationQuantum = writtenDecimalQuantum(recordDurationField);
+  const recordDuration = num(text(fixed, 244, 8), 'duration of a data record');
   const ns = int(text(fixed, 252, 4), 'number of signals');
 
   if (ns < 1) throw new EdfError('NO_SIGNALS', 'The header says the file has no signals.');
@@ -407,7 +396,6 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     recordCount,
     recordCountInHeader,
     recordDuration,
-    recordDurationQuantum,
     recordBytes,
     signals,
     warnings,

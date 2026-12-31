@@ -90,7 +90,6 @@ export function contiguityTolerance(header: Pick<EdfHeader, 'signals'>): number 
   return fastest > 0 ? Math.max(1e-7, 0.5 / fastest) : 1e-7;
 }
 
-
 export class EdfRecording {
   readonly header: EdfHeader;
   readonly source: ByteSource;
@@ -172,32 +171,6 @@ export class EdfRecording {
           if (Math.abs(onsets[r] - onsets[r - 1] - header.recordDuration) > eps) gaps++;
         }
         if (gaps > 0) warnings.push(`The file is marked continuous (${header.variant}) but ${gaps} record boundaries are not contiguous; the recorded start times are used.`);
-      }
-      let smallCandidates: number[] | null = null;
-      for (let r = 1; r < n; r++) {
-        const size = Math.abs(onsets[r] - (onsets[r - 1] + header.recordDuration));
-        if (size > 1e-5 && size <= eps) (smallCandidates ??= []).push(r);
-      }
-      let smallStarts = 0;
-      let overlapStarts = 0;
-      let largestStart = 0;
-      if (smallCandidates) {
-        const quantums = await onsetQuantumsFor(bulk, header, perRead, smallCandidates);
-        for (const r of smallCandidates) {
-          const off = onsets[r] - (onsets[r - 1] + header.recordDuration);
-          const size = Math.abs(off);
-          const written = Math.max(1e-5, (quantums[r - 1] + quantums[r]) / 2 + header.recordDurationQuantum / 2);
-          if (size > written + 1e-12) {
-            smallStarts++;
-            if (off < 0) overlapStarts++;
-            largestStart = Math.max(largestStart, size);
-          }
-        }
-      }
-      if (smallStarts > 0) {
-        let warning = `${smallStarts} record ${smallStarts === 1 ? 'start is' : 'starts are'} off by at most ${secondsText(largestStart)} s; those boundaries stay continuous.`;
-        if (overlapStarts > 0) warning += ' Some recorded samples are not shown where starts overlap.';
-        warnings.push(warning);
       }
       for (let r = 1; r < n; r++) {
         if (onsets[r] < onsets[r - 1] + header.recordDuration - eps) {
@@ -421,74 +394,6 @@ export function decodeDigital(bytes: Uint8Array, h: EdfHeader, s: SignalHeader, 
     for (let j = 0; j < spr; j++) out[r * spr + j] = sampleAt(view, j, h.bytesPerSample);
   }
   return out;
-}
-
-async function onsetQuantumsFor(bulk: ByteSource, header: EdfHeader, perRead: number, candidates: number[]): Promise<Float64Array> {
-  const n = header.recordCount;
-  const needed = new Uint8Array(n);
-  for (const r of candidates) {
-    needed[r - 1] = 1;
-    needed[r] = 1;
-  }
-  const quantums = new Float64Array(n);
-  const first = header.signals.find((s) => s.isAnnotation)!;
-  const firstEnd = first.byteOffset + first.samplesPerRecord * header.bytesPerSample;
-  const size = header.recordBytes;
-  let at = 0;
-  while (at < n) {
-    while (at < n && !needed[at]) at++;
-    if (at >= n) break;
-    const start = at;
-    while (at < n && needed[at]) at++;
-    const end = at;
-    const part = { from: first.byteOffset, end: firstEnd };
-    let rr = start;
-    for await (const bytes of readAhead(bulk, recordRanges(header, start, end, perRead, [part]))) {
-      const count = Math.min(perRead, end - rr);
-      for (let k = 0; k < count; k++) {
-        quantums[rr + k] = timekeepingQuantum(bytes.subarray(k * size, k * size + firstEnd - first.byteOffset));
-      }
-      rr += count;
-    }
-  }
-  return quantums;
-}
-
-function timekeepingQuantum(bytes: Uint8Array): number {
-  let p = 0;
-  while (p < bytes.length && bytes[p] === 0) p++;
-  if (p >= bytes.length) return 0;
-  let end = p;
-  while (end < bytes.length && bytes[end] !== 0) end++;
-  if (end >= bytes.length) return 0;
-  const tal = bytes.subarray(p, end);
-  if (tal[tal.length - 1] !== 0x14) return 0;
-  const firstSep = tal.indexOf(0x14);
-  if (firstSep < 1 || tal[firstSep + 1] !== 0x14) return 0;
-  const stamp = tal.subarray(0, firstSep);
-  const dSep = stamp.indexOf(0x15);
-  const stampEnd = dSep >= 0 ? dSep : stamp.length;
-  if ((stamp[0] !== 0x2b && stamp[0] !== 0x2d) || stampEnd < 2) return 0;
-  let i = 1;
-  let integerDigits = 0;
-  while (i < stampEnd && stamp[i] >= 0x30 && stamp[i] <= 0x39) {
-    integerDigits++;
-    i++;
-  }
-  let fractionDigits = 0;
-  if (i < stampEnd && stamp[i] === 0x2e) {
-    i++;
-    while (i < stampEnd && stamp[i] >= 0x30 && stamp[i] <= 0x39) {
-      fractionDigits++;
-      i++;
-    }
-  }
-  if (i !== stampEnd || integerDigits + fractionDigits === 0) return 0;
-  return fractionDigits > 0 ? 10 ** -fractionDigits : 0;
-}
-
-function secondsText(seconds: number): string {
-  return String(Number(seconds.toPrecision(6)));
 }
 
 function scanNow(): number {
