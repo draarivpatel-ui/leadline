@@ -96,6 +96,7 @@ const mixedEdf = clinicalEdf([
   { label: 'EEG C3-REF', unit: 'uV', max: 200, amp: 0.25 },
   { label: 'EEG C4-REF', unit: 'uV', max: 200, amp: 0.25, phase: 0.4 },
   { label: 'ECG ECG-REF', unit: 'mV', max: 0.2, amp: 0.25, phase: 0.8 },
+  { label: 'EMG chin', unit: 'uV', max: 200, amp: 0.25, phase: 1.2 },
   { label: 'Temp rectal', unit: 'DegC', rate: 8, freq: 0.25, max: 40, amp: 0.5 },
   { label: 'Event marker', unit: '', rate: 8, freq: 0.25, max: 10, amp: 0.4, phase: 0.3 },
 ]);
@@ -192,6 +193,253 @@ async function measureExpected(page, sensitivity, amplitudeUv, name, row = 0, fi
   return measured;
 }
 
+async function closeSettings(page) {
+  const toggle = page.locator('#settings-toggle');
+  if ((await toggle.isVisible()) && (await toggle.getAttribute('aria-expanded')) === 'true') await toggle.click();
+  await settle(page);
+}
+
+async function holdWindows(page) {
+  await page.evaluate(() => {
+    const api = window.__leadline;
+    const original = api.eeg.readWindow;
+    window.__heldReads = [];
+    api.eeg.readWindow = (req) => new Promise((resolve, reject) => {
+      window.__heldReads.push({
+        req,
+        release() {
+          original(req).then(resolve, reject);
+        },
+      });
+    });
+  });
+}
+async function waitHeldWindows(page, count) {
+  await page.waitForFunction((n) => window.__heldReads?.length >= n, count, { timeout: 5000 });
+}
+async function releaseHeldWindow(page, index) {
+  await page.evaluate((i) => window.__heldReads[i].release(), index);
+}
+
+async function topbarFit(page) {
+  return page.evaluate(() => {
+    const rect = (b) => ({ left: b.left, right: b.right, top: b.top, bottom: b.bottom });
+    const vis = (el) => {
+      if (!el) return false;
+      const s = getComputedStyle(el);
+      return s.display !== 'none' && s.visibility !== 'hidden' && el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0;
+    };
+    const bar = document.querySelector('.bar');
+    const controls = [...bar.querySelectorAll('.mark, .bar-file > *, #settings-toggle, #controls > .field')]
+      .filter(vis)
+      .map((el) => rect(el.getBoundingClientRect()));
+    const lines = [];
+    let clipped = false;
+    for (const p of document.querySelectorAll('.bar-proof p')) {
+      const range = document.createRange();
+      range.selectNodeContents(p);
+      for (const b of range.getClientRects()) lines.push(rect(b));
+      clipped ||= p.scrollWidth > p.clientWidth + 1;
+    }
+    const overlaps = [];
+    for (const l of lines) {
+      for (const c of controls) {
+        const x = Math.min(l.right, c.right) - Math.max(l.left, c.left);
+        const y = Math.min(l.bottom, c.bottom) - Math.max(l.top, c.top);
+        if (x > 0.5 && y > 0.5) overlaps.push({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10 });
+      }
+    }
+    const hits = [...bar.querySelectorAll('button, select')].filter(vis).map((el) => {
+      const b = el.getBoundingClientRect();
+      const at = document.elementFromPoint((b.left + b.right) / 2, (b.top + b.bottom) / 2);
+      return !!at && (at === el || el.contains(at));
+    });
+    const sensitivity = document.getElementById('sensitivity');
+    const controlsEl = document.getElementById('controls');
+    return {
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+      overlapCount: overlaps.length,
+      firstOverlap: overlaps[0] ?? null,
+      hitsOk: hits.every(Boolean),
+      clipped,
+      inlineSettings: getComputedStyle(controlsEl).display !== 'none',
+      toggleVisible: vis(document.getElementById('settings-toggle')),
+      selectVisible: vis(sensitivity),
+      selectExtraWidth: sensitivity.scrollWidth - sensitivity.clientWidth,
+    };
+  });
+}
+
+// With Fit and a duration window the chart strip has no clinical furniture. One fixed choice adds at most one phone row.
+{
+  const page = await newPage({ width: 390, height: 844 }, 2);
+  await openSynthetic(page);
+  await closeSettings(page);
+  const rowsOfHead = () => page.evaluate(() => {
+    const vis = (el) => {
+      const s = getComputedStyle(el);
+      return s.display !== 'none' && el.getBoundingClientRect().height > 0;
+    };
+    return [...new Set([...document.querySelector('.chart-head').children].filter(vis).map((el) => Math.round(el.getBoundingClientRect().top)))].length;
+  });
+  const restRows = await rowsOfHead();
+  const rest = await page.evaluate(() => {
+    const box = document.getElementById('scale-box');
+    return {
+      boxPresent: !!box,
+      boxHidden: !!box?.hidden,
+      boxDisplay: box ? getComputedStyle(box).display : 'missing',
+      measureVisible: document.getElementById('measure-open').getBoundingClientRect().width > 0,
+      line: document.getElementById('scale-line').textContent,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  check('phone at Fit and a duration window: no clinical readout or measure row is shown', rest.boxPresent && rest.boxHidden && rest.boxDisplay === 'none' && !rest.measureVisible && rest.line === '' && rest.overflow <= 0, JSON.stringify(rest));
+  await page.screenshot({ path: join(out, 'clinical-phone-fit.png'), fullPage: true });
+
+  await page.click('#settings-toggle');
+  await selectSensitivity(page, 10);
+  await page.selectOption('#span', 'mm30');
+  await ready(page);
+  await closeSettings(page);
+  const activeRows = await rowsOfHead();
+  const active = await page.evaluate(() => {
+    const boxEl = document.getElementById('scale-box');
+    const box = boxEl?.getBoundingClientRect();
+    const line = document.getElementById('scale-line').getBoundingClientRect();
+    const measure = document.getElementById('measure-open').getBoundingClientRect();
+    return {
+      boxVisible: !!boxEl && !boxEl.hidden,
+      boxHeight: box?.height ?? 0,
+      sameBand: !!box && Math.abs(line.top - measure.top) < 8,
+      text: document.getElementById('scale-line').textContent,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  });
+  check(
+    'phone with 10 uV/mm and 30 mm/s: the clinical readout adds exactly one row',
+    active.boxVisible && activeRows === restRows + 1 && active.boxHeight <= 48 && active.sameBand && active.text.includes('10 µV/mm') && active.text.includes('30 mm/s') && active.overflow <= 0,
+    JSON.stringify({ ...active, restRows, activeRows }),
+  );
+  await page.screenshot({ path: join(out, 'clinical-phone-fixed.png'), fullPage: true });
+  await page.close();
+}
+
+// While a new speed window is still being read, both the page and the saved-picture facts keep naming the old window actually drawn.
+{
+  const page = await newPage({ width: 1600, height: 900 }, 1);
+  await openSynthetic(page);
+  await holdWindows(page);
+  const stateNow = () => page.evaluate(() => ({
+    line: document.getElementById('scale-line').textContent,
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+    span: window.__leadline.state.span,
+    drawn: window.__leadline.state.win?.duration ?? 0,
+    winSpeed: window.__leadline.state.winSpeed,
+    speed: window.__leadline.state.speed,
+  }));
+  await page.selectOption('#span', 'mm30');
+  await waitHeldWindows(page, 1);
+  await settle(page);
+  let now = await stateNow();
+  check('in-flight speed change: after choosing 30 mm/s the readout still names the drawn 30 s window', now.line === 'Window 30 s' && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await page.selectOption('#span', 'mm15');
+  await settle(page);
+  now = await stateNow();
+  check('in-flight second speed: choosing 15 mm/s does not make the page or picture call the old window 15 mm/s', now.line === 'Window 30 s' && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseHeldWindow(page, 0);
+  await waitHeldWindows(page, 2);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight second speed: the superseded reply does not rename the drawn window', now.line === 'Window 30 s' && !now.facts.includes('mm/s'), JSON.stringify(now));
+  await releaseHeldWindow(page, 1);
+  await ready(page);
+  now = await stateNow();
+  check('in-flight second speed: once drawn, the readout and picture name 15 mm/s', now.line.includes('at 15 mm/s nominal') && now.facts.includes('at 15 mm/s nominal at capture') && now.winSpeed === 15, JSON.stringify(now));
+
+  await page.selectOption('#span', 'mm30');
+  await waitHeldWindows(page, 3);
+  await settle(page);
+  now = await stateNow();
+  const beforeResize = now.line;
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.waitForTimeout(160);
+  await settle(page);
+  now = await stateNow();
+  check('in-flight resize: the readout and picture keep naming the window already drawn', now.line === beforeResize && now.line.includes('at 15 mm/s nominal') && now.facts.includes('at 15 mm/s nominal at capture'), JSON.stringify(now));
+  await releaseHeldWindow(page, 2);
+  await waitHeldWindows(page, 4);
+  await releaseHeldWindow(page, 3);
+  await ready(page);
+  now = await stateNow();
+  check('in-flight resize: once the resized window is drawn, the readout and picture name 30 mm/s', now.line.includes('at 30 mm/s nominal') && now.facts.includes('at 30 mm/s nominal at capture') && now.winSpeed === 30 && Math.abs(now.drawn - now.span) < 1e-6, JSON.stringify(now));
+  await page.close();
+}
+
+// The top bar is swept across the shipping width range; at and below 1400 px the settings are behind their toggle.
+{
+  const page = await newPage({ width: 320, height: 800 }, 1);
+  await openSynthetic(page);
+  await closeSettings(page);
+  const widths = new Set();
+  for (let width = 320; width <= 1900; width += 20) widths.add(width);
+  for (const width of [1399, 1400, 1401, 1550, 1551, 1900]) widths.add(width);
+  const bad = [];
+  for (const width of [...widths].sort((a, b) => a - b)) {
+    await page.setViewportSize({ width, height: 800 });
+    await settle(page);
+    const fit = await topbarFit(page);
+    const modeOk = width <= 1400 ? !fit.inlineSettings && fit.toggleVisible : fit.inlineSettings && fit.selectVisible;
+    const selectOk = !fit.selectVisible || fit.selectExtraWidth <= 2;
+    if (!(fit.overflow <= 0 && fit.overlapCount === 0 && fit.hitsOk && !fit.clipped && modeOk && selectOk)) bad.push({ width, ...fit });
+  }
+  check('top bar sweep 320 to 1900 px: no overlap, horizontal overflow, clipped notice or dead control', bad.length === 0, JSON.stringify(bad.slice(0, 4)));
+  await page.close();
+}
+
+// Desktop evidence at the folded and inline control widths, plus the stripped-down measurement dialog.
+{
+  const narrow = await newPage({ width: 1200, height: 900 }, 1);
+  await openSynthetic(narrow);
+  const folded = await page.evaluate(() => ({
+    toggle: getComputedStyle(document.getElementById('settings-toggle')).display !== 'none',
+    sensitivityVisible: document.getElementById('sensitivity').getBoundingClientRect().width > 0,
+    boxHidden: !!document.getElementById('scale-box')?.hidden,
+  }));
+  check('desktop 1200 px: sensitivity lives in the folded settings and the rest chart strip stays clean', folded.toggle && folded.sensitivityVisible && folded.boxHidden, JSON.stringify(folded));
+  await narrow.screenshot({ path: join(out, 'clinical-desktop-1200.png'), fullPage: true });
+  await narrow.close();
+
+  const wide = await newPage({ width: 1600, height: 900 }, 1);
+  await openSynthetic(page);
+  await selectSensitivity(wide, 10);
+  await wide.selectOption('#span', 'mm30');
+  await ready(wide);
+  const inline = await wide.evaluate(() => {
+    const select = document.getElementById('sensitivity');
+    return {
+      toggle: getComputedStyle(document.getElementById('settings-toggle')).display !== 'none',
+      sensitivityVisible: select.getBoundingClientRect().width > 0,
+      selectExtraWidth: select.scrollWidth - select.clientWidth,
+      boxVisible: !!document.getElementById('scale-box') && !document.getElementById('scale-box').hidden,
+    };
+  });
+  check('desktop 1600 px: sensitivity is inline beside gain and its text is not clipped', !inline.toggle && inline.sensitivityVisible && inline.selectExtraWidth <= 2 && inline.boxVisible, JSON.stringify(inline));
+  await wide.screenshot({ path: join(out, 'clinical-desktop-1600.png'), fullPage: true });
+
+  await wide.click('#measure-open');
+  const dialog = await wide.evaluate(() => ({
+    title: document.getElementById('measure-title').textContent,
+    notes: document.querySelectorAll('.measure-note').length,
+    inputs: document.querySelectorAll('#measure-form input').length,
+    buttons: [...document.querySelectorAll('#measure-form button')].map((b) => b.textContent.trim()),
+  }));
+  check('measure dialog: ruler title, one millimetre field and no helper text', dialog.title === 'Measure this line with a ruler' && dialog.notes === 0 && dialog.inputs === 1 && dialog.buttons.length === 3, JSON.stringify(dialog));
+  await wide.screenshot({ path: join(out, 'clinical-measure-dialog.png'), fullPage: true });
+  await wide.click('#measure-cancel');
+  await wide.close();
+}
+
 async function matrixAtScale(scale) {
   const page = await newPage({ width: 1440, height: 900 }, scale);
   await openSynthetic(page);
@@ -247,19 +495,26 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   await page.close();
 }
 
-// Mixed voltage units convert; non-voltage and unknown-unit rows keep their own fitting.
+// EEG and EMG voltage rows convert; an ECG word, non-voltage and unknown-unit rows keep their own fitting and are counted.
 {
   const page = await newPage({ width: 1440, height: 900 }, 1);
   await openSynthetic(page, mixedEdf);
-  const tempBefore = await measureRow(page, 3);
-  const unknownBefore = await measureRow(page, 4);
+  const ecgBefore = await measureRow(page, 2);
+  const tempBefore = await measureRow(page, 4);
+  const unknownBefore = await measureRow(page, 5);
   await selectSensitivity(page, 10);
   await measureExpected(page, 10, 50, 'mixed montage: a uV EEG row uses the chosen sensitivity', 0);
-  await measureExpected(page, 10, 50, 'mixed montage: a mV voltage row converts to microvolts before scaling', 2);
-  const tempAfter = await measureRow(page, 3);
-  const unknownAfter = await measureRow(page, 4);
+  await measureExpected(page, 10, 50, 'mixed montage: a uV EMG row uses the chosen sensitivity', 3);
+  const ecgAfter = await measureRow(page, 2);
+  const tempAfter = await measureRow(page, 4);
+  const unknownAfter = await measureRow(page, 5);
+  closeEnough('mixed montage: an mV row whose label names ECG keeps its fitted scale', ecgAfter.amplitude, ecgBefore.amplitude, Math.max(1.5, ecgBefore.amplitude * 0.08));
   closeEnough('mixed montage: a DegC row is not given uV/mm scaling', tempAfter.amplitude, tempBefore.amplitude, Math.max(1.5, tempBefore.amplitude * 0.08));
   closeEnough('mixed montage: an unknown-unit row is not given uV/mm scaling', unknownAfter.amplitude, unknownBefore.amplitude, Math.max(1.5, unknownBefore.amplitude * 0.08));
+  const line = await page.locator('#scale-line').textContent();
+  check('mixed montage: fitted rows are counted in the readout', line.includes('Sensitivity 10 µV/mm nominal, 3 rows fitted'), line);
+  const facts = await page.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
+  check('mixed montage: fitted rows are counted in the saved picture', facts.includes('Sensitivity 10 µV/mm nominal at capture, 3 rows fitted'), facts);
   await page.close();
 }
 
@@ -294,7 +549,7 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   await page.click('#measure-open');
   const line = await page.locator('#measure-line').boundingBox();
   const measuredMm = line.width / (2 * CSS_PX_PER_MM);
-  await page.fill('#measure-mm', measuredMm.toFixed(2));
+  await page.fill('#measure-mm', `${measuredMm.toFixed(2).replace('.', ',')} mm`);
   await page.click('#measure-save');
   await settle(page);
   const measured = await measureRow(page);
@@ -348,7 +603,6 @@ for (const scale of [1, 1.5, 2]) await matrixAtScale(scale);
   await measureExpected(page, 10, 150, 'saved picture: drawn deflection matches the page scale', 0, true);
   const png = await page.evaluate(() => window.__leadline.makeFigure().toDataURL('image/png'));
   writeFileSync(join(out, 'clinical-figure.png'), Buffer.from(png.split(',')[1], 'base64'));
-  await page.screenshot({ path: join(out, 'clinical-desktop-light.png'), fullPage: true });
   await page.close();
 }
 
@@ -358,17 +612,6 @@ for (const scheme of ['light', 'dark']) {
   await openSynthetic(page);
   await selectSensitivity(page, 10);
   await measureExpected(page, 10, 150, `phone width ${scheme}: sensitivity survives the narrow layout`);
-  await page.click('#settings-toggle');
-  await page.screenshot({ path: join(out, `clinical-phone-${scheme}.png`), fullPage: true });
-  await page.close();
-}
-
-// Desktop dark-color-scheme evidence, even though Leadline's palette is intentionally constant today.
-{
-  const page = await newPage({ width: 1440, height: 900 }, 1, 'dark');
-  await openSynthetic(page);
-  await selectSensitivity(page, 10);
-  await page.screenshot({ path: join(out, 'clinical-desktop-dark.png'), fullPage: true });
   await page.close();
 }
 
@@ -382,8 +625,12 @@ for (const scheme of ['light', 'dark']) {
   });
   await settle(page);
   const visible = await page.locator('#scale-line').isVisible();
+  const control = await page.evaluate(() => {
+    const select = document.getElementById('sensitivity');
+    return { extraWidth: select.scrollWidth - select.clientWidth, width: select.getBoundingClientRect().width };
+  });
   check('200 percent text: the exact scale readout remains visible', visible, await page.locator('#scale-line').textContent());
-  await page.screenshot({ path: join(out, 'clinical-text200.png'), fullPage: true });
+  check('200 percent text: the sensitivity control does not cut its own text', control.extraWidth <= 2 && control.width > 170, JSON.stringify(control));
   await page.close();
 }
 

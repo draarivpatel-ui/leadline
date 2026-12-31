@@ -1066,14 +1066,13 @@ try {
     await narrow.close();
   }
 
-  // ---------- top bar at laptop widths ----------
-  // Above the narrow layout the bar is a single row. With a file open the row is
+  // ---------- top bar at wide widths ----------
+  // Above the settings fold the bar is a single row. With a file open the row is
   // tight: the page must stay as wide as the window, the proof notice must share
   // the row with the controls and touch none of them (its text lines and boxes
   // compared as rectangles), every control must stay hit-testable, and no notice
-  // text may be cut. From 1240 px up the notice keeps to three lines plus "Not
-  // for diagnosis", as on a wide window.
-  for (const width of [1181, 1280]) {
+  // text may be cut. The notice keeps to three lines plus "Not for diagnosis".
+  for (const width of [1401, 1600]) {
     const bar = await newPage({ width, height: 800 });
     await bar.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
     await bar.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
@@ -1133,7 +1132,7 @@ try {
         fit.worstTouch > 0.5 &&
         fit.hitsOk &&
         fit.ps.every((p) => !p.clipped && p.right <= fit.win + 0.5) &&
-        (width < 1240 || (local.lines <= 3 && nodx.lines === 1)),
+        (local.lines <= 3 && nodx.lines === 1),
       JSON.stringify(fit),
     );
     await bar.screenshot({ path: join(out, `bar-${width}.png`) });
