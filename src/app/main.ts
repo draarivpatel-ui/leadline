@@ -953,7 +953,7 @@ function positionTimelineLabels() {
   const tl = $('timeline');
   const width = tl.clientWidth;
   if (!width) return;
-  for (const child of [...tl.children] as HTMLElement[]) {
+  for (const child of Array.from(tl.children ?? []) as HTMLElement[]) {
     const x = Number(child.dataset.x);
     if (!Number.isFinite(x)) continue;
     const center = (x / 100) * width;
@@ -971,7 +971,7 @@ function positionTimelineLabels() {
   }
   // A label that would touch the one before it is left out.
   let right = -Infinity;
-  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+  for (const { el, box } of Array.from(tl.children ?? []).map((el) => ({ el, box: el.getBoundingClientRect() }))) {
     if (box.left < right + 4) el.remove();
     else right = box.right;
   }
