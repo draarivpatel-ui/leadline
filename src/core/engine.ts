@@ -215,6 +215,9 @@ export interface BandPowerResult {
 }
 
 export interface AnnotationItem extends Annotation {
+  /** Original times when adjusted, relative to the recording header after aligning any added file. */
+  writtenOnset?: number;
+  writtenDuration?: number | null;
   /** 'recording' for the file's own annotations, the Status channel for decoded triggers, else the added annotation file's name. */
   source: string;
   /** The low 16-bit value when this mark was decoded from a BioSemi Status channel. */
@@ -358,8 +361,25 @@ export class Engine {
     return { state: scan.truncated ? 'limited' : 'complete', count: triggers.length, limit: STATUS_TRIGGER_LIMIT, triggers };
   }
 
+  /** Map both ends. A single duration can span many records with different clock offsets. */
+  private signalMark(a: Annotation, source: string): AnnotationItem {
+    const onset = this.rec.signalTime(a.onset);
+    const writtenEnd = a.duration === null ? null : a.onset + a.duration;
+    const end = writtenEnd === null ? null : this.rec.signalTime(writtenEnd);
+    if (onset === a.onset && end === writtenEnd) return { ...a, source };
+    return {
+      source, text: a.text, onset, duration: end === null ? null : end - onset,
+      writtenOnset: a.onset, writtenDuration: a.duration,
+    };
+  }
+
   annotations(range?: { start: number; end: number }): AnnotationItem[] {
-    const all: AnnotationItem[] = [...this.rec.annotations.map((a) => ({ ...a, source: 'recording' })), ...this.extra, ...this.triggers].sort((a, b) => a.onset - b.onset);
+    // Status triggers already have sample times. Only written marks need clock conversion.
+    const all = [
+      ...this.rec.annotations.map((a) => this.signalMark(a, 'recording')),
+      ...this.extra.map((a) => this.signalMark(a, a.source)),
+      ...this.triggers,
+    ].sort((a, b) => a.onset - b.onset);
     if (!range) return all;
     return all.filter((a) => a.onset < range.end && a.onset + (a.duration ?? 0) >= range.start);
   }

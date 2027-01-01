@@ -98,7 +98,9 @@ export class EdfRecording {
   private readonly bulk: ByteSource;
   /** Written record times, before fitting the signals to the sample grid. */
   readonly recordOnsets: Float64Array;
+  /** As written in the file. Engine.annotations places these on the signal clock. */
   readonly annotations: Annotation[];
+  private readonly samplePeriod: number;
   readonly segments: Segment[];
   readonly warnings: string[];
 
@@ -109,7 +111,9 @@ export class EdfRecording {
     this.recordOnsets = onsets;
     this.annotations = annotations;
     this.warnings = warnings;
-    this.segments = buildSegments(onsets, header, warnings);
+    const fastest = fastestRate(header);
+    this.samplePeriod = fastest ? 1 / fastest : 0;
+    this.segments = buildSegments(onsets, header, fastest, warnings);
   }
 
   static async open(source: ByteSource, options: OpenOptions = {}): Promise<EdfRecording> {
@@ -283,22 +287,52 @@ export class EdfRecording {
     return lo;
   }
 
+  private runAt(value: number, key: 'start' | 'firstRecord'): number {
+    let lo = 0;
+    let hi = this.segments.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (this.segments[mid][key] <= value) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  /** Convert a written time to the signal clock, including times from a separate scoring file. */
+  signalTime(t: number): number {
+    if (!this.header.isPlus || !this.samplePeriod || !this.recordOnsets.length) return t;
+    const r = this.recordAt(t);
+    const segment = this.segments[this.runAt(r, 'firstRecord')];
+    const dur = this.header.recordDuration;
+    const start = segment.start + (r - segment.firstRecord) * dur;
+    const written = this.recordOnsets[r];
+    // Adding a decimal duration can put a shared stage boundary one floating point step
+    // to either side of the same written record start.
+    const rounding = 2 * Number.EPSILON * Math.abs(t);
+    if (t - written <= rounding && t >= written) return start;
+    // A real pause has the same length on both clocks. The same offset works from either edge,
+    // and the first and last records also give the offset outside the file.
+    const last = written + dur - this.samplePeriod;
+    if (r + 1 < segment.endRecord && t > last) {
+      // Between the last sample and the next record, join the two clocks continuously.
+      // A sudden change of offset here could put the end of a short mark before its start.
+      const next = this.recordOnsets[r + 1];
+      if (next - t <= rounding) return segment.start + (r + 1 - segment.firstRecord) * dur;
+      if (next !== written + dur) return start + dur - this.samplePeriod * ((next - t) / (next - last));
+    }
+    return t + (start - written);
+  }
+
   /** Locate a sample on the signal clock. In a pause, use the last record before it. */
   private samplePosition(t: number) {
     if (!this.header.isPlus) {
       const record = this.recordAt(t);
       return { run: 0, record, anchor: this.recordOnsets[record] };
     }
-    let lo = 0;
-    let hi = this.segments.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi + 1) >> 1;
-      if (this.segments[mid].start <= t) lo = mid;
-      else hi = mid - 1;
-    }
-    const s = this.segments[lo];
+    const run = this.runAt(t, 'start');
+    const s = this.segments[run];
     const offset = Math.max(0, Math.floor((t - s.start) / this.header.recordDuration));
-    return { run: lo, record: Math.min(s.endRecord - 1, s.firstRecord + offset), anchor: s.start };
+    return { run, record: Math.min(s.endRecord - 1, s.firstRecord + offset), anchor: s.start };
   }
 
   /**
@@ -421,7 +455,7 @@ function scanNow(): number {
  * Keep the header rate and every sample. Carry the measured pauses forward unchanged, even when
  * the signal clock has already drifted past the written start of the next run. TALs stay untouched.
  */
-function buildSegments(onsets: Float64Array, header: EdfHeader, warnings: string[]): Segment[] {
+function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number, warnings: string[]): Segment[] {
   const n = onsets.length;
   if (n === 0) return [];
   const dur = header.recordDuration;
@@ -429,7 +463,6 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, warnings: string
 
   const segments: Segment[] = [];
   const eps = contiguityTolerance(header);
-  const fastest = fastestRate(header);
   // The 100 ns tolerance floor must not swallow a whole sample at very high rates.
   const pauseLimit = Math.min(eps, (1 - GRID_TOLERANCE) / fastest);
   let first = 0;
@@ -456,9 +489,8 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, warnings: string
   }
   // Across a gap the other run can already be half a sample off the window grid.
   if (fastest && (drift * fastest > 0.5 || (segments.length > 1 && drift * fastest > GRID_TOLERANCE))) {
-    const ms = Number((drift * 1000).toPrecision(4));
-    warnings.push(`Signals follow the header sample rate. Record starts differ from the written times by up to about ${ms} ms. Annotations keep their written times.` +
-      (segments.length > 1 ? ' Across a gap, the display grid can add half a sample.' : ''));
+    const amount = drift >= 1 ? `${Number(drift.toPrecision(4))} s` : `${Number((drift * 1000).toPrecision(4))} ms`;
+    warnings.push(`Signal and mark times differ from the file clock by up to about ${amount}.`);
   }
   return segments;
 }
