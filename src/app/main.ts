@@ -931,6 +931,9 @@ document.addEventListener('keydown', () => {
 document.addEventListener('pointerdown', (e) => {
   lastInput = e.pointerType === 'mouse' ? 'mouse' : 'touch';
 }, true);
+document.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') lastChannelPoint = { x: e.clientX, y: e.clientY };
+}, true);
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -2543,9 +2546,6 @@ tracesWrap.addEventListener('scroll', () => {
 labels.addEventListener('scroll', () => {
   rowScrollActiveUntil = performance.now() + 250;
   followRowScroll(labels, tracesWrap);
-});
-labels.addEventListener('pointermove', (e) => {
-  if (e.pointerType === 'mouse') lastChannelPoint = { x: e.clientX, y: e.clientY };
 });
 
 document.addEventListener('keydown', (e) => {

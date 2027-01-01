@@ -655,6 +655,17 @@ try {
     clickedVisible === 'visible' && afterMouseLeave.visibility === 'hidden' && afterMouseLeave.active === 0,
     JSON.stringify({ clickedVisible, afterMouseLeave }),
   );
+  const firstRowBox = await rows.nth(0).boundingBox();
+  await escapePage.mouse.move(firstRowBox.x + 12, firstRowBox.y + firstRowBox.height / 2, { steps: 4 });
+  await settle(escapePage);
+  const afterReenter = await toolsState(escapePage);
+  check(
+    'a real mouse return shows the buttons again',
+    afterReenter.visibility === 'visible',
+    JSON.stringify({ afterReenter }),
+  );
+  await escapePage.mouse.move(800, 620);
+  await escapePage.waitForTimeout(120);
 
   await escapePage.locator('#grid').focus();
   await escapePage.keyboard.press('Tab');
