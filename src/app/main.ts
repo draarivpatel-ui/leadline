@@ -627,7 +627,7 @@ function channelKeyAt(index: number): string | null {
 
 function channelGainAt(index: number): number {
   const key = channelKeyAt(index);
-  return (key && S.channelGain.get(key)) ?? 1;
+  return (key ? S.channelGain.get(key) : undefined) ?? 1;
 }
 
 function isBadAt(index: number): boolean {
