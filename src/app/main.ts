@@ -881,6 +881,7 @@ function groupStarts(): Set<number> {
 }
 
 let scaleDrag: { pointerId: number; index: number; y: number; gain: number; moved: boolean } | null = null;
+let touchTap: { pointerId: number; index: number; x: number; y: number; moved: boolean } | null = null;
 let activeChannelRow = 0;
 let pointedChannelRow: number | null = null;
 let rowToolsIndex: number | null = null;
@@ -1037,7 +1038,8 @@ function renderLabels() {
     tag.className = 'tag';
     for (const part of [name, tag, bar, scale, val]) part.setAttribute('aria-hidden', 'true');
 
-    el.addEventListener('pointerenter', () => {
+    el.addEventListener('pointerenter', (e) => {
+      if (e.pointerType !== 'mouse') return;
       pointedChannelRow = i;
       // Scrolling can move rows under a stationary pointer. That is not a new pointing action, and must not steal
       // the controls from their row. A real move after scrolling has settled still can.
@@ -1083,20 +1085,24 @@ function renderLabels() {
     });
     el.addEventListener('pointerdown', (e) => {
       if (!S.info || e.button !== 0) return;
+      if (e.pointerType !== 'mouse') {
+        // A finger is only a tap after it lifts without moving. Until then its movement belongs to scrolling.
+        touchTap = { pointerId: e.pointerId, index: i, x: e.clientX, y: e.clientY, moved: false };
+        return;
+      }
       setActiveChannelRow(i);
       channelFocusKeyboard = false;
       channelPointerFocusOnce = true;
-      channelFocusPointerType = e.pointerType || 'mouse';
+      channelFocusPointerType = 'mouse';
       suppressChannelFocusScroll = true;
       el.focus({ preventScroll: true });
       suppressChannelFocusScroll = false;
       showRowTools(i);
-      // Finger movement belongs to scrolling the recording. Only a mouse drags a scale.
-      if (e.pointerType !== 'mouse') return;
       scaleDrag = { pointerId: e.pointerId, index: i, y: e.clientY, gain: channelGainAt(i), moved: false };
       el.setPointerCapture(e.pointerId);
     });
     el.addEventListener('pointermove', (e) => {
+      if (touchTap?.pointerId === e.pointerId && Math.hypot(e.clientX - touchTap.x, e.clientY - touchTap.y) > 8) touchTap.moved = true;
       if (scaleDrag?.pointerId !== e.pointerId) return;
       const delta = e.clientY - scaleDrag.y;
       if (!scaleDrag.moved && Math.abs(delta) < 3) return;
@@ -1106,6 +1112,20 @@ function renderLabels() {
     });
     const endScaleDrag = (e: PointerEvent) => {
       if (scaleDrag?.pointerId === e.pointerId) scaleDrag = null;
+      if (touchTap?.pointerId === e.pointerId) {
+        const tap = touchTap;
+        touchTap = null;
+        if (e.type === 'pointerup' && !tap.moved) {
+          setActiveChannelRow(tap.index);
+          channelFocusKeyboard = false;
+          channelPointerFocusOnce = true;
+          channelFocusPointerType = 'touch';
+          suppressChannelFocusScroll = true;
+          channelRowElements()[tap.index]?.focus({ preventScroll: true });
+          suppressChannelFocusScroll = false;
+          showRowTools(tap.index);
+        }
+      }
     };
     el.addEventListener('pointerup', endScaleDrag);
     el.addEventListener('pointercancel', endScaleDrag);
