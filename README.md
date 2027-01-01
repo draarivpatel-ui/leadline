@@ -146,9 +146,11 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
   channel does not count as a gap. The samples stay together at the rate in the header, and marks and sleep
   stages move with them. The list of marks shows the written times and durations. Small shifts can add up.
   Once the difference exceeds half a sample, the file notes and saved picture say how far the clock on the
-  page can differ from the file. Longer pauses keep their written length. A record that starts more than
-  half a sample early is refused. See [Time grid and gaps](SPEC.md#time-grid-and-gaps) for the 1e-7 s
-  tolerance at very high sample rates.
+  page can differ from the file. When the sample clock is ahead, a pause shorter than that shift keeps its
+  written length. After a pause at least that long the next run starts at its written time, and the correction
+  changes gradually across the pause so marks never run backwards. A backward shift is carried instead. A record
+  that starts more than half a sample early is refused. See
+  [Time grid and gaps](SPEC.md#time-grid-and-gaps) for the 1e-7 s tolerance at very high sample rates.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
   change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Engine } from '../src/core/engine';
+import { EdfRecording } from '../src/core/edf/recording';
 import { annotationSignal, eegSignal, synthSource } from './synth';
 
 const stamp = (t: number) => (t < 0 ? '' : '+') + t.toFixed(6);
@@ -16,8 +17,13 @@ describe('marks on the signal clock', () => {
         const after = (i: number) => pause > 0 && i >= n / 2;
         // A pause replaces one drifting boundary. The signal starts a quarter second into the header second.
         const written = (i: number) => 0.25 + i + (after(i) ? pause - step : 0) + i * step;
-        const spike = r + 0.25 + pause + 6 / fs;
         const writtenSpike = written(r) + 6 / fs;
+        const stamped = (i: number) => Number(written(i).toFixed(6));
+        const firstAfterPause = pause ? n / 2 : 0;
+        const resets = pause > 0 && step < 0;
+        const signalAt = (i: number) => resets ? stamped(firstAfterPause) + (i - firstAfterPause) : i + 0.25 + pause;
+        const spike = signalAt(r) + 6 / fs;
+        const stageAt = signalAt;
         const samples: number[][] = [];
         samples[r] = Array(fs).fill(0);
         samples[r][6] = 1234;
@@ -30,17 +36,17 @@ describe('marks on the signal clock', () => {
           signals: [{ ...eegSignal(fs, samples), pmin: -32768, pmax: 32767 }, annotationSignal(tals)],
         }));
         const [row] = (await e.readWindow({ start: spike - 0.5, duration: 1, width: 1000, derivations: [0] })).channels;
-        expect(row.t0 + row.data.indexOf(1234) * row.dt).toBeCloseTo(spike, 9);
+        expect(Math.abs(row.t0 + row.data.indexOf(1234) * row.dt - spike)).toBeLessThanOrEqual(0.5 / fs + 1e-9);
         const event = e.annotations().find((a) => a.text === 'Spike')!;
         expect(event.onset).toBeCloseTo(spike, 9);
         expect(event.writtenOnset).toBeCloseTo(writtenSpike, 9);
         expect(e.annotations({ start: spike - 0.01, end: spike + 0.01 })).toEqual([event]);
         const [a, b] = e.hypnogram().epochs;
-        expect(a.onset).toBeCloseTo(r - 60 + 0.25 + pause, 9);
+        expect(a.onset).toBeCloseTo(stageAt(r - 60), 9);
         expect(a.onset + a.duration).toBe(b.onset);
-        expect(b.onset + b.duration).toBeCloseTo(r + 0.25 + pause, 9);
+        expect(b.onset + b.duration).toBeCloseTo(stageAt(r), 9);
         expect(e.annotations()[0].writtenDuration).toBeCloseTo(30 * (1 + step), 9);
-        expect(e.info().warnings.join(' ')).toContain('1.728 s');
+        expect(e.info().warnings.join(' ')).toContain(resets ? '864 ms' : '1.728 s');
         expect(e.info().segments).toHaveLength(pause ? 2 : 1);
       });
     }
@@ -91,4 +97,58 @@ describe('marks on the signal clock', () => {
     expect(stage.onset).toBeCloseTo(1.25, 10);
     expect(stage.duration).toBeCloseTo(4, 10);
   });
+
+  it('does not let alternating small stamp errors add up over an hour at 256 Hz', async () => {
+    const count = 3600;
+    const starts = [0];
+    const deltas = [-1500, -1500, 3000];
+    for (let r = 1; r < count; r++) starts.push(starts[r - 1] + 1000000 + deltas[(r - 1) % deltas.length]);
+    starts[count - 1] = (count - 1) * 1000000;
+    const tals = starts.map((us, r) => `+${(us / 1000000).toFixed(6)}\x14\x14\0` + (r === count - 1 ? `+${(us / 1000000).toFixed(6)}\x14End\x14\0` : ''));
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+C', records: count, signals: [eegSignal(256), annotationSignal(tals)] }));
+    expect(rec.segments).toHaveLength(count / 3);
+    expect(rec.duration).toBeCloseTo(count, 10);
+    expect(rec.annotations.find((a) => a.text === 'End')?.onset).toBeCloseTo(count - 1, 10);
+  });
+
+  for (const step of [-0.02, 0.02]) {
+    it(`handles a pause exactly as long as the drift by clock direction (${step} s per record)`, async () => {
+      const small = step / 40;
+      const written = Array.from({ length: 10 }, (_, r) => r * (1 + small));
+      written.push(written[9] + 1 + 9 * Math.abs(small));
+      const tals = annotationSignal(written.map((t) => `+${t.toFixed(7)}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: 11, signals: [eegSignal(256), tals] }));
+      expect(rec.segments).toHaveLength(2);
+      const carried = -9 * small;
+      const expected = step < 0 ? written[10] : written[10] + carried;
+      expect(rec.segments[1].start).toBeCloseTo(expected, 12);
+    });
+
+    it(`handles a pause longer than the drift by clock direction (${step} s per record)`, async () => {
+      const fs = 16;
+      const written = [0, 1 + step, 2 + 2 * step];
+      written.push(written[2] + 1 + 4, written[2] + 1 + 4 + 1 + step, written[2] + 1 + 4 + 2 + 2 * step);
+      const tals = annotationSignal(written.map((t) => mark(t, '')));
+      const records = written.map((_, r) => Array.from({ length: fs }, (_, j) => r * fs + j));
+      const rec = await EdfRecording.open(synthSource({
+        reserved: 'EDF+D', records: written.length,
+        signals: [{ ...eegSignal(fs, records), pmin: -32768, pmax: 32767, dmin: -32768, dmax: 32767 }, tals],
+      }));
+      expect(rec.segments).toHaveLength(2);
+      const carried = -2 * step;
+      const expected = step < 0 ? written[3] : written[3] + carried;
+      expect(rec.segments[1].start).toBeCloseTo(expected, 12);
+      expect(rec.segments[1].start).toBeGreaterThan(rec.segments[0].end);
+
+      const times = [2.5, written[2] + 1, 4, 6, written[3], written[3] + 0.5, written[4]];
+      const mapped = times.map((t) => rec.signalTime(t));
+      for (let i = 1; i < mapped.length; i++) expect(mapped[i]).toBeGreaterThanOrEqual(mapped[i - 1]);
+      expect(mapped[0]).toBeLessThan(mapped[2]);
+      expect(mapped[2]).toBeLessThan(mapped[4]);
+      expect(mapped[4]).toBeLessThan(mapped[6]);
+
+      const [row] = await rec.readTime([0], 0, rec.duration);
+      expect(row.data.filter(Number.isFinite)).toEqual(Float32Array.from(records.flat()));
+    });
+  }
 });

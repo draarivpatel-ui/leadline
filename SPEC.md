@@ -107,16 +107,21 @@ At each boundary, compare the next written start with the previous written start
 A difference within half a sample of the fastest signal (at least 1e-7 s) counts as contiguous, except that a
 pause of a full sample always counts as a gap. Because the written decimal seconds are subtracted in floating
 point, a tie within 1e-9 s of exactly half a sample still counts as a tie. Larger overlaps are `BAD_TAL`.
-Longer pauses keep their written length.
+When the sample clock is ahead of the written clock, that shift can consume the next pause. A pause shorter
+than the shift keeps its written length.
 
-The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause.
-Within a run, records follow one another at the header rate. Each signal uses the sample grid of the run at the
-window start, even when a filter reads an earlier margin. Only run starts are rounded to this grid, by at most
-half a sample of that signal. Subsequent records advance by their exact sample count. Gap samples are NaN.
+The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause
+while that pause is shorter than a forward clock shift before it. After a pause at least that long the next run starts
+at its written time, so the pause is never negative and no sample is hidden. A backward clock shift does not consume
+the pause and is carried forward. Within a run, records follow one another at
+the header rate. Each signal uses the sample grid of the run at the window start, even when a filter reads an
+earlier margin. Only run starts are rounded to this grid, by at most half a sample of that signal. Subsequent
+records advance by their exact sample count. Gap samples are NaN.
 
 Marks and sleep stages move with the signals. After aligning any separate file, map each endpoint by its offset
 from the written record start. Between the last sample of the fastest channel and the next contiguous start,
-interpolate the clock correction linearly. Across pauses the correction stays constant. The list shows the written
+interpolate the clock correction linearly. Across a pause, interpolate it from the end of one run to the start
+of the next, so marks never run backwards when the correction is taken back. The list shows the written
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
 The difference can grow with each pause because the next run carries forward the preceding clock correction.

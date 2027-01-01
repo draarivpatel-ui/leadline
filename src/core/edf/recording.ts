@@ -304,7 +304,8 @@ export class EdfRecording {
   signalTime(t: number): number {
     if (!this.header.isPlus || !this.samplePeriod || !this.recordOnsets.length) return t;
     const r = this.recordAt(t);
-    const segment = this.segments[this.runAt(r, 'firstRecord')];
+    const run = this.runAt(r, 'firstRecord');
+    const segment = this.segments[run];
     const dur = this.header.recordDuration;
     const start = segment.start + (r - segment.firstRecord) * dur;
     const written = this.recordOnsets[r];
@@ -312,15 +313,28 @@ export class EdfRecording {
     // to either side of the same written record start.
     const rounding = 2 * Number.EPSILON * Math.abs(t);
     if (t - written <= rounding && t >= written) return start;
-    // A real pause has the same length on both clocks. The same offset works from either edge,
-    // and the first and last records also give the offset outside the file.
+    // A real pause has the same length on both clocks unless it is long enough to take back
+    // the drift before it. Join the two clocks continuously either way: a sudden change of
+    // offset here could put the end of a short mark before its start.
     const last = written + dur - this.samplePeriod;
     if (r + 1 < segment.endRecord && t > last) {
-      // Between the last sample and the next record, join the two clocks continuously.
-      // A sudden change of offset here could put the end of a short mark before its start.
+      // Between the last sample and the next contiguous record, interpolate the clock correction.
       const next = this.recordOnsets[r + 1];
       if (next - t <= rounding) return segment.start + (r + 1 - segment.firstRecord) * dur;
       if (next !== written + dur) return start + dur - this.samplePeriod * ((next - t) / (next - last));
+    }
+    if (r + 1 === segment.endRecord && r + 1 < this.recordOnsets.length) {
+      // Across a pause, interpolate between the end of this run and the start of the next one.
+      // When the next run starts at its written time, the drift correction is taken back over
+      // the pause rather than in one backward step at its end.
+      const writtenEnd = written + dur;
+      const nextWritten = this.recordOnsets[r + 1];
+      if (t > writtenEnd && nextWritten > writtenEnd) {
+        if (nextWritten - t <= rounding) return this.segments[run + 1].start;
+        const signalEnd = start + dur;
+        const part = (t - writtenEnd) / (nextWritten - writtenEnd);
+        return signalEnd + (this.segments[run + 1].start - signalEnd) * part;
+      }
     }
     return t + (start - written);
   }
@@ -454,8 +468,11 @@ function scanNow(): number {
 }
 
 /**
- * Keep the header rate and every sample. Carry the measured pauses forward unchanged, even when
- * the signal clock has already drifted past the written start of the next run. TALs stay untouched.
+ * Keep the header rate and every sample. A signal clock ahead of the written end can eat into
+ * the next pause. Carry a shorter pause forward; after one at least as long as that shift there
+ * is room to start the next run at its written start without hiding a sample or making the pause
+ * negative. A signal clock behind the written end does not eat into the pause, so it is carried.
+ * TALs stay untouched.
  */
 function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number, warnings: string[]): Segment[] {
   const n = onsets.length;
@@ -483,7 +500,9 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number,
     if (gap > lateLimit) {
       const end = fastest ? start + (r - first) * dur : previousEnd;
       segments.push({ firstRecord: first, endRecord: r, start, end });
-      start = onsets[r] + (end - previousEnd);
+      const carried = end - previousEnd;
+      const reset = carried > 0 && gap + tie >= carried;
+      start = reset ? onsets[r] : onsets[r] + carried;
       first = r;
     }
     drift = Math.max(drift, Math.abs(start + (r - first) * dur - onsets[r]));

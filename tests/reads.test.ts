@@ -175,8 +175,13 @@ describe('seeded discontinuous recordings', () => {
       const gaps = [0, 1 + random(7), 9 + random(23), 64 + random(192)];
       const gap = gaps[random(gaps.length)];
       onsets.push(onsets[onsets.length - 1] + ticksPerSecond + gap);
-      // One to seven ticks are clock jitter. Only the longer pauses interrupt the known sample stream.
-      sampleTimes.push(sampleTimes[sampleTimes.length - 1] + ticksPerSecond + (gap < 8 ? 0 : gap));
+      // One to seven ticks are clock jitter and do not interrupt the sample stream. At a longer pause,
+      // carry it forward unless a forward shift is at least as long as the pause; then start again at the written time.
+      const writtenEnd = onsets[onsets.length - 2] + ticksPerSecond;
+      const signalEnd = sampleTimes[sampleTimes.length - 1] + ticksPerSecond;
+      const carried = signalEnd - writtenEnd;
+      const reset = gap >= 8 && carried > 0 && gap >= carried;
+      sampleTimes.push(reset ? onsets[onsets.length - 1] : signalEnd + (gap >= 8 ? gap : 0));
     }
     const bdf = format === 'BDF';
     const range = bdf ? 2 ** 23 : 2 ** 15;

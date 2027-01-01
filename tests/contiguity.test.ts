@@ -63,17 +63,6 @@ describe('record durations rounded by the 8-character field', () => {
     }
   });
 
-  it('uses the same half-sample warning threshold across a pause', async () => {
-    for (const shift of [0.00001, 1 / 512, 0.003]) {
-      const starts = [0, 1 + shift / 2, 7 + shift / 2, 8 + shift];
-      const tals = annotationSignal(starts.map((t) => `+${t}\x14\x14\0`));
-      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: 4, signals: [eegSignal(256), tals] }));
-      expect(rec.segments).toHaveLength(2);
-      if (shift <= 1 / 512) expect(rec.warnings).toEqual([]);
-      else expect(rec.warnings.join(' ')).toContain('3 ms');
-    }
-  });
-
   it('treats exact half-sample ties as continuous for an hour at 250 Hz', async () => {
     const count = 3600;
     const cycle = [0, 0, 0, -1, 1, 0];
@@ -92,6 +81,27 @@ describe('record durations rounded by the 8-character field', () => {
     const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+C', records: count, signals: [eegSignal(500), tals] }));
     expect(rec.segments).toHaveLength(1);
     expect(rec.duration).toBeCloseTo(count, 10);
+  });
+
+  it('takes the drift back across a longer pause', async () => {
+    for (const shift of [-0.00001, -1 / 512, -0.003]) {
+      const starts = [0, 1 + shift / 2, 7 + shift / 2, 8 + shift];
+      const tals = annotationSignal(starts.map((t) => `+${t}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: 4, signals: [eegSignal(256), tals] }));
+      expect(rec.segments).toHaveLength(2);
+      expect(rec.segments[1].start).toBeCloseTo(starts[2], 12);
+      expect(rec.warnings).toEqual([]);
+    }
+  });
+
+  it('keeps a shorter pause and the drift before it', async () => {
+    const starts = [0, 1.0015, 2.003, 3.005, 4.0065];
+    const tals = annotationSignal(starts.map((t) => `+${t}\x14\x14\0`));
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: 5, signals: [eegSignal(256), tals] }));
+    expect(rec.segments).toHaveLength(2);
+    expect(rec.segments[1].start - rec.segments[0].end).toBeCloseTo(0.002, 12);
+    expect(rec.segments[1].start).toBeCloseTo(3.002, 12);
+    expect(rec.warnings.join(' ')).toContain('4.5 ms');
   });
 
   it('a real gap of one record is still a gap', async () => {
