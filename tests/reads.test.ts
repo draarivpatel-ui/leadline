@@ -170,9 +170,13 @@ describe('seeded discontinuous recordings', () => {
     const random = seededInt(seed);
     const count = 5 + random(4);
     const onsets = [0, ticksPerSecond + 9 + random(7)];
+    const sampleTimes = [...onsets];
     while (onsets.length < count) {
       const gaps = [0, 1 + random(7), 9 + random(23), 64 + random(192)];
-      onsets.push(onsets[onsets.length - 1] + ticksPerSecond + gaps[random(gaps.length)]);
+      const gap = gaps[random(gaps.length)];
+      onsets.push(onsets[onsets.length - 1] + ticksPerSecond + gap);
+      // One to seven ticks are clock jitter. Only the longer pauses interrupt the known sample stream.
+      sampleTimes.push(sampleTimes[sampleTimes.length - 1] + ticksPerSecond + (gap < 8 ? 0 : gap));
     }
     const bdf = format === 'BDF';
     const range = bdf ? 2 ** 23 : 2 ** 15;
@@ -211,7 +215,7 @@ describe('seeded discontinuous recordings', () => {
       for (const [channel, rate] of rates.entries()) {
         const { data, ...grid } = actual[channel];
         expect({ ...grid, data: Array.from(data) }, 'time channel ' + channel + ', ticks [' + start + ', ' + stop + ')')
-          .toEqual(referenceRead(onsets, values[channel], rate, start, stop));
+          .toEqual(referenceRead(sampleTimes, values[channel], rate, start, stop));
       }
     }
   });

@@ -1,5 +1,6 @@
 // EDF+ record durations that the 8-character field cannot hold exactly (1/30 s), with exact TAL onsets.
 import { describe, expect, it } from 'vitest';
+import { Engine } from '../src/core/engine';
 import { EdfRecording } from '../src/core/edf/recording';
 import { bytesSource } from '../src/core/edf/source';
 import { annotationSignal, eegSignal, synthSource } from './synth';
@@ -52,8 +53,8 @@ describe('record durations rounded by the 8-character field', () => {
     }
   });
 
-  it('treats small record-start shifts as continuous without a message', async () => {
-    for (const step of [0.003, -0.003]) {
+  it('stays quiet when the total shift is below half a sample', async () => {
+    for (const step of [0.0003, -0.0003]) {
       const records = Array.from({ length: 10 }, () => new Array(128).fill(0));
       const tals = annotationSignal(Array.from({ length: 10 }, (_, r) => `+${(r * (1 + step)).toFixed(7)}\x14\x14\0`));
       const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', recordCount: 10, records: 10, recordDuration: 1, signals: [eegSignal(128, records), tals] }));
@@ -71,5 +72,81 @@ describe('record durations rounded by the 8-character field', () => {
     const rec = await EdfRecording.open(bytesSource(bytes));
     expect(rec.warnings.some((w) => /1 record boundaries are not contiguous/.test(w))).toBe(true);
     expect(rec.segments.length).toBe(2);
+  });
+});
+
+describe('record starts that drift by more than a sample in total', () => {
+  const fs = 128;
+  const records = Array.from({ length: 40 }, (_, r) => Array.from({ length: fs }, (_, j) => r * fs + j));
+  const samples = { ...eegSignal(fs, records), pmin: -32768, pmax: 32767, dmin: -32768, dmax: 32767 };
+  const expected = Float32Array.from(records.flat());
+
+  for (const format of ['EDF', 'BDF'] as const) {
+    for (const step of [0.003, -0.003]) {
+      it(`keeps each ${format}+ sample once with a ${step} s shift per record and a one-sample pause`, async () => {
+        // The boundary at record 20 is exactly one sample late. All 38 other boundaries drift.
+        const starts = records.map((_, r) => (0.125 + r * (1 + step) + (r >= 20 ? 1 / fs - step : 0)).toFixed(8));
+        const tals = starts.map((t, r) => `+${t}\x14\x14\0` + (r === 30 ? `+${t}\x14mark\x14\0` : ''));
+        const rec = await EdfRecording.open(synthSource({
+          format, reserved: format + '+D', records: records.length, signals: [samples, annotationSignal(tals, format === 'BDF')],
+        }));
+        const [row] = await rec.readTime([0], 0.125, rec.duration);
+        expect(row.data.length).toBe(expected.length + 1);
+        expect(row.breaks).toEqual([20 * fs + 1]);
+        expect(row.data[20 * fs]).toBeNaN();
+        expect(row.data.filter(Number.isFinite)).toEqual(expected);
+        expect(rec.segments[1].start - rec.segments[0].end).toBeCloseTo(1 / fs, 12);
+        expect(rec.annotations[0].onset).toBe(Number(starts[30]));
+        expect(rec.recordOnsets[30]).toBe(Number(starts[30]));
+        expect(rec.warnings.join(' ')).toMatch(/114 ms/);
+        if (format === 'BDF') {
+          const { changes } = await rec.scanLow16(0);
+          expect(changes.find((c) => c.value === 30 * fs)?.onset).toBeCloseTo(30.125 + 1 / fs, 12);
+        }
+        const [late] = await rec.readTime([0], 32.125 + 1 / fs, rec.duration);
+        expect(late.data).toEqual(expected.slice(32 * fs));
+      });
+    }
+  }
+
+  it('keeps filters and Welch frames running just as in a file with exact starts', async () => {
+    const zone = { start: 0, duration: records.length };
+    const power = async (step: number) => {
+      const stamps = annotationSignal(records.map((_, r) => `+${(r * (1 + step)).toFixed(6)}\x14\x14\0`));
+      const e = await Engine.open(synthSource({ reserved: 'EDF+C', records: records.length, signals: [samples, stamps] }));
+      e.setSettings({ filters: { highpass: 1 } });
+      return Promise.all([false, true].map(async (filtered) => {
+        const result = await e.bandPower({ derivations: [0], zones: [zone, zone], filtered });
+        return result.channels[0].zones[0];
+      }));
+    };
+    const reference = await power(0);
+    expect(reference[0].validFrames).toBe(19);
+    for (const step of [0.003, -0.003]) expect(await power(step)).toEqual(reference);
+  });
+
+  it('places a later page on the same clock after 20 ppm of drift', async () => {
+    const count = 600;
+    const tals = annotationSignal(Array.from({ length: count }, (_, r) => `+${(r * 1.00002).toFixed(6)}\x14\x14\0`));
+    const signal = { ...samples, spr: 256, records: Array.from({ length: count }, (_, r) => Array(256).fill(r)) };
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: count, signals: [signal, tals] }));
+    const [whole] = await rec.readTime([0], 0, 600);
+    const [page] = await rec.readTime([0], 487, 499);
+    expect(whole.data.some(Number.isNaN)).toBe(false);
+    expect(page.t0).toBe(487);
+    expect(page.data).toEqual(whole.data.slice(487 * 256, 499 * 256));
+    expect(page.data[2 * 256]).toBe(489);
+  });
+
+  it('keeps the 1/30 s recording intact through both rounding crossings', async () => {
+    const count = 18000;
+    const tals = annotationSignal(Array.from({ length: count }, (_, r) => `+${(r / 30).toFixed(9)}\x14\x14\0`));
+    const rec = await EdfRecording.open(synthSource({
+      reserved: 'EDF+C', recordDuration: '0.033333', records: count, signals: [eegSignal(10), tals],
+    }));
+    const [row] = await rec.readTime([0], 0, rec.duration);
+    expect(row.data.filter(Number.isNaN)).toHaveLength(0);
+    expect(row.data).toHaveLength(180000);
+    expect(rec.warnings.join(' ')).toMatch(/6 ms/);
   });
 });
