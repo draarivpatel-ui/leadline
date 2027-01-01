@@ -275,6 +275,54 @@ try {
     await motorContext.close();
   }
 
+  // Browser text at 200 percent must keep every top-bar control and the whole File tab reachable.
+  // This uses Chromium's own default font size, not a root style written by the page.
+  for (const width of [390, 1024]) {
+    const reflowContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 768 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const reflowPage = await reflowContext.newPage();
+    const cdp = await reflowContext.newCDPSession(reflowPage);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await reflowPage.goto('http://127.0.0.1:5193/');
+    await reflowPage.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
+    await ready(reflowPage);
+    const toggle = reflowPage.locator('#settings-toggle');
+    if (await toggle.isVisible() && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+    const panelOpen = reflowPage.locator('#panel-open');
+    if (await panelOpen.isVisible() && (await panelOpen.getAttribute('aria-pressed')) !== 'true') await panelOpen.click();
+    await settle(reflowPage);
+    const reflow = await reflowPage.evaluate(() => {
+      const visible = (el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      };
+      const tabs = document.querySelector('.tabs');
+      const file = document.getElementById('tab-file');
+      const tr = tabs.getBoundingClientRect();
+      const fr = file.getBoundingClientRect();
+      const clippedControls = [...document.querySelectorAll('#controls select, #controls input')].filter(visible).flatMap((el) => {
+        const cs = getComputedStyle(el);
+        const fontSize = Number.parseFloat(cs.fontSize) || 16;
+        const lineHeight = cs.lineHeight === 'normal' ? fontSize * 1.2 : Number.parseFloat(cs.lineHeight) || fontSize * 1.2;
+        const padY = (Number.parseFloat(cs.paddingTop) || 0) + (Number.parseFloat(cs.paddingBottom) || 0);
+        return lineHeight > el.clientHeight - padY + 1 ? [el.id] : [];
+      });
+      return {
+        font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+        tabOverflow: tabs.scrollWidth - tabs.clientWidth,
+        fileInside: fr.left >= tr.left - 1 && fr.right <= tr.right + 1 && fr.right <= window.innerWidth + 1,
+        clippedControls,
+      };
+    });
+    check(
+      `${width} px clinical at 200 percent browser text keeps controls and the File tab whole`,
+      reflow.font > 30 && reflow.overflow <= 0 && reflow.tabOverflow <= 1 && reflow.fileInside && reflow.clippedControls.length === 0,
+      JSON.stringify(reflow),
+    );
+    await reflowContext.close();
+  }
+
   // At 200 percent text the left column adapts: names and amplitude values stay apart,
   // and a shortened name still has its full text in the label title.
   for (const width of [1440, 390]) {
