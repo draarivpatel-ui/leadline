@@ -660,13 +660,19 @@ body.has-file .before-file {
 }
 
 .row-label:not(.tall) {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  grid-template-areas: 'name tag val bar';
+  grid-template-columns: minmax(2.4em, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
+  grid-template-areas: 'name val tag bar';
+  column-gap: 3px;
+  padding: 0 4px 0 6px;
 }
 
 /* Rows drawn without some or all of the chosen filters: a small tag, and the name in the sloped cut. */
 .row-label .tag {
   grid-area: tag;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 0.625rem / 1 var(--face-chart);
   letter-spacing: 0.02em;
   color: var(--warn);
@@ -774,6 +780,10 @@ body.has-file .before-file {
 
 .row-label .val {
   grid-area: val;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 400 var(--t-xs) / 1 var(--face-ui);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -1410,7 +1420,7 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 5.75rem;
+    --labels-w: 6.75rem;
   }
   .bar {
     gap: 6px;

@@ -329,6 +329,9 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
     if (o) o.title = m.note ?? '';
   }
   S.channels = await eeg.channels();
+  refreshChannelKeys();
+  cancelChannelGestures();
+  clearRowAnnouncement();
   S.annotations = await eeg.annotations();
   S.triggerScan = 'none';
   S.triggerCount = 0;
@@ -448,6 +451,9 @@ async function applyMontage() {
     return;
   }
   S.channels = await eeg.channels();
+  refreshChannelKeys();
+  cancelChannelGestures();
+  clearRowAnnouncement();
   updateResetRows();
   updateBadNotes();
   // Again, now that the channel list is the new one: a reply that arrived in between belongs to neither.
@@ -632,12 +638,17 @@ const unitOf = (u: string) => {
 const shown = (label: string) => label.replace(/\.+$/, '');
 
 /* ---------------- per-row scale and bad marks ---------------- */
+let channelKeys: string[] = [];
+function refreshChannelKeys() {
+  channelKeys = S.channels.map((c) => derivationKey(c));
+}
+
 function channelKeyAt(index: number): string | null {
-  const d = S.channels[index];
-  return d ? derivationKey(d) : null;
+  return channelKeys[index] ?? null;
 }
 
 function channelGainAt(index: number): number {
+  if (!S.channelGain.size) return 1;
   const key = channelKeyAt(index);
   return (key ? S.channelGain.get(key) : undefined) ?? 1;
 }
@@ -653,9 +664,18 @@ function electrodeKeyForSignal(index: number): string {
   return electrode ? `electrode:${electrode}` : `signal:${index}`;
 }
 
-function electrodeNameForSignal(index: number): string {
+function electrodeNameForSignal(index: number): string | null {
+  const signal = S.info?.signals.find((s) => s.index === index);
+  if (!signal || !isEegLike(signal)) return null;
+  return parseElectrode(signal.label)?.spelling ?? null;
+}
+
+/** A free-form signal is identified by its own label; a repeated label also needs its signal number. */
+function signalUseName(index: number): string {
   const label = signalLabel(index);
-  return parseElectrode(label)?.spelling ?? (label ? shown(label) : `signal ${index + 1}`);
+  const name = label ? shown(label) : `signal ${index + 1}`;
+  const duplicate = !!S.info && S.info.signals.filter((s) => shown(s.label) === name).length > 1;
+  return duplicate ? `signal ${index + 1} ${name}` : name;
 }
 
 function electrodeSignalsOf(d: Derivation): number[] {
@@ -671,28 +691,32 @@ function inheritedBadSignalsAt(index: number): number[] {
 }
 
 function inheritedBadNamesAt(index: number): string[] {
-  return [...new Set(inheritedBadSignalsAt(index).map(electrodeNameForSignal))];
+  return [...new Set(inheritedBadSignalsAt(index).map(electrodeNameForSignal).filter((name): name is string => name !== null))];
 }
 
 function hasOwnBadAt(index: number): boolean {
+  if (!S.badChannels.size) return false;
   const key = channelKeyAt(index);
   return !!key && S.badChannels.has(key);
 }
 
 function isBadAt(index: number): boolean {
+  if (!S.badChannels.size && !S.badElectrodes.size) return false;
   return hasOwnBadAt(index) || inheritedBadSignalsAt(index).length > 0;
 }
 
 function currentChannelKeys() {
-  return new Set(S.channels.map((c) => derivationKey(c)));
+  return new Set(channelKeys);
 }
 
 function currentAdjustedCount() {
+  if (!S.channelGain.size) return 0;
   const keys = currentChannelKeys();
   return [...S.channelGain.keys()].filter((key) => keys.has(key)).length;
 }
 
 function currentBadCount() {
+  if (!S.badChannels.size && !S.badElectrodes.size) return 0;
   return S.channels.reduce((n, _c, i) => n + (isBadAt(i) ? 1 : 0), 0);
 }
 
@@ -701,11 +725,22 @@ function updateResetRows() {
 }
 
 let rowLiveTimer = 0;
+function clearRowAnnouncement() {
+  clearTimeout(rowLiveTimer);
+  rowLiveTimer = 0;
+  $('row-live').textContent = '';
+}
+
 function announceRowChange(text: string) {
   clearTimeout(rowLiveTimer);
   rowLiveTimer = window.setTimeout(() => {
     $('row-live').textContent = text;
   }, 250);
+}
+
+function cancelChannelGestures() {
+  scaleDrag = null;
+  touchTap = null;
 }
 
 function announceScale(index: number) {
@@ -731,6 +766,7 @@ function stepChannelScale(index: number, larger: boolean) {
 }
 
 function resetChannelGains() {
+  cancelChannelGestures();
   if (S.channelGain.size === 0) return;
   S.channelGain.clear();
   updateResetRows();
@@ -772,8 +808,11 @@ function badActionLabel(index: number, label: string): string {
   const d = S.channels[index];
   if (!d || !isBadAt(index)) return `Mark ${shown(label)} as bad`;
   const names = inheritedBadNamesAt(index);
-  if (typeof d.minus === 'number' && names.length) {
-    return names.length === 1 ? `Clear the bad mark on electrode ${names[0]}` : `Clear the bad marks on electrodes ${names.join(' and ')}`;
+  if (names.length) {
+    return names.length === 1 ? `Clear the bad mark from electrode ${names[0]}` : `Clear the bad marks from electrodes ${names.join(' and ')}`;
+  }
+  if (typeof d.minus !== 'number' && S.badElectrodes.has(electrodeKeyForSignal(d.plus))) {
+    return `Clear the bad mark from ${signalUseName(d.plus)}`;
   }
   return `Clear the bad mark from ${shown(label)}`;
 }
@@ -804,9 +843,10 @@ function setChannelBad(index: number, bad: boolean) {
   updateSpecChannelBadMarks();
   if (bad) announceRowChange(`${shown(d.label)} marked bad.`);
   else {
+    const localName = typeof d.minus === 'number' ? shown(d.label) : signalUseName(d.plus);
     const message = inheritedBefore.length
-      ? `Cleared the bad mark on electrode ${inheritedBefore.join(' and ')}.`
-      : `Cleared the bad mark from ${shown(d.label)}.`;
+      ? `Cleared the bad mark from electrode ${inheritedBefore.join(' and ')}.`
+      : `Cleared the bad mark from ${localName}.`;
     announceRowChange(message);
     showToast(message);
   }
@@ -1102,12 +1142,15 @@ function renderLabels() {
         setActiveChannelRow(next, true);
         showRowTools(next);
       } else if (e.key === '+' || e.key === '=') {
+        ensureChannelRowVisible(i);
         stepChannelScale(i, true);
         showRowTools(i);
       } else if (e.key === '-' || e.key === '_') {
+        ensureChannelRowVisible(i);
         stepChannelScale(i, false);
         showRowTools(i);
       } else if (e.key === 'b' || e.key === 'B') {
+        ensureChannelRowVisible(i);
         setChannelBad(i, !isBadAt(i));
         showRowTools(i);
       } else if (e.key === 'Escape') {
@@ -1179,33 +1222,26 @@ function renderLabels() {
   syncLabelScroll();
 }
 
-// Several small writes can land before their scroll events. Keep each recent written position, not only the last,
-// so a late echo never writes an old position backwards. A real user scroll almost always lands on a new position;
-// if one frame coincides, the next movement is still followed.
-const rowScrollEcho = new WeakMap<Element, Map<number, number>>();
-const ROW_SCROLL_ECHO_MS = 500;
+// Keep exactly one unconsumed write for each scroller. A write is never a valid reason to ignore input half a
+// second later: the next event takes the pending value away, exact echo or not, and a different position is real input.
+const rowScrollPending = new WeakMap<Element, number>();
 function writeRowScroll(to: HTMLElement, value: number) {
   if (to.scrollTop === value) return;
   to.scrollTop = value;
-  let writes = rowScrollEcho.get(to);
-  if (!writes) {
-    writes = new Map();
-    rowScrollEcho.set(to, writes);
-  }
-  writes.set(to.scrollTop, performance.now() + ROW_SCROLL_ECHO_MS);
+  rowScrollPending.set(to, to.scrollTop);
 }
 
-/** One scroller follows the other, but the event caused by our own write is only an echo and is ignored. */
+/** One scroller follows the other. Only the exact first event produced by our own latest write is an echo. */
 function followRowScroll(from: HTMLElement, to: HTMLElement) {
-  const now = performance.now();
-  const writes = rowScrollEcho.get(from);
-  let own = false;
-  if (writes) {
-    for (const [position, until] of writes) if (until < now) writes.delete(position);
-    own = (writes.get(from.scrollTop) ?? 0) >= now;
-    if (!writes.size) rowScrollEcho.delete(from);
+  const pending = rowScrollPending.get(from);
+  if (pending !== undefined) {
+    rowScrollPending.delete(from);
+    if (from.scrollTop === pending) {
+      positionRowTools();
+      return;
+    }
   }
-  if (!own) writeRowScroll(to, from.scrollTop);
+  writeRowScroll(to, from.scrollTop);
   positionRowTools();
 }
 
@@ -1392,6 +1428,16 @@ function settingFacts(duration: number, speed: number | null) {
   ];
 }
 
+function adjustedRowScaleDetails() {
+  return S.channels.flatMap((c, i) => {
+    const key = channelKeyAt(i);
+    const gain = key ? S.channelGain.get(key) : undefined;
+    if (!gain || gain === 1) return [];
+    const scale = `${fmtScale(displayedBarScale(S.scales[i] || 1, S.gain, gain))} ${unitOf(c.unit)}`.trim();
+    return [`#${i + 1} ${shown(c.label)} ${scale}`];
+  });
+}
+
 function figureFacts() {
   refreshWindowFact();
   const facts = [...S.winFacts];
@@ -1404,7 +1450,11 @@ function figureFacts() {
     facts.push({ label: 'Gain', value: gainText() });
   }
   const adjustedRows = currentAdjustedCount();
-  if (adjustedRows) facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
+  if (adjustedRows) {
+    facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
+    const changed = adjustedRowScaleDetails().join(', ');
+    if (changed) facts.push({ label: 'Row scales changed', value: changed });
+  }
   const badRows = currentBadCount();
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked` });
   if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
