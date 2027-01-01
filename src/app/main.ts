@@ -1622,59 +1622,24 @@ function goTo(t: number) {
   requestWindow();
 }
 
-/** Page points after a clock correction, or null when the stages are still on their written times. */
-function movedPagePoints() {
-  if (!S.hyp) return null;
-  const moved = S.annotations.some((a) => stageOf(a.text) !== null && a.writtenOnset !== undefined && a.writtenOnset !== a.onset);
-  if (!moved) return null;
-  const found = new Set<number>();
-  const end = S.info?.duration ?? 0;
-  for (const epoch of S.hyp.epochs) {
-    if (!Number.isFinite(epoch.onset)) continue;
-    if (epoch.onset < end) found.add(epoch.onset);
-    const duration = Number.isFinite(epoch.duration) ? epoch.duration : 30;
-    for (let k = 1; duration - k * 30 >= 15 - 1e-9 && epoch.onset + k * 30 < end; k++) found.add(epoch.onset + k * 30);
-  }
-  const points = [...found].sort((a, b) => a - b);
-  return points.length ? points : null;
-}
-
-function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
-  let best: number | null = null;
-  for (const start of starts) {
-    if (start < lo || start > hi) continue;
-    if (best === null || Math.abs(start - t) < Math.abs(best - t)) best = start;
+/**
+ * With the 30 s epoch grid, whole-page moves and jumps land on written epochs; fine scrolling does not snap.
+ * When the clock correction moves those epochs, their signal times come with the file information.
+ */
+function snapped(t: number) {
+  if (S.grid !== 30 || S.span % 30 !== 0) return t;
+  const points = S.info?.pagePoints;
+  if (!points || points.length === 0) return Math.round(t / 30) * 30;
+  let best = points[0];
+  for (const point of points) {
+    if (Math.abs(point - t) < Math.abs(best - t)) best = point;
   }
   return best;
 }
 
-/**
- * With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap.
- * Moved stages give their starts and 30 s points inside long stages. An overview click uses one only within 15 s.
- * From a page point a whole-page turn uses the farthest point at least half a page away and at most 0.3 s beyond
- * a full turn. From anywhere else it uses the point nearest the full turn when that point is within 15 s.
- */
-function snapped(t: number, dir = 0) {
-  if (S.grid !== 30 || S.span % 30 !== 0) return t;
-  const points = movedPagePoints();
-  if (!points) return Math.round(t / 30) * 30;
-  if (!dir) {
-    const nearest = nearestIn(points, t);
-    return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
-  }
-  const onPoint = points.some((point) => Math.abs(point - S.start) <= 1e-6);
-  if (onPoint) {
-    const near = S.start + dir * S.span / 2;
-    const far = S.start + dir * (S.span + 0.3 + 1e-9);
-    return nearestIn(points, far, Math.min(near, far), Math.max(near, far)) ?? t;
-  }
-  const nearest = nearestIn(points, t);
-  return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
-}
-
 function page(dir: number, fraction = 1) {
   const t = S.start + dir * S.span * fraction;
-  goTo(fraction === 1 ? snapped(t, dir) : t);
+  goTo(fraction === 1 ? snapped(t) : t);
 }
 
 /* ---------------- toasts and busy ---------------- */

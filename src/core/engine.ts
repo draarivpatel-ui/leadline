@@ -56,6 +56,8 @@ export interface RecordingInfo {
   segments: Segment[];
   montages: MontageInfo[];
   annotationCount: number;
+  /** Written 30 s page starts on the signal clock when the clock correction moves them, otherwise null. */
+  pagePoints: number[] | null;
   /** True when the header has the narrow BioSemi Status layout Leadline can decode. */
   hasBioSemiStatus: boolean;
   warnings: string[];
@@ -258,6 +260,7 @@ export class Engine {
   private extra: AnnotationItem[] = [];
   private triggers: AnnotationItem[] = [];
   private chains = new Map<string, Chain>();
+  private pagesCache: number[] | null | undefined;
 
   private constructor(rec: EdfRecording, name: string) {
     this.rec = rec;
@@ -281,6 +284,29 @@ export class Engine {
     return new Engine(rec, name);
   }
 
+  /** The written 30 s grid on the signal clock, or null when the correction is below one microsecond everywhere. */
+  private pagePoints(): number[] | null {
+    if (this.pagesCache !== undefined) return this.pagesCache;
+    const rec = this.rec;
+    if (!rec.header.isPlus || rec.recordOnsets.length === 0) return (this.pagesCache = null);
+    const dur = rec.header.recordDuration;
+    const writtenEnd = rec.recordOnsets[rec.recordOnsets.length - 1] + dur;
+    let moved = false;
+    const movedAt = (written: number) => Math.abs(rec.signalTime(written) - written) > 1e-6;
+    for (const onset of rec.recordOnsets) {
+      if (movedAt(onset)) {
+        moved = true;
+        break;
+      }
+    }
+    if (!moved) moved = movedAt(writtenEnd);
+    if (!moved) return (this.pagesCache = null);
+    const lastK = Math.floor(writtenEnd / 30) + 1;
+    const points: number[] = [];
+    for (let k = 0; k <= lastK; k++) points.push(rec.signalTime(k * 30));
+    return (this.pagesCache = points);
+  }
+
   info(): RecordingInfo {
     const h = this.rec.header;
     const s = h.start;
@@ -300,6 +326,7 @@ export class Engine {
       segments: this.rec.segments,
       montages: this.montages.map((m) => ({ id: m.id, name: m.name, count: m.derivations.length, note: m.note })),
       annotationCount: this.rec.annotations.length + this.extra.length + this.triggers.length,
+      pagePoints: this.pagePoints(),
       hasBioSemiStatus: biosemiStatusSignal(h) !== null,
       warnings: this.rec.warnings,
     };
