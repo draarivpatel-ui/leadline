@@ -42,7 +42,7 @@ function wantsCapture(combo, state) {
 }
 
 const settle = async (page) => {
-  await page.evaluate(() => window.__leadline?.whenIdle?.());
+  await page.evaluate(() => window.__leadline?.state?.info ? window.__leadline.whenIdle() : null);
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 };
 const ready = async (page) => {
