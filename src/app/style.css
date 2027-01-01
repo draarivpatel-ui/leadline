@@ -1497,9 +1497,6 @@ body.text-enlarged .controls .field:has(> #montage) select {
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
   }
 
-  body:has(.viewer:not(.panel-hidden)) .chart {
-    visibility: hidden;
-  }
   .row-label {
     padding: 0 6px 0 8px;
   }

@@ -946,7 +946,6 @@ function layout() {
   labels.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-enlarged', textScale > 1.01);
   renderLabels();
-  scheduleSheetInteraction();
   draw();
 }
 
@@ -2710,51 +2709,13 @@ $('settings-toggle').addEventListener('click', () => {
   requestAnimationFrame(onResize);
 });
 
-const sheetCandidateSelector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]';
-const sheetCovered: HTMLElement[] = [];
-let sheetInteractionFrame = 0;
-
-/** Controls whose working point is under the bottom sheet are unreachable there, so they leave the tab order until the sheet closes or moves. */
-function updateSheetInteraction() {
-  for (const el of sheetCovered) el.inert = false;
-  sheetCovered.length = 0;
-  const panel = $('panel');
-  const sheetOpen = !viewer.hidden && !viewer.classList.contains('panel-hidden') && getComputedStyle(panel).position === 'fixed';
-  if (!sheetOpen) return;
-  for (const el of document.querySelectorAll<HTMLElement>(sheetCandidateSelector)) {
-    if (panel.contains(el)) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width < 1 || r.height < 1) continue;
-    const x = r.left + r.width / 2;
-    const y = r.top + r.height / 2;
-    if (x < 0 || x >= window.innerWidth || y < 0 || y >= window.innerHeight) continue;
-    const hit = document.elementFromPoint(x, y);
-    if (hit && hit !== el && !el.contains(hit) && panel.contains(hit)) {
-      el.inert = true;
-      sheetCovered.push(el);
-    }
-  }
-}
-function scheduleSheetInteraction() {
-  if (sheetInteractionFrame) return;
-  sheetInteractionFrame = window.requestAnimationFrame(() => {
-    sheetInteractionFrame = 0;
-    updateSheetInteraction();
-  });
-}
-
 function setPanel(open: boolean) {
   viewer.classList.toggle('panel-hidden', !open);
   $('panel-open').setAttribute('aria-pressed', String(open));
-  scheduleSheetInteraction();
   requestAnimationFrame(onResize);
 }
 $('panel-close').addEventListener('click', () => setPanel(false));
-$('panel-open').addEventListener('click', () => {
-  const open = viewer.classList.contains('panel-hidden');
-  setPanel(open);
-  if (open && getComputedStyle($('panel')).position === 'fixed') $('panel-close').focus();
-});
+$('panel-open').addEventListener('click', () => setPanel(viewer.classList.contains('panel-hidden')));
 if (window.matchMedia('(max-width: 47.5em)').matches) setPanel(false);
 
 for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-power', 'pane-power'], ['tab-file', 'pane-file']] as const) {
@@ -2884,7 +2845,6 @@ depthCanvas.addEventListener('keydown', (e) => {
 
 /* ---------------- drag and drop ---------------- */
 let dragDepth = 0;
-window.addEventListener('scroll', scheduleSheetInteraction, { passive: true });
 window.addEventListener('dragenter', (e) => {
   if (!e.dataTransfer?.types.includes('Files')) return;
   dragDepth++;
@@ -2911,7 +2871,6 @@ function updateControlWrap() {
   const crowded = controls.scrollWidth > controls.clientWidth + 1 || barEl.scrollWidth > barEl.clientWidth + 1;
   barEl.classList.toggle('text-crowded', crowded);
   placeMenu();
-  scheduleSheetInteraction();
 }
 if ('ResizeObserver' in window) {
   const controlSizes = new ResizeObserver(updateControlWrap);
