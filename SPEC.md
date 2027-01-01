@@ -301,8 +301,9 @@ removes every per-row multiplier at once while the shared gain still applies. Re
 and choosing a montage each end a mouse drag or waiting touch tap immediately. Scale changes are announced in a polite
 live region, and choosing a replacement file or montage drops a waiting announcement and empties that region. Because
 the page otherwise keeps no view state after a reload, these multipliers are session-only and are not written to storage or uploaded. The saved
-picture keeps its count of adjusted rows and adds a facts entry naming each adjusted row by row number, channel name
-and resulting scale-bar value, because a live cursor value can replace the scale in a short row. In a crowded short
+picture keeps its count of adjusted rows and adds a facts entry naming adjusted rows by row number, channel name
+and resulting scale-bar value, because a live cursor value can replace the scale in a short row. Long adjusted and
+bad-row lists show their first three rows and then count the rest rather than cutting them silently. In a crowded short
 row the channel name and scale bar are kept first; the tag disappears before the value, and the value before the
 name. The exported picture uses the same laid-out row. If the row that prints a shared scale hides it, the next row
 in that run prints it instead; if no row in the run can print it, the facts line names that scale once. A changed
@@ -341,8 +342,7 @@ spoken in the live region and shown as a toast. A channel without an electrode i
 bad` in its tooltip and clears by its signal name, with the signal number added when the same free-form label appears
 more than once. A bipolar pair marked as a pair clears by the pair name. If the row has more than one reason, one
 clear action removes every reason on that row. Row counts in panels count the displayed rows that are bad for either reason. Exported facts count them and name
-the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`; long lists show the first three rows and
-then count the rest rather than cutting them silently. The spectrogram picker and exported fact name a bad selected
+the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`. The spectrogram picker and exported fact name a bad selected
 spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
 so; when a selected Power channel becomes bad it is not replaced by an automatic selection, and clearing one channel
 after every usable channel was bad leaves the picker empty until the user chooses it.
