@@ -19,6 +19,7 @@ class Control extends EventTarget {
   textContent = '';
   title = '';
   hidden = false;
+  fragment = false;
   files: File[] = [];
   clientWidth = 600;
   clientHeight = 100;
@@ -27,7 +28,7 @@ class Control extends EventTarget {
   set innerHTML(_: string) { this.options = []; }
   style = {};
   classList = { add() {}, remove() {}, toggle() {} };
-  append(...items: Control[]) { this.options.push(...items); }
+  append(...items: Control[]) { for (const item of items) this.options.push(...(item.fragment ? item.options : [item])); }
   setAttribute() {}
   removeAttribute() {}
   closest(selector: string) { return selector === 'label' ? this : null; }
@@ -51,7 +52,7 @@ async function viewer() {
   const page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), setTimeout });
   vi.stubGlobal('window', page);
   vi.stubGlobal('document', Object.assign(new Control(), {
-    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(), createDocumentFragment: () => new Control(),
+    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(), createDocumentFragment: () => Object.assign(new Control(), { fragment: true }),
     fonts: { ready: Promise.resolve(), load: async () => [] }, baseURI: 'https://example.org/',
   }));
   vi.stubGlobal('Worker', EventTarget);
