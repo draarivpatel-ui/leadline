@@ -1300,7 +1300,7 @@ function syncLabelScroll() {
   positionRowTools();
 }
 
-function fitCompactRow(row: HTMLElement) {
+function fitCompactRow(row: HTMLElement, keepChangedScale = false) {
   const name = row.querySelector<HTMLElement>('.name')!;
   const bar = row.querySelector<HTMLElement>('.scalebar')!;
   const val = row.querySelector<HTMLElement>('.val')!;
@@ -1311,7 +1311,7 @@ function fitCompactRow(row: HTMLElement) {
     delete row.dataset.compactFit;
     return;
   }
-  const fitKey = [row.clientWidth, name.textContent, val.textContent, tag.textContent].join('\u001f');
+  const fitKey = [row.clientWidth, keepChangedScale, name.textContent, val.textContent, tag.textContent].join('\u001f');
   if (row.dataset.compactFit === fitKey) return;
   row.dataset.compactFit = fitKey;
   val.hidden = false;
@@ -1326,7 +1326,7 @@ function fitCompactRow(row: HTMLElement) {
   for (const part of [tag, val]) {
     if (!crowded()) break;
     if (!part.textContent) continue;
-    if (part === val && squeezed(name) && !squeezed(val) && !squeezed(tag) && !barOutside() && name.textContent!.length > 6) break;
+    if (part === val && keepChangedScale && squeezed(name) && !squeezed(val) && !squeezed(tag) && !barOutside() && name.textContent!.length > 6) break;
     part.hidden = true;
   }
 }
@@ -1366,7 +1366,7 @@ function updateLabelValues() {
       const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale || !!prevValue?.hidden;
       el.textContent = row.classList.contains('tall') || (!first && rowGain === 1) ? '' : scaleText;
       row.classList.remove('hot');
-      fitCompactRow(row);
+      fitCompactRow(row, rowGain !== 1);
       return;
     }
     const t = view.start + (S.cursorX / tracesWrap.clientWidth) * view.duration;
@@ -1380,7 +1380,7 @@ function updateLabelValues() {
     }
     el.textContent = fmtVal(v, unitOf(c.unit));
     row.classList.add('hot');
-    fitCompactRow(row);
+    fitCompactRow(row, rowGain !== 1);
   });
 }
 
