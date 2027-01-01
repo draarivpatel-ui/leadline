@@ -186,6 +186,8 @@ let selection = 0;
 let openQueue = Promise.resolve();
 function openFiles(files: File[], allowTruncated = false) {
   if (files.length === 0) return;
+  cancelChannelGestures();
+  clearRowAnnouncement();
   const ticket = ++selection;
   opening++;
   // The worker owns one recording. Finish its companion files and page setup before replacing it.
@@ -442,6 +444,8 @@ async function applyFilters(redraw = true) {
 }
 
 async function applyMontage() {
+  cancelChannelGestures();
+  clearRowAnnouncement();
   const id = $<HTMLSelectElement>('montage').value as 'referential' | 'bipolar' | 'average';
   invalidatePower();
   settingsChanged();
