@@ -250,7 +250,7 @@ try {
   await context.close();
 
   // The first whole-recording clock label stays centred on the first tick; the phone x follows the wider readable label margin.
-  for (const [width, expectedX] of [[390, 97.95], [1440, 114.02]]) {
+  for (const [width, expectedX] of [[390, 85.95], [1440, 114.02]]) {
     const motorContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const motor = await motorContext.newPage();
     await motor.goto('http://127.0.0.1:5193/');

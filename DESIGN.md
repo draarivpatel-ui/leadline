@@ -124,7 +124,7 @@ spacing:
   "16": "16px"
   bar-h: "56px"
   labels-w: "8.5rem"
-  labels-w-phone: "7rem"
+  labels-w-phone: "6.25rem"
   panel-w: "280px"
   panel-w-narrow: "248px"
   row-min: "18px times the root text scale"
@@ -320,7 +320,7 @@ The viewer is one fixed screen with no page scroll: a top bar, a work area and a
 
 **The Edge Furniture Rule.** The recording is the interface: traces get the space, controls stay at the edge on land.
 
-Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 7rem, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
+Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 6.25rem, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
 
 Spacing steps in use: 2, 4, 6, 8, 10, 12, 14 and 16px; the start card is the one roomy surface (36px padding, 22 to 26px between blocks).
 
