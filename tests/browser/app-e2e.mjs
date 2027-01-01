@@ -951,35 +951,44 @@ try {
     await ready(overview);
     const clock = writtenClock({ seconds, ppm, rate: 16 });
     const bad = [];
-    for (const part of [0.32, 0.56, 0.88]) {
+    for (const span of [30, 60, 300]) {
+      await overview.selectOption('#span', String(span));
+      await ready(overview);
+      await settle(overview);
+      for (const part of [0.32, 0.56, 0.88]) {
+        await overview.evaluate((start) => window.__leadline.goTo(start), part < 0.5 ? seconds - span : 0);
+        await settle(overview);
+        const box = await overview.evaluate(() => {
+          const r = document.getElementById('depth').getBoundingClientRect();
+          return { left: r.left, top: r.top, width: r.width, height: r.height };
+        });
+        const x = box.left + box.width * part;
+        const y = box.top + box.height / 2;
+        const raw = part * seconds - span / 2;
+        const expected = clock.clamp(clock.snap(raw, span, true), span);
+        await overview.mouse.click(x, y);
+        await ready(overview);
+        await settle(overview);
+        const after = await overview.evaluate(() => window.__leadline.state.start);
+        if (Math.abs(after - expected) > 1e-6) bad.push({ action: `click ${part} at ${span}`, after, expected });
+      }
+      await overview.evaluate((start) => window.__leadline.goTo(start), seconds - span);
+      await settle(overview);
       const box = await overview.evaluate(() => {
         const r = document.getElementById('depth').getBoundingClientRect();
         return { left: r.left, top: r.top, width: r.width, height: r.height };
       });
-      const x = box.left + box.width * part;
       const y = box.top + box.height / 2;
-      const raw = part * seconds - 15;
-      const expected = clock.clamp(clock.snap(raw, 30, true), 30);
-      await overview.mouse.click(x, y);
+      await overview.mouse.move(box.left + box.width * 0.1, y);
+      await overview.mouse.down();
+      await overview.mouse.move(box.left + box.width * 0.31, y);
+      await overview.mouse.up();
       await ready(overview);
       await settle(overview);
-      const after = await overview.evaluate(() => window.__leadline.state.start);
-      if (Math.abs(after - expected) > 1e-6) bad.push({ action: `click ${part}`, after, expected });
+      const dragAfter = await overview.evaluate(() => window.__leadline.state.start);
+      const dragExpected = clock.clamp(clock.snap(0.31 * seconds - span / 2, span, true), span);
+      if (Math.abs(dragAfter - dragExpected) > 1e-6) bad.push({ action: `drag at ${span}`, after: dragAfter, expected: dragExpected });
     }
-    const box = await overview.evaluate(() => {
-      const r = document.getElementById('depth').getBoundingClientRect();
-      return { left: r.left, top: r.top, width: r.width, height: r.height };
-    });
-    const y = box.top + box.height / 2;
-    await overview.mouse.move(box.left + box.width * 0.1, y);
-    await overview.mouse.down();
-    await overview.mouse.move(box.left + box.width * 0.31, y);
-    await overview.mouse.up();
-    await ready(overview);
-    await settle(overview);
-    const dragAfter = await overview.evaluate(() => window.__leadline.state.start);
-    const dragExpected = clock.clamp(clock.snap(0.31 * seconds - 15, 30, true), 30);
-    if (Math.abs(dragAfter - dragExpected) > 1e-6) bad.push({ action: 'drag', after: dragAfter, expected: dragExpected });
     check(
       'overview clicks and drags use written page points on the signal clock',
       bad.length === 0,
