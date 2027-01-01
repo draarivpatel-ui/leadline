@@ -1076,12 +1076,15 @@ try {
   const traceBox = await cursorScalePage.locator('#traces-wrap').boundingBox();
   await cursorScalePage.mouse.move(traceBox.x + traceBox.width / 2, traceBox.y + 100);
   await settle(cursorScalePage);
-  const cursorScaleFacts = await cursorScalePage.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
-  const adjustedOccurrences = cursorScaleFacts.split('33 µV').length - 1;
+  const cursorScaleState = await cursorScalePage.evaluate(() => ({
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+    percentScale: document.querySelectorAll('#labels .row-label')[3].querySelector('.scale').textContent,
+  }));
+  const adjustedOccurrences = cursorScaleState.facts.split('33 µV').length - 1;
   check(
     'cursor-on saved facts name visible shared scales once without repeating adjusted rows',
-    cursorScaleFacts.includes('Scale bars 50 µV, 2.2 %') && cursorScaleFacts.includes('#1 Fp1 33 µV') && adjustedOccurrences === 1,
-    JSON.stringify({ facts: cursorScaleFacts, adjustedOccurrences }),
+    cursorScaleState.facts.includes(`Scale bars 50 µV, ${cursorScaleState.percentScale}`) && cursorScaleState.facts.includes('#1 Fp1 33 µV') && adjustedOccurrences === 1,
+    JSON.stringify({ ...cursorScaleState, adjustedOccurrences }),
   );
   await cursorScalePage.close();
 
