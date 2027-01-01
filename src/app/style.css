@@ -930,18 +930,6 @@ body.text-enlarged .controls {
   padding-left: 6px;
 }
 
-body.text-enlarged .local {
-  max-width: none;
-}
-
-body.text-enlarged .proof-long {
-  display: none;
-}
-
-body.text-enlarged .proof-short {
-  display: inline;
-}
-
 body.text-enlarged .facts {
   grid-template-columns: minmax(0, 1fr);
   gap: 2px 0;
