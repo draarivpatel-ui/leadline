@@ -186,6 +186,25 @@ describe('A and B stretch band power', () => {
     expect(short.bands.every((b) => !Number.isFinite(b.relative))).toBe(true);
   });
 
+  it('splits a filtered run at one infinite sample and counts touching Welch frames as gaps', async () => {
+    const fs = 128;
+    const records = digitalSine(20, fs, 20, 10);
+    records[10][0] = 32767;
+    const signal = { ...eegSignal(fs, records), label: 'EEG Cz', pmin: '-7E38', pmax: '7E38' };
+    const e = await Engine.open(synthSource({ recordCount: 20, records: 20, signals: [signal] }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+    const [raw] = (await e.readWindow({ start: 0, duration: 20, width: 4096, derivations: [0] })).channels;
+    expect(raw.data.filter(Number.isFinite)).toHaveLength(2559);
+    e.setSettings({ filters: { highpass: 1, lowpass: 35, notch: 0, order: 2 } });
+    const [filtered] = (await e.readWindow({ start: 0, duration: 20, width: 4096, derivations: [0] })).channels;
+    expect(Number.isFinite(filtered.data[128])).toBe(true);
+    expect(Number.isFinite(filtered.data[2304])).toBe(true);
+    const zone = { start: 0, duration: 20 };
+    const z = (await e.bandPower({ derivations: [0], zones: [zone, zone], filtered: true })).channels[0].zones[0];
+    expect(z.gappedFrames).toBe(2);
+    expect(z.validFrames + z.settlingFrames).toBe(7);
+  });
+
   it('leaves Welch segments touching a discontinuous-file gap out and counts the gap', async () => {
     const fs = 100;
     const seconds = 24;
