@@ -112,7 +112,9 @@ half a sample shorter than the shift keeps its written length.
 
 The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause
 while that pause is more than half a sample shorter than a forward clock shift before it. After a pause at least that
-long, or shorter by no more than half a sample, the next run starts at its written time, so the pause is never negative and no sample is hidden. A backward clock shift does not consume
+long, or shorter by no more than half a sample, the next run starts at its written time or the end of the preceding run,
+whichever is later. The difference from the written time is never more than half a sample, so the pause is never negative
+and no sample is hidden. A backward clock shift does not consume
 the pause and is carried forward. Within a run, records follow one another at
 the header rate. Each signal uses the sample grid of the run at the window start, even when a filter reads an
 earlier margin. Only run starts are rounded to this grid, by at most half a sample of that signal. Subsequent
