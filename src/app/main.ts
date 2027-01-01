@@ -1633,6 +1633,7 @@ function snapped(t: number) {
   let best = points[0];
   for (const point of points) {
     if (Math.abs(point - t) < Math.abs(best - t)) best = point;
+    else if (Math.abs(point - t) === Math.abs(best - t) && point > best) best = point;
   }
   return best;
 }
