@@ -941,6 +941,7 @@ function layout() {
   labels.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-facts-stack', textScale > 1.5);
+  document.body.classList.toggle('text-facts-stack-mid', textScale > 1.49);
   const n = Math.max(1, S.channels.length);
   const avail = tracesWrap.clientHeight;
   const natural = Math.floor(avail / n);

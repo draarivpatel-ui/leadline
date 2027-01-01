@@ -897,7 +897,7 @@ body.text-enlarged .panel-close {
   flex: none;
 }
 
-@media (min-width: 761px) {
+@media (min-width: 761px) and (max-width: 1180px) {
   body.text-enlarged .controls .field:has(> #montage) {
     flex: 0 1 auto;
     min-width: min(6rem, 10vw);
@@ -945,7 +945,18 @@ body.text-enlarged .field select {
   }
 }
 
-@media (min-width: 761px) {
+@media (min-width: 761px) and (max-width: 1180px) {
+  body.text-enlarged.text-facts-stack-mid .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  body.text-enlarged.text-facts-stack-mid .facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+@media (min-width: 1181px) {
   body.text-enlarged.text-facts-stack .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 0;
