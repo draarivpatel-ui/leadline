@@ -45,16 +45,16 @@ async function newPage(viewport, scale = 1, touch = false, initScript = null) {
 }
 
 /** A plain EDF. The default is one minute with three EEG rows and one slow oximetry row; the wide form adds BioSemi rows. */
-function channelEdf(count = 4, records = 60) {
+function channelEdf(count = 4, records = 60, labelFor = null) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const first = [
-    { label: 'Fp1', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 0 },
-    { label: 'F3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 1 },
-    { label: 'C3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 2 },
-    { label: 'SpO2', unit: '%', spr: 10, pmin: 0, pmax: 100, phase: 3, slow: true },
+    { label: labelFor?.(0) ?? 'Fp1', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 0 },
+    { label: labelFor?.(1) ?? 'F3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 1 },
+    { label: labelFor?.(2) ?? 'C3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 2 },
+    { label: labelFor?.(3) ?? 'SpO2', unit: '%', spr: 10, pmin: 0, pmax: 100, phase: 3, slow: true },
   ];
   const signals = [...first];
-  for (let index = signals.length; index < count; index++) signals.push({ label: `A${index + 1}`, unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: index });
+  for (let index = signals.length; index < count; index++) signals.push({ label: labelFor?.(index) ?? `A${index + 1}`, unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: index });
   signals.length = count;
   const n = signals.length;
   const head =
@@ -94,6 +94,13 @@ async function openGenerated(page) {
 
 async function openGenerated64(page) {
   await page.setInputFiles('#file-input', { name: 'channels64.edf', mimeType: 'application/octet-stream', buffer: channelEdf(64, 5) });
+  await ready(page);
+  await settle(page);
+}
+
+async function openGeneratedLong17(page) {
+  const labelFor = (index) => `EEG Fp${String(index + 1).padStart(2, '0')}-REF`;
+  await page.setInputFiles('#file-input', { name: 'channels-long17.edf', mimeType: 'application/octet-stream', buffer: channelEdf(17, 5, labelFor) });
   await ready(page);
   await settle(page);
 }
@@ -443,8 +450,8 @@ try {
   const oneRestored = await rowState(allBadPage);
   check(
     'clearing one of several bad rows does not select it in Power',
-    allBad.powerOptions.length === 0 && oneRestored.powerOptions.join() === 'F3' && oneRestored.powerSelected.length === 0,
-    JSON.stringify({ allBadOptions: allBad.powerOptions, restored: oneRestored.powerOptions, selected: oneRestored.powerSelected }),
+    allBad.powerOptions.length === 0 && oneRestored.powerOptions.join() === 'F3' && oneRestored.powerSelected.length === 0 && !oneRestored.powerEmptyHidden && oneRestored.powerEmpty === 'Choose a channel.',
+    JSON.stringify({ allBadOptions: allBad.powerOptions, restored: oneRestored.powerOptions, selected: oneRestored.powerSelected, empty: oneRestored.powerEmpty, emptyHidden: oneRestored.powerEmptyHidden }),
   );
   await allBadPage.close();
   await polishPage.selectOption('#sensitivity', '7');
@@ -495,6 +502,29 @@ try {
     JSON.stringify(wobble),
   );
   await wobblePage.close();
+
+  // A zero-button move ends a mouse drag instead of scaling the row while only hovering.
+  const dragEndPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(dragEndPage);
+  await dragEndPage.evaluate(() => {
+    window.downPointerId = 0;
+    document.getElementById('labels').addEventListener('pointerdown', (e) => { window.downPointerId = e.pointerId; }, { once: true, capture: true });
+  });
+  const dragEndBox = await dragEndPage.locator('#labels .row-label').nth(0).boundingBox();
+  const dx = dragEndBox.x + 12;
+  const dy = dragEndBox.y + dragEndBox.height / 2;
+  await dragEndPage.mouse.move(dx, dy);
+  await dragEndPage.mouse.down();
+  const pointerId = await dragEndPage.evaluate(() => window.downPointerId);
+  await dragEndPage.evaluate(({ pointerId, x, y }) => {
+    document.getElementById('labels').dispatchEvent(new PointerEvent('pointermove', { pointerId, clientX: x, clientY: y - 30, buttons: 0, bubbles: true }));
+  }, { pointerId, x: dx, y: dy });
+  await dragEndPage.mouse.move(dx, dy - 44, { steps: 2 });
+  await dragEndPage.mouse.up();
+  await settle(dragEndPage);
+  const dragEndGains = await dragEndPage.evaluate(() => [...window.__leadline.state.channelGain.values()]);
+  check('a mouse drag ends when no button is down', dragEndGains.length === 0, JSON.stringify({ pointerId, dragEndGains }));
+  await dragEndPage.close();
 
   // Reset ends a mouse drag that is still captured, so the next held-pointer movement cannot restore the multiplier.
   const resetDragPage = await newPage({ width: 1440, height: 900 });
@@ -915,6 +945,67 @@ try {
   check('scrolled touch checks made no page errors', touch64.errors.length === 0, touch64.errors.join(' | '));
   await touch64.close();
 
+  // Long clinical-style names: when the first row of a scale run cannot print its scale, the next row takes over.
+  const longPage = await newPage({ width: 1440, height: 900 });
+  await openGeneratedLong17(longPage);
+  await longPage.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await longPage.keyboard.press('b');
+  await settle(longPage);
+  const longBad = await longPage.evaluate(() => {
+    const rows = [...document.querySelectorAll('#labels .row-label')].slice(0, 3).map((row) => {
+      const q = (selector) => row.querySelector(selector);
+      return { name: q('.name').textContent, scale: q('.scale').textContent, value: q('.val').textContent, valueHidden: q('.val').hidden, tagHidden: q('.tag').hidden, compact: row.classList.contains('compact') };
+    });
+    return { rows, facts: window.__leadline.makeFigure().figureFacts ?? '', rowHeight: document.querySelector('#labels .row-label').getBoundingClientRect().height };
+  });
+  const longScale = longBad.rows[0].scale;
+  check(
+    'a hidden long-row scale moves to the next row and the bad fact names its row',
+    longBad.rows[0].valueHidden && !longBad.rows[1].valueHidden && longBad.rows[1].value === longScale && longBad.facts.includes(`Bad channels 1 marked: #1 ${longBad.rows[0].name}`),
+    JSON.stringify(longBad),
+  );
+
+  // If every crowded row in the run has to hide the number, the exported facts still say that scale once.
+  for (let index = 1; index < 17; index++) {
+    await longPage.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
+    await longPage.keyboard.press('b');
+  }
+  await longPage.evaluate(() => { document.documentElement.style.setProperty('--labels-w', '5rem'); });
+  await settle(longPage);
+  const allCrowded = await longPage.evaluate(() => {
+    const rows = [...document.querySelectorAll('#labels .row-label')].map((row) => {
+      const q = (selector) => row.querySelector(selector);
+      return { scale: q('.scale').textContent, value: q('.val').textContent, hidden: q('.val').hidden };
+    });
+    const facts = window.__leadline.makeFigure().figureFacts ?? '';
+    return { rows, facts, visibleScales: rows.filter((row) => !row.hidden && row.value === row.scale).length };
+  });
+  check(
+    'an entirely crowded scale run still names its scale once in the exported facts',
+    allCrowded.visibleScales === 0 && allCrowded.facts.includes(`Scale bar ${longScale}`) && allCrowded.facts.indexOf(`Scale bar ${longScale}`) === allCrowded.facts.lastIndexOf(`Scale bar ${longScale}`) && allCrowded.facts.includes('Bad channels 17 marked:') && allCrowded.facts.includes('and 14 more'),
+    JSON.stringify({ visibleScales: allCrowded.visibleScales, facts: allCrowded.facts, first: allCrowded.rows[0] }),
+  );
+  await longPage.close();
+
+  // A long name may ellipsize so a changed row still prints its own changed number.
+  const longScalePage = await newPage({ width: 1440, height: 900 });
+  await openGeneratedLong17(longScalePage);
+  await longScalePage.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await longScalePage.keyboard.press('+');
+  await settle(longScalePage);
+  const longChanged = await longScalePage.locator('#labels .row-label').nth(0).evaluate((row) => {
+    const q = (selector) => row.querySelector(selector);
+    const name = q('.name');
+    const value = q('.val');
+    return { name: name.textContent, nameWidth: name.clientWidth, nameFull: name.scrollWidth, value: value.textContent, valueHidden: value.hidden, valueWidth: value.clientWidth, valueFull: value.scrollWidth, compact: row.classList.contains('compact') };
+  });
+  check(
+    'a changed long-name row keeps its scale number beside an ellipsized name',
+    !longChanged.valueHidden && longChanged.valueWidth + 1 >= longChanged.valueFull && longChanged.value.length > 0 && longChanged.nameWidth + 1 < longChanged.nameFull,
+    JSON.stringify(longChanged),
+  );
+  await longScalePage.close();
+
   // Dense short rows keep the whole short name first, then the value, tag and bar, on screen and in the picture.
   const densePhone = await newPage({ width: 390, height: 844 }, 1, true);
   await openGenerated64(densePhone);
@@ -958,6 +1049,19 @@ try {
       JSON.stringify({ dense, factRow, namePrinted: texts.includes(dense.name) }),
     );
   }
+  const phoneEdges = await densePhone.evaluate(() => [...document.querySelectorAll('#labels .row-label')].slice(2, 4).map((row) => {
+    const rr = row.getBoundingClientRect();
+    const name = row.querySelector('.name').getBoundingClientRect();
+    const bar = row.querySelector('.scalebar').getBoundingClientRect();
+    const style = getComputedStyle(row);
+    return { compact: row.classList.contains('compact'), nameLeft: name.left - rr.left, barRight: bar.right - rr.left, paddingLeft: style.paddingLeft, paddingRight: style.paddingRight };
+  }));
+  check(
+    'marked and unmarked phone rows share the same left and right edges',
+    Math.abs(phoneEdges[0].nameLeft - phoneEdges[1].nameLeft) <= 0.6 && Math.abs(phoneEdges[0].barRight - phoneEdges[1].barRight) <= 0.6 && phoneEdges[0].paddingLeft === phoneEdges[1].paddingLeft && phoneEdges[0].paddingRight === phoneEdges[1].paddingRight,
+    JSON.stringify(phoneEdges),
+  );
+
   await densePhone.evaluate(() => {
     document.documentElement.style.fontSize = '100%';
     document.documentElement.style.setProperty('--labels-w', '5rem');

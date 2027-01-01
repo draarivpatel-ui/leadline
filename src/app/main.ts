@@ -1185,6 +1185,12 @@ labels.addEventListener('pointerdown', (e) => {
 labels.addEventListener('pointermove', (e) => {
   if (touchTap?.pointerId === e.pointerId && Math.hypot(e.clientX - touchTap.x, e.clientY - touchTap.y) > 8) touchTap.moved = true;
   if (scaleDrag?.pointerId !== e.pointerId) return;
+  if (!(e.buttons & 1)) {
+    const finished = scaleDrag;
+    scaleDrag = null;
+    if (finished.moved) announceScale(finished.index);
+    return;
+  }
   const delta = e.clientY - scaleDrag.y;
   if (!scaleDrag.moved && Math.abs(delta) < 7) return;
   scaleDrag.moved = true;
@@ -1299,18 +1305,29 @@ function fitCompactRow(row: HTMLElement) {
   const bar = row.querySelector<HTMLElement>('.scalebar')!;
   const val = row.querySelector<HTMLElement>('.val')!;
   const tag = row.querySelector<HTMLElement>('.tag')!;
+  if (!row.classList.contains('compact')) {
+    val.hidden = false;
+    tag.hidden = false;
+    delete row.dataset.compactFit;
+    return;
+  }
+  const fitKey = [row.clientWidth, name.textContent, val.textContent, tag.textContent].join('\u001f');
+  if (row.dataset.compactFit === fitKey) return;
+  row.dataset.compactFit = fitKey;
   val.hidden = false;
   tag.hidden = false;
-  if (!row.classList.contains('compact')) return;
-  const crowded = () => {
-    const textTight = [name, val, tag].some((el) => !el.hidden && !!el.textContent && el.clientWidth + 1 < el.scrollWidth);
+  const squeezed = (el: HTMLElement) => !el.hidden && !!el.textContent && el.clientWidth + 1 < el.scrollWidth;
+  const barOutside = () => {
     const rowRect = row.getBoundingClientRect();
     const barRect = bar.getBoundingClientRect();
-    return textTight || barRect.right - rowRect.left > row.clientWidth + 1;
+    return barRect.right - rowRect.left > row.clientWidth + 1;
   };
+  const crowded = () => [name, val, tag].some(squeezed) || barOutside();
   for (const part of [tag, val]) {
     if (!crowded()) break;
-    if (part.textContent) part.hidden = true;
+    if (!part.textContent) continue;
+    if (part === val && squeezed(name) && !squeezed(val) && !squeezed(tag) && !barOutside() && name.textContent!.length > 6) break;
+    part.hidden = true;
   }
 }
 
@@ -1341,10 +1358,12 @@ function updateLabelValues() {
     updateRowA11y(row, i, c, scaleText);
     if (S.cursorX === null) {
       // Short rows have one value slot: it names the bar's scale on the first row of each run that shares one.
-      // A row with its own gain always names its own scale, even when another row happens to share the number.
+      // When that row cannot print the scale, the next row in the same run takes over.
+      // A row with its own gain names its own scale when it fits; a long name may ellipsize to keep that number visible.
       const prev = win?.channels[i - 1];
       const prevScale = prev ? displayedBarScale(S.scales[i - 1] || 1, S.gain, channelGainAt(i - 1)) : Number.NaN;
-      const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale;
+      const prevValue = i > 0 ? rows[i - 1].querySelector<HTMLElement>('.val') : null;
+      const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale || !!prevValue?.hidden;
       el.textContent = row.classList.contains('tall') || (!first && rowGain === 1) ? '' : scaleText;
       row.classList.remove('hot');
       fitCompactRow(row);
@@ -1519,6 +1538,39 @@ function adjustedRowScaleDetails() {
   });
 }
 
+function badRowDetails() {
+  return S.channels.flatMap((c, i) => (isBadAt(i) ? [`#${i + 1} ${shown(c.label)}`] : []));
+}
+
+function rowDetailList(details: string[]) {
+  const shownDetails = details.slice(0, 3);
+  const rest = details.length - shownDetails.length;
+  return `${shownDetails.join(', ')}${rest ? `, and ${rest} more` : ''}`;
+}
+
+function hiddenScaleBarTexts() {
+  if (S.cursorX !== null) return [];
+  const rows = [...labels.querySelectorAll<HTMLElement>('.row-label')];
+  const runs: { key: string; scale: string; visible: boolean; shared: boolean }[] = [];
+  rows.forEach((row, i) => {
+    const c = S.channels[i];
+    if (!c) return;
+    const rowGain = channelGainAt(i);
+    const shownScale = displayedBarScale(S.scales[i] || 1, S.gain, rowGain);
+    const scale = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
+    const key = `${unitKey(c.unit)}|${shownScale}`;
+    let run = runs[runs.length - 1];
+    if (!run || run.key !== key) {
+      run = { key, scale, visible: false, shared: false };
+      runs.push(run);
+    }
+    run.shared ||= rowGain === 1;
+    const val = row.querySelector<HTMLElement>('.val')!;
+    if (row.classList.contains('tall') || (!val.hidden && val.textContent === scale)) run.visible = true;
+  });
+  return [...new Set(runs.filter((run) => run.shared && !run.visible).map((run) => run.scale))];
+}
+
 function figureFacts() {
   refreshWindowFact();
   const facts = [...S.winFacts];
@@ -1533,11 +1585,13 @@ function figureFacts() {
   const adjustedRows = currentAdjustedCount();
   if (adjustedRows) {
     facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
-    const changed = adjustedRowScaleDetails().join(', ');
-    if (changed) facts.push({ label: 'Row scales changed:', value: changed });
+    const changed = adjustedRowScaleDetails();
+    if (changed.length) facts.push({ label: 'Row scales changed:', value: rowDetailList(changed) });
   }
+  const hiddenScales = hiddenScaleBarTexts();
+  if (hiddenScales.length) facts.push({ label: hiddenScales.length === 1 ? 'Scale bar' : 'Scale bars', value: hiddenScales.join(', ') });
   const badRows = currentBadCount();
-  if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked` });
+  if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${rowDetailList(badRowDetails())}` });
   if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
@@ -1793,10 +1847,21 @@ function fillPowerChannels(firstEeg: number) {
   }
   if (!any && sel.options.length && mayAutoSelect) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
+  updatePowerEmpty();
+}
+
+function updatePowerEmpty() {
+  const sel = $<HTMLSelectElement>('power-channels');
   const usable = S.channels.filter((c) => c.kind !== 'other' && isEegLike(c)).length;
   const empty = $('power-empty');
+  if (sel.options.length) {
+    const any = [...sel.options].some((o) => o.selected);
+    empty.textContent = 'Choose a channel.';
+    empty.hidden = any;
+    return;
+  }
   empty.textContent = usable > 0 && usablePowerBadCount() === usable ? 'Every usable EEG or EOG channel is marked bad.' : 'This file has no EEG or EOG channel this comparison can use.';
-  empty.hidden = sel.options.length > 0;
+  empty.hidden = false;
 }
 
 function powerZoneMarks() {
@@ -2589,7 +2654,10 @@ for (const key of ['a', 'b'] as const) {
     });
   }
 }
-$('power-channels').addEventListener('change', invalidatePower);
+$('power-channels').addEventListener('change', () => {
+  invalidatePower();
+  updatePowerEmpty();
+});
 $('power-run').addEventListener('click', () => void runPower());
 $('power-cancel').addEventListener('click', stopPower);
 $('spec-channel').addEventListener('change', loadSpectrogram);

@@ -47,8 +47,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   frequency's median so changes over the night stand out.
 - Compares two marked stretches in one recording. For each chosen channel the Power tab gives delta, theta,
   alpha and beta power in A and B, each band's share of the measured 0.5 to 30 Hz range, and B/A in dB, absent
-  when either side has no power. Only usable EEG and EOG voltage channels are offered, or the panel says none
-  can be used. Marks stay in the time bar. Too-short stretches, gaps, either-end filter settling, flat pieces
+  when either side has no power. Only usable EEG and EOG voltage channels are offered; the panel says when none
+  can be used and says `Choose a channel.` when choices exist but none is chosen. Marks stay in the time bar. Too-short stretches, gaps, either-end filter settling, flat pieces
   and clipping are named rather than given invented numbers.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
 - Counts the network requests that the page and the worker reading the file make after a file opens, and shows the

@@ -1420,7 +1420,7 @@ body.has-file .before-file {
   :root {
     --labels-w: 6.5rem;
   }
-  .row-label:not(.tall).compact {
+  .row-label:not(.tall) {
     column-gap: 0.125rem;
     padding: 0 0.125rem 0 0.1875rem;
   }

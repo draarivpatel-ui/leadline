@@ -304,7 +304,10 @@ the page otherwise keeps no view state after a reload, these multipliers are ses
 picture keeps its count of adjusted rows and adds a facts entry naming each adjusted row by row number, channel name
 and resulting scale-bar value, because a live cursor value can replace the scale in a short row. In a crowded short
 row the channel name and scale bar are kept first; the tag disappears before the value, and the value before the
-name. The exported picture uses the same laid-out row.
+name. The exported picture uses the same laid-out row. If the row that prints a shared scale hides it, the next row
+in that run prints it instead; if no row in the run can print it, the facts line names that scale once. A changed
+row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
+a short channel name never does.
 
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
 and minus change that row's scale, and B marks it bad or clears the mark. A scale or bad-mark key first moves the
@@ -325,7 +328,7 @@ keeps only its newest unconsumed synchronization write; the next scroll event al
 ignores it only when the position is exactly the write, and otherwise treats the position as real input. There is no
 time window in which a reverse wheel movement can be mistaken for an old echo.
 
-Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label, its trace is
+Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label while it fits; in a crowded short row it gives way to the name and value, and the quieter trace still marks the row. Its trace is
 drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
 bad. The mark is session-only for the open file. A mark made on a single-electrode row whose label names an electrode
 belongs to that electrode: in every montage, a row is bad when its own derivation mark is set or when its plus or
@@ -337,8 +340,9 @@ the bad mark from electrode` followed by that electrode's name, and clearing rem
 spoken in the live region and shown as a toast. A channel without an electrode identifier instead says only `Marked
 bad` in its tooltip and clears by its signal name, with the signal number added when the same free-form label appears
 more than once. A bipolar pair marked as a pair clears by the pair name. If the row has more than one reason, one
-clear action removes every reason on that row. Row counts in panels and exported facts count
-the displayed rows that are bad for either reason. The spectrogram picker and exported fact name a bad selected
+clear action removes every reason on that row. Row counts in panels count the displayed rows that are bad for either reason. Exported facts count them and name
+the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`; long lists show the first three rows and
+then count the rest rather than cutting them silently. The spectrogram picker and exported fact name a bad selected
 spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
 so; when a selected Power channel becomes bad it is not replaced by an automatic selection, and clearing one channel
 after every usable channel was bad leaves the picker empty until the user chooses it.
