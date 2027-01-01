@@ -148,10 +148,14 @@ let P: Palette = readPalette();
 const tracesCanvas = $<HTMLCanvasElement>('traces');
 const tracesWrap = $('traces-wrap');
 const labels = $('labels');
+const labelRows = document.createElement('div');
+labelRows.className = 'label-rows';
+labels.append(labelRows);
+const viewer = $('viewer');
 // One set of row tools lives beside the label column, so it never covers the channel words or measurements.
 const rowTools = document.createElement('span');
 rowTools.className = 'row-tools';
-$('viewer').append(rowTools);
+viewer.append(rowTools);
 const depthCanvas = $<HTMLCanvasElement>('depth');
 const specCanvas = $<HTMLCanvasElement>('spec');
 
@@ -884,6 +888,8 @@ let rowToolsPointed = false;
 let rowToolsHideTimer = 0;
 let rowToolsOpen = false;
 let suppressChannelFocusScroll = false;
+let channelFocusKeyboard = false;
+let channelPointerFocusOnce = false;
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -903,7 +909,7 @@ function ensureChannelRowVisible(index: number) {
   if (!S.channels.length) return;
   const top = index * rowH;
   const bottom = top + rowH;
-  const visible = tracesWrap.clientHeight;
+  const visible = tracesWrap.getBoundingClientRect().height;
   let next = tracesWrap.scrollTop;
   if (top < next) next = top;
   else if (bottom > next + visible) next = bottom - visible;
@@ -916,12 +922,14 @@ function positionRowTools() {
   if (rowToolsIndex === null) return;
   const rowTop = rowToolsIndex * rowH - tracesWrap.scrollTop;
   const rowBottom = rowTop + rowH;
-  const visible = tracesWrap.clientHeight;
+  const traceBox = tracesWrap.getBoundingClientRect();
+  const viewerBox = viewer.getBoundingClientRect();
+  const visible = traceBox.height;
   const overlapsRow = rowBottom > 0 && rowTop < visible;
   const toolH = rowTools.offsetHeight || 28;
   let center = rowTop + rowH / 2;
   if (visible >= toolH) center = Math.max(toolH / 2, Math.min(visible - toolH / 2, center));
-  rowTools.style.top = `${center}px`;
+  rowTools.style.top = `${traceBox.top - viewerBox.top + center}px`;
   rowTools.classList.toggle('show', rowToolsOpen && overlapsRow);
 }
 
@@ -938,7 +946,7 @@ function queueHideRowTools() {
     const activeRow = active?.closest('.row-label') ?? null;
     const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
-    const focusVisible = activeIndex === rowToolsIndex && activeRow instanceof HTMLElement && activeRow.matches(':focus-visible');
+    const focusVisible = activeIndex === rowToolsIndex && channelFocusKeyboard;
     if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && !focusVisible && !focusInTools) hideRowTools();
   }, 80);
 }
@@ -975,7 +983,11 @@ function showRowTools(index: number) {
   positionRowTools();
 }
 
-rowTools.addEventListener('pointerdown', (e) => e.stopPropagation());
+rowTools.addEventListener('pointerdown', (e) => {
+  channelFocusKeyboard = false;
+  channelPointerFocusOnce = true;
+  e.stopPropagation();
+});
 rowTools.addEventListener('click', (e) => e.stopPropagation());
 rowTools.addEventListener('pointerenter', () => {
   rowToolsPointed = true;
@@ -994,8 +1006,9 @@ function renderLabels() {
   if (focusedIndex >= 0) activeChannelRow = focusedIndex;
   activeChannelRow = S.channels.length ? Math.min(activeChannelRow, S.channels.length - 1) : 0;
   hideRowTools();
-  labels.innerHTML = '';
-  labels.style.height = `${S.channels.length * rowH}px`;
+  const focusWasKeyboard = channelFocusKeyboard;
+  labelRows.innerHTML = '';
+  labelRows.style.height = `${S.channels.length * rowH}px`;
   const starts = groupStarts();
   S.channels.forEach((c, i) => {
     const el = document.createElement('div');
@@ -1028,6 +1041,9 @@ function renderLabels() {
       queueHideRowTools();
     });
     el.addEventListener('focus', () => {
+      if (suppressChannelFocusScroll || channelPointerFocusOnce) channelFocusKeyboard = false;
+      else channelFocusKeyboard = true;
+      channelPointerFocusOnce = false;
       setActiveChannelRow(i);
       if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
       showRowTools(i);
@@ -1037,6 +1053,7 @@ function renderLabels() {
     el.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
+        channelFocusKeyboard = true;
         setActiveChannelRow(next, true);
         showRowTools(next);
       } else if (e.key === '+' || e.key === '=') {
@@ -1059,6 +1076,8 @@ function renderLabels() {
     el.addEventListener('pointerdown', (e) => {
       if (!S.info || e.button !== 0) return;
       setActiveChannelRow(i);
+      channelFocusKeyboard = false;
+      channelPointerFocusOnce = true;
       suppressChannelFocusScroll = true;
       el.focus({ preventScroll: true });
       suppressChannelFocusScroll = false;
@@ -1084,15 +1103,17 @@ function renderLabels() {
     el.addEventListener('lostpointercapture', endScaleDrag);
 
     el.append(name, tag, bar, scale, val);
-    labels.append(el);
+    labelRows.append(el);
   });
-  if (focusedIndex >= 0) channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
+  if (focusedIndex >= 0) {
+    channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
+    channelFocusKeyboard = focusWasKeyboard;
+  }
   syncLabelScroll();
 }
 
 function syncLabelScroll() {
-  labels.scrollTop = tracesWrap.scrollTop;
-  labels.style.transform = `translateY(${-tracesWrap.scrollTop}px)`;
+  if (labels.scrollTop !== tracesWrap.scrollTop) labels.scrollTop = tracesWrap.scrollTop;
   positionRowTools();
 }
 
@@ -2412,6 +2433,10 @@ tracesWrap.addEventListener(
   { passive: false },
 );
 tracesWrap.addEventListener('scroll', syncLabelScroll);
+labels.addEventListener('scroll', () => {
+  if (tracesWrap.scrollTop !== labels.scrollTop) tracesWrap.scrollTop = labels.scrollTop;
+  positionRowTools();
+});
 
 document.addEventListener('keydown', (e) => {
   if (!S.info) return;

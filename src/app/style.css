@@ -594,7 +594,19 @@ body.has-file .before-file {
   position: relative;
   background: var(--land-2);
   border-right: 1px solid var(--land-rule);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+
+.labels::-webkit-scrollbar {
+  display: none;
+}
+
+.label-rows {
+  position: relative;
+  width: 100%;
 }
 
 .row-label {
