@@ -324,6 +324,7 @@ try {
   );
 
   // One action returns every row to the shared scale. The bad mark is a separate clinical mark and stays.
+  await page.click('#tab-file');
   await page.click('#reset-rows');
   await settle(page);
   const afterReset = await rowState(page);
