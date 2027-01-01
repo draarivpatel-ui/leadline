@@ -81,6 +81,7 @@ describe('record durations rounded by the 8-character field', () => {
     const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+C', records: count, signals: [eegSignal(500), tals] }));
     expect(rec.segments).toHaveLength(1);
     expect(rec.duration).toBeCloseTo(count, 10);
+    expect(rec.warnings.filter((w) => /clock can be off/.test(w))).toEqual([]);
   });
 
   it('takes the drift back across a longer pause', async () => {

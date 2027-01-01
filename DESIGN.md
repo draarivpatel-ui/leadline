@@ -123,11 +123,11 @@ spacing:
   "14": "14px"
   "16": "16px"
   bar-h: "56px"
-  labels-w: "136px"
-  labels-w-phone: "92px"
+  labels-w: "8.5rem"
+  labels-w-phone: "5.75rem"
   panel-w: "280px"
   panel-w-narrow: "248px"
-  row-min: "18px"
+  row-min: "18px times the root text scale"
 components:
   button-primary:
     backgroundColor: "{colors.ink}"
@@ -312,15 +312,15 @@ Measured contrast: ink on water 15.8:1, ink-2 on land 6.1:1, ink-3 on water 4.8:
 The viewer is one fixed screen with no page scroll: a top bar, a work area and a chart strip stacked in a three-row grid.
 
 - **Top bar** (land, at least 56px, 8px 16px padding, 14px gaps): wordmark, Open, Samples; then the display controls (montage, high-pass, low-pass, notch, gain stepper, window, grid) after a land rule; at the right edge the local proof (with a live count of network requests since the file opened) and the not-for-diagnosis note. Controls are hidden until a file is open.
-- **Work area**: three columns, the label margin (136px, pale land), the trace field (water, owns the rest, scrolls vertically when rows hit their minimum) and the details panel (280px, collapsible to 0).
+- **Work area**: three columns, the label margin (8.5rem, pale land), the trace field (water, owns the rest, scrolls vertically when rows hit their minimum) and the details panel (280px, collapsible to 0).
 - **Chart strip** (pale land, land rule above): a head row with page arrows, the clock, the spectrogram channel select and the panel toggle; then rows aligned to the label margin column: depth profile (74px, or a 30px annotation lane when the file has no stages), spectrogram (72px), timeline (18px), 4px apart.
 - **Start screen**: a centred 620px water card on pale land with the display heading, one large primary button and the sample list.
 
-**The One Row Size Rule.** Every channel row has the same height: the trace field height divided by the channel count, never under 18px. Rows rank by weight only, never by size. Rows at 40px or more are tall: name, unit scale and cursor value stacked beside a scale bar. Shorter rows carry the name, one value slot and the bar; with no cursor, that slot names the bar's scale on the first row of each run sharing a scale. The scale bar is 3px wide and half a row tall, so it measures exactly the scale shown. Rows that start a new bipolar chain get a land rule above the label and a strong grid line across the traces. Labels scroll in step with the traces. A row drawn without some of the chosen filters carries a small tag in 600 warn ink beside its name, `raw` (none applied: a channel that is not EEG) or `part` (some skipped), with the name in the sloped cut and the skipped filters in its title.
+**The One Row Size Rule.** Every channel row has the same height: the trace field height divided by the channel count, never under 18px times the root text scale. Rows rank by weight only, never by size. Rows at 40px or more are tall: name, unit scale and cursor value stacked beside a scale bar. Shorter rows carry the name, one value slot and the bar; with no cursor, that slot names the bar's scale on the first row of each run sharing a scale. The scale bar is 3px wide and half a row tall, so it measures exactly the scale shown. Rows that start a new bipolar chain get a land rule above the label and a strong grid line across the traces. Labels scroll in step with the traces. A row drawn without some of the chosen filters carries a small tag in 600 warn ink beside its name, `raw` (none applied: a channel that is not EEG) or `part` (some skipped), with the name in the sloped cut and the skipped filters in its title.
 
 **The Edge Furniture Rule.** The recording is the interface: traces get the space, controls stay at the edge on land.
 
-Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 92px, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
+Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 5.75rem, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
 
 Spacing steps in use: 2, 4, 6, 8, 10, 12, 14 and 16px; the start card is the one roomy surface (36px padding, 22 to 26px between blocks).
 
@@ -391,7 +391,7 @@ Log frequency axis, so delta and theta get as much room as beta. Power is shown 
 - **Do** use the depth blues in order, pale to deep, for anything that encodes depth or intensity, ending at abyss for the spectrogram.
 - **Do** keep magenta for the file's own marks: onsets as hairlines, spans as the 20px tint band, text in the Sloped cut.
 - **Do** set chart lettering in Sounding and every measured number in tabular figures with the true minus sign.
-- **Do** give every channel row the same height (at least 18px) and rank rows by weight only.
+- **Do** give every channel row the same height (at least 18px times the root text scale) and rank rows by weight only.
 - **Do** keep the local proof and the not-for-diagnosis note visible in the top bar on every screen size.
 - **Do** keep motion to 150ms color transitions and switch them off under reduced motion.
 

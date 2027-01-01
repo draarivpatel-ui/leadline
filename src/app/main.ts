@@ -1628,11 +1628,12 @@ function movedPagePoints() {
   const moved = S.annotations.some((a) => stageOf(a.text) !== null && a.writtenOnset !== undefined && a.writtenOnset !== a.onset);
   if (!moved) return null;
   const found = new Set<number>();
+  const end = S.info?.duration ?? 0;
   for (const epoch of S.hyp.epochs) {
     if (!Number.isFinite(epoch.onset)) continue;
-    found.add(epoch.onset);
+    if (epoch.onset < end) found.add(epoch.onset);
     const duration = Number.isFinite(epoch.duration) ? epoch.duration : 30;
-    for (let k = 1; duration - k * 30 >= 15 - 1e-9; k++) found.add(epoch.onset + k * 30);
+    for (let k = 1; duration - k * 30 >= 15 - 1e-9 && epoch.onset + k * 30 < end; k++) found.add(epoch.onset + k * 30);
   }
   const points = [...found].sort((a, b) => a - b);
   return points.length ? points : null;
@@ -1649,21 +1650,20 @@ function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
 
 /**
  * With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap.
- * Moved stages give their starts and 30 s points inside long stages. A whole-page turn uses the nearest point
- * when it is at least half a page away and at most 1 percent beyond a full turn; otherwise it moves exactly one page.
+ * Moved stages give their starts and 30 s points inside long stages. An overview click uses one only within 15 s.
+ * A whole-page turn uses the farthest point between 1 percent of a page and 0.3 s beyond a full turn; otherwise it moves exactly one page.
  */
 function snapped(t: number, dir = 0) {
   if (S.grid !== 30 || S.span % 30 !== 0) return t;
   const points = movedPagePoints();
   if (!points) return Math.round(t / 30) * 30;
-  const nearest = nearestIn(points, t);
-  if (!dir) return nearest ?? t;
-  if (nearest !== null) {
-    const movement = dir * (nearest - S.start);
-    const eps = 1e-9;
-    if (movement >= S.span / 2 - eps && movement <= S.span * 1.01 + eps) return nearest;
+  if (!dir) {
+    const nearest = nearestIn(points, t);
+    return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
   }
-  return t;
+  const near = S.start + dir * S.span * 0.01;
+  const far = S.start + dir * (S.span + 0.3 + 1e-9);
+  return nearestIn(points, far, Math.min(near, far), Math.max(near, far)) ?? t;
 }
 
 function page(dir: number, fraction = 1) {

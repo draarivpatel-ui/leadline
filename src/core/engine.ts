@@ -938,7 +938,7 @@ function largestOf(x: Float32Array | Float64Array): number {
   let largest = 0;
   for (let k = 0; k < x.length; k++) {
     const size = Math.abs(x[k]);
-    if (size > largest) largest = size;
+    if (size > largest && size < Infinity) largest = size;
   }
   return largest;
 }

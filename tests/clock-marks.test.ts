@@ -111,6 +111,71 @@ describe('marks on the signal clock', () => {
     expect(rec.annotations.find((a) => a.text === 'End')?.onset).toBeCloseTo(count - 1, 10);
   });
 
+  it('takes back clock drift when a pause is within half a sample of the shift for 24 hours', async () => {
+    const fs = 16;
+    const run = 300;
+    const count = 86400;
+    const step = 0.08 / (run - 1);
+    const starts = [0];
+    for (let r = 1; r < count; r++) {
+      if (r % run === 0) {
+        const shift = (run - 1) * step;
+        const jitter = (r / run) % 2 === 0 ? 0.0001 : -0.0001;
+        starts.push(starts[r - 1] + 1 + shift + jitter);
+      } else {
+        starts.push(starts[r - 1] + 1 - step);
+      }
+    }
+    const tals = starts.map((t) => mark(t, ''));
+    tals[0] += mark(starts[count - 1], 'End');
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: count, signals: [eegSignal(fs), annotationSignal(tals)] }));
+    const lastRun = Math.floor((count - 1) / run) * run;
+    const expected = starts[lastRun] + (count - 1 - lastRun);
+    const end = rec.annotations.find((a) => a.text === 'End');
+    expect(end?.onset).toBeCloseTo(Number(starts[count - 1].toFixed(6)), 10);
+    expect(Math.abs(rec.signalTime(end?.onset ?? NaN) - expected)).toBeLessThanOrEqual(0.5 / fs + 1e-9);
+  });
+
+  it('keeps every sample once and time forward in 349 small drift and pause files', async () => {
+    let state = 123456789;
+    const random = () => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 2 ** 32;
+    };
+    for (let testCase = 0; testCase < 349; testCase++) {
+      const fs = 16;
+      const run = 5 + Math.floor(random() * 5);
+      const count = run * 3 + 1;
+      const early = (0.04 + random() * 0.04) / (run - 1);
+      const starts = [0];
+      for (let r = 1; r < count; r++) {
+        if (r % run === 0) {
+          const shift = (run - 1) * early;
+          const jitter = random() * 0.0002 - 0.0001;
+          const gap = random() < 0.75 ? shift + jitter : shift + 0.005 + random() * 0.01;
+          starts.push(starts[r - 1] + 1 + gap);
+        } else {
+          starts.push(starts[r - 1] + 1 - early);
+        }
+      }
+      const records = starts.map((_, r) => Array.from({ length: fs }, (_, k) => r * fs + k));
+      const signal = { ...eegSignal(fs, records), pmin: -32768, pmax: 32767, dmin: -32768, dmax: 32767 };
+      const tals = starts.map((t) => mark(t, ''));
+      const rec = await EdfRecording.open(synthSource({
+        reserved: 'EDF+D', records: count,
+        signals: [signal, annotationSignal(tals)],
+      }));
+      const [row] = await rec.readTime([0], 0, rec.duration);
+      expect(row.data.filter(Number.isFinite), `case ${testCase}`).toEqual(Float32Array.from(records.flat()));
+      for (let i = 0; i < rec.segments.length; i++) {
+        expect(rec.segments[i].start).toBeLessThan(rec.segments[i].end);
+        if (i) expect(rec.segments[i].start).toBeGreaterThanOrEqual(rec.segments[i - 1].end);
+      }
+      const mapped = starts.map((t) => rec.signalTime(t));
+      for (let i = 1; i < mapped.length; i++) expect(mapped[i]).toBeGreaterThanOrEqual(mapped[i - 1]);
+    }
+  });
+
   for (const step of [-0.02, 0.02]) {
     it(`handles a pause exactly as long as the drift by clock direction (${step} s per record)`, async () => {
       const small = step / 40;

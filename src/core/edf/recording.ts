@@ -469,9 +469,9 @@ function scanNow(): number {
 
 /**
  * Keep the header rate and every sample. A signal clock ahead of the written end can eat into
- * the next pause. Carry a shorter pause forward; after one at least as long as that shift there
- * is room to start the next run at its written start without hiding a sample or making the pause
- * negative. A signal clock behind the written end does not eat into the pause, so it is carried.
+ * the next pause. Carry a pause more than half a sample shorter forward. When one is longer or no
+ * more than half a sample shorter, there is room to start the next run at its written start without
+ * hiding a sample or making the pause negative. A signal clock behind the written end does not eat into the pause, so it is carried.
  * TALs stay untouched.
  */
 function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number, warnings: string[]): Segment[] {
@@ -501,8 +501,8 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number,
       const end = fastest ? start + (r - first) * dur : previousEnd;
       segments.push({ firstRecord: first, endRecord: r, start, end });
       const carried = end - previousEnd;
-      const reset = carried > 0 && gap + tie >= carried;
-      start = reset ? onsets[r] : onsets[r] + carried;
+      const reset = carried > 0 && gap + eps >= carried;
+      start = reset ? Math.max(onsets[r], end) : onsets[r] + carried;
       first = r;
     }
     drift = Math.max(drift, Math.abs(start + (r - first) * dur - onsets[r]));
@@ -512,7 +512,7 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number,
   if (!header.discontinuous && dur > 0 && segments.length > 1) {
     warnings.push(`The file is marked continuous (${header.variant}) but ${segments.length - 1} record boundaries are not contiguous. The recorded pauses are shown.`);
   }
-  if (fastest && drift * fastest > 0.5) {
+  if (fastest && drift > 0.5 / fastest + tie) {
     const amount = drift >= 1 ? `${Number(drift.toPrecision(4))} s` : `${Number((drift * 1000).toPrecision(4))} ms`;
     warnings.push(`${CLOCK_WARNING} Traces and marks follow the sample rate in the header. The page clock can be off by up to about ${amount}.`);
   }

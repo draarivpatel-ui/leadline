@@ -48,10 +48,10 @@ function silent(n, rate, records, time = '22.00.00') {
 }
 
 /** An EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
-function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0 } = {}) {
+function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0, talRate = 1500 } = {}) {
   const f = (v, w) => String(v).padEnd(w, ' ');
   const per = n / seconds;
-  const spr = [rate, 1500];
+  const spr = [rate, talRate];
   const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
   const head =
     f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(seconds, 8) + f(1, 8) + f(2, 4) +
@@ -742,15 +742,22 @@ try {
     for (const point of points) if (best === null || Math.abs(point - target) < Math.abs(best - target)) best = point;
     return best;
   };
+  const directionalPoint = (points, start, dir, span) => {
+    const near = start + dir * span * 0.01;
+    const far = start + dir * (span + 0.3 + 1e-9);
+    const lo = Math.min(near, far);
+    const hi = Math.max(near, far);
+    let best = null;
+    for (const point of points) {
+      if (point < lo || point > hi) continue;
+      if (best === null || Math.abs(point - far) < Math.abs(best - far)) best = point;
+    }
+    return best;
+  };
   const expectedTurn = (points, start, dir, span, maxStart) => {
     const target = start + dir * span;
-    const nearest = nearestPoint(points, target);
-    const eps = 1e-7;
-    let unclamped = target;
-    if (nearest !== null) {
-      const movement = dir * (nearest - start);
-      if (movement >= span / 2 - eps && movement <= span * 1.01 + eps) unclamped = nearest;
-    }
+    const point = directionalPoint(points, start, dir, span);
+    const unclamped = point ?? target;
     return { unclamped, clamped: Math.max(0, Math.min(maxStart, unclamped)) };
   };
   const drivePaging = async (paging, seconds, span, label) => {
@@ -767,7 +774,7 @@ try {
     const maxStart = seconds - span;
     const bad = [];
     const starts = [0];
-    const turn = async (key, dir) => {
+    const turn = async (key, dir, turnIndex) => {
       const before = await paging.evaluate(() => window.__leadline.state.start);
       await paging.focus('#traces-wrap');
       await paging.keyboard.press(key);
@@ -779,17 +786,19 @@ try {
       const movement = dir * (after - before);
       const boundary = wants.unclamped !== wants.clamped;
       const goodBoundary = boundary && after === expected && movement > 1e-7;
-      const goodNormal = !boundary && movement >= span / 2 - 1e-7 && movement <= span * 1.01 + 1e-7;
+      const onPoint = points.some((point) => Math.abs(point - before) < 1e-6);
+      const lower = turnIndex === 0 && !onPoint ? span * 0.01 : span / 2;
+      const goodNormal = !boundary && movement >= lower - 1e-7 && movement <= span + 0.3 + 1e-7;
       if (Math.abs(after - expected) > 1e-6 || !(goodBoundary || goodNormal)) {
         bad.push({ key, before, after, expected, movement, boundary });
       }
       starts.push(after);
       return after;
     };
-    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) < maxStart - 1e-7; i++) await turn('PageDown', 1);
-    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) > 1e-7; i++) await turn('PageUp', -1);
+    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) < maxStart - 1e-7; i++) await turn('PageDown', 1, i);
+    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) > 1e-7; i++) await turn('PageUp', -1, i);
     check(
-      `${label}: page turns stay between half a page and one percent over, on page points when in reach`,
+      `${label}: page turns stay between half a page and 0.3 s over, on page points when in reach`,
       state.grid === 30 && bad.length === 0 && starts[0] === 0,
       JSON.stringify({ bad: bad.slice(0, 3), turns: starts.length - 1, firstPoints: points.slice(0, 8) }),
     );
@@ -817,6 +826,118 @@ try {
     });
     await ready(paging);
     await drivePaging(paging, 3900, 300, '50 ppm, 300 s span, one 3600 s stage');
+    await paging.close();
+  }
+
+  // Overview clicks may use a nearby page point, but never one from another part of the night.
+  {
+    const overview = await newPage({ width: 1440, height: 900 });
+    await overview.setInputFiles('#file-input', {
+      name: 'overview-paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, [[0, 3600, 'Sleep stage N2'], [3600, 30, 'Sleep stage W']], { seconds: 14400, rate: 1, ppm: 50, talRate: 100 }),
+    });
+    await ready(overview);
+    const starts = [];
+    let tolerance = 0;
+    for (const part of [0.3, 0.5, 0.95]) {
+      const box = await overview.evaluate(() => {
+        const r = document.getElementById('depth').getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height };
+      });
+      tolerance = 14400 / box.width / 2 + 1e-6;
+      await overview.mouse.click(box.left + box.width * part, box.top + box.height / 2);
+      await ready(overview);
+      await settle(overview);
+      starts.push(await overview.evaluate(() => window.__leadline.state.start));
+    }
+    const expected = [4305, 7185, 13665];
+    check(
+      'overview clicks outside the scored hour keep the asked time',
+      starts.every((start, i) => Math.abs(start - expected[i]) <= tolerance),
+      JSON.stringify({ starts, expected, tolerance }),
+    );
+    await overview.close();
+  }
+
+  // An impossible stage duration must not make page-point generation unbounded.
+  {
+    const huge = await newPage({ width: 1440, height: 900 });
+    await huge.setInputFiles('#file-input', {
+      name: 'huge-stage.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, [[0, 4294967295, 'Sleep stage N2'], [60, 30, 'Sleep stage W']], { seconds: 60, rate: 10, ppm: 50, talRate: 100 }),
+    });
+    await ready(huge);
+    await huge.focus('#traces-wrap');
+    const began = Date.now();
+    await huge.keyboard.press('PageDown');
+    await ready(huge);
+    await settle(huge);
+    const elapsed = Date.now() - began;
+    const hugeState = await huge.evaluate(() => ({ start: window.__leadline.state.start, errors: [] }));
+    check(
+      'a 4294967295 s stage leaves paging quick and working',
+      Math.abs(hugeState.start - 30) < 1e-6 && elapsed < 1000,
+      JSON.stringify({ start: hugeState.start, elapsed }),
+    );
+    await huge.close();
+  }
+
+  // After jumping a little before a stage, the first whole-page turn may be short enough to reach it.
+  for (const ppm of [0, 50]) {
+    const paging = await newPage({ width: 1440, height: 900 });
+    const stages = Array.from({ length: 60 }, (_, i) => [i * 30, 30, `Sleep stage ${i % 2 ? 'N2' : 'W'}`]);
+    await paging.setInputFiles('#file-input', {
+      name: 'off-point-paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, stages, { seconds: 1800, rate: 16, ppm }),
+    });
+    await ready(paging);
+    await paging.check('#ann-stages');
+    await settle(paging);
+    const state = await paging.evaluate(() => ({
+      epochs: window.__leadline.state.hyp.epochs.map((e) => ({ onset: e.onset, duration: e.duration })),
+    }));
+    const points = pagePointsFor(state.epochs);
+    for (const span of [30, 60, 300]) {
+      await paging.selectOption('#span', String(span));
+      await ready(paging);
+      await settle(paging);
+      const clicked = await paging.evaluate(() => {
+        const buttons = [...document.querySelectorAll('#ann-list button')];
+        let best = null;
+        for (const b of buttons) {
+          const onset = Number(b.dataset.onset);
+          if (best === null || Math.abs(onset - 900) < Math.abs(Number(best.dataset.onset) - 900)) best = b;
+        }
+        if (!best) return null;
+        best.click();
+        return { onset: Number(best.dataset.onset), start: window.__leadline.state.start };
+      });
+      await settle(paging);
+      const maxStart = 1800 - span;
+      const bad = [];
+      const starts = [await paging.evaluate(() => window.__leadline.state.start)];
+      for (const [key, dir] of [['PageDown', 1], ['PageDown', 1], ['PageUp', -1], ['PageUp', -1]]) {
+        const before = await paging.evaluate(() => window.__leadline.state.start);
+        await paging.focus('#traces-wrap');
+        await paging.keyboard.press(key);
+        await ready(paging);
+        await settle(paging);
+        const after = await paging.evaluate(() => window.__leadline.state.start);
+        const wants = expectedTurn(points, before, dir, span, maxStart);
+        const movement = dir * (after - before);
+        const first = starts.length === 1;
+        const lower = first ? span * 0.01 : span / 2;
+        if (Math.abs(after - wants.clamped) > 1e-6 || movement < lower - 1e-7 || movement > span + 0.3 + 1e-7) {
+          bad.push({ key, before, after, expected: wants.clamped, movement, first });
+        }
+        starts.push(after);
+      }
+      check(
+        `${ppm} ppm, ${span} s span: paging returns to the epoch points after a stage jump`,
+        clicked && bad.length === 0,
+        JSON.stringify({ clicked, bad, starts }),
+      );
+    }
     await paging.close();
   }
 

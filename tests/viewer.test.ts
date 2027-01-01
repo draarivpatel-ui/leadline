@@ -318,6 +318,21 @@ it('keeps a finite row scale when one sample becomes infinite', async () => {
   expect(v.state.scales[0]).toBeGreaterThan(1);
 });
 
+it('keeps a finite row scale when a default-filtered EEG sample becomes infinite', async () => {
+  const v = await viewer();
+  const record: number[] = Array.from({ length: 64 }, (_, i) => (i % 2 ? 1 : -1));
+  record[24] = 32767;
+  const data = synthBytes({ records: 12, signals: [
+    { label: 'EEG Cz', unit: 'uV', spr: 64, pmin: '-7E38', pmax: '7E38', records: Array.from({ length: 12 }, () => record) },
+  ] });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'infinite-eeg.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(Number.isFinite(v.state.scales[0])).toBe(true);
+  expect(v.state.scales[0]).toBeGreaterThan(1);
+});
+
 it('keeps an active voltage channel visible beside a flat one', async () => {
   const v = await viewer();
   const input = v.get('file-input');

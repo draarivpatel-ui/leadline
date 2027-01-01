@@ -107,12 +107,12 @@ At each boundary, compare the next written start with the previous written start
 A difference within half a sample of the fastest signal (at least 1e-7 s) counts as contiguous, except that a
 pause of a full sample always counts as a gap. Because the written decimal seconds are subtracted in floating
 point, a tie within 1e-9 s of exactly half a sample still counts as a tie. Larger overlaps are `BAD_TAL`.
-When the sample clock is ahead of the written clock, that shift can consume the next pause. A pause shorter
-than the shift keeps its written length.
+When the sample clock is ahead of the written clock, that shift can consume the next pause. A pause more than
+half a sample shorter than the shift keeps its written length.
 
 The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause
-while that pause is shorter than a forward clock shift before it. After a pause at least that long the next run starts
-at its written time, so the pause is never negative and no sample is hidden. A backward clock shift does not consume
+while that pause is more than half a sample shorter than a forward clock shift before it. After a pause at least that
+long, or shorter by no more than half a sample, the next run starts at its written time, so the pause is never negative and no sample is hidden. A backward clock shift does not consume
 the pause and is carried forward. Within a run, records follow one another at
 the header rate. Each signal uses the sample grid of the run at the window start, even when a filter reads an
 earlier margin. Only run starts are rounded to this grid, by at most half a sample of that signal. Subsequent
@@ -125,9 +125,10 @@ of the next, so marks never run backwards when the correction is taken back. The
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
 Whole pages of 30 seconds snap to multiples of 30 seconds while the stages are on their written times. When the
-stages have moved with the clock, a whole-page turn snaps to the nearest moved stage start or 30-second point inside
-a long stage, omitting a last piece shorter than 15 seconds, when that point is at least half a page away and at most
-1 percent beyond a full turn, and otherwise moves exactly one page.
+stages have moved with the clock, page points are the moved stage starts and each 30 seconds inside a longer stage,
+omitting a last piece shorter than 15 seconds and every point beyond the end of the recording. A whole-page turn uses
+the farthest page point between 1 percent of a page and 0.3 seconds beyond a full turn in that direction, and otherwise
+moves exactly one page. A click or drag on the overview uses a page point only when it is at most 15 seconds away.
 
 ### BioSemi Status triggers
 
