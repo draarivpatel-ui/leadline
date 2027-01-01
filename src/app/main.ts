@@ -835,28 +835,36 @@ function renderLabels() {
     tag.className = 'tag';
     for (const part of [name, tag, bar, scale, val]) part.setAttribute('aria-hidden', 'true');
 
-    const tools = document.createElement('span');
-    tools.className = 'row-tools';
-    tools.addEventListener('pointerdown', (e) => e.stopPropagation());
-    const tool = (className: string, text: string, label: string, run: () => void) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = `row-tool ${className}`;
-      b.tabIndex = -1;
-      b.textContent = text;
-      b.setAttribute('aria-label', label);
-      b.title = label;
-      b.addEventListener('click', (e) => {
-        e.stopPropagation();
-        run();
-      });
-      return b;
+    const addTools = () => {
+      if (el.querySelector('.row-tools')) return;
+      const tools = document.createElement('span');
+      tools.className = 'row-tools';
+      tools.addEventListener('pointerdown', (e) => e.stopPropagation());
+      const tool = (className: string, text: string, label: string, run: () => void) => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = `row-tool ${className}`;
+        b.tabIndex = -1;
+        b.textContent = text;
+        b.setAttribute('aria-label', label);
+        b.title = label;
+        b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          run();
+        });
+        return b;
+      };
+      const smaller = tool('row-smaller', '−', `Make ${shown(c.label)} smaller`, () => stepChannelScale(i, false));
+      const larger = tool('row-larger', '+', `Make ${shown(c.label)} larger`, () => stepChannelScale(i, true));
+      const badNow = isBadAt(i);
+      const badAction = badNow ? `Clear the bad mark from ${shown(c.label)}` : `Mark ${shown(c.label)} as bad`;
+      const bad = tool('row-bad', 'bad', badAction, () => setChannelBad(i, !isBadAt(i)));
+      bad.setAttribute('aria-pressed', String(badNow));
+      tools.append(smaller, larger, bad);
+      el.append(tools);
     };
-    const smaller = tool('row-smaller', '−', `Make ${shown(c.label)} smaller`, () => stepChannelScale(i, false));
-    const larger = tool('row-larger', '+', `Make ${shown(c.label)} larger`, () => stepChannelScale(i, true));
-    const bad = tool('row-bad', 'bad', `Mark ${shown(c.label)} as bad`, () => setChannelBad(i, !isBadAt(i)));
-    bad.setAttribute('aria-pressed', 'false');
-    tools.append(smaller, larger, bad);
+    el.addEventListener('pointerenter', addTools);
+    el.addEventListener('focus', addTools);
 
     el.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') {
@@ -892,7 +900,7 @@ function renderLabels() {
     el.addEventListener('pointercancel', endScaleDrag);
     el.addEventListener('lostpointercapture', endScaleDrag);
 
-    el.append(name, tag, bar, scale, val, tools);
+    el.append(name, tag, bar, scale, val);
     labels.append(el);
   });
   syncLabelScroll();
