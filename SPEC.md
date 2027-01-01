@@ -313,6 +313,11 @@ in that run prints it instead; if no row in the run can print it, the facts line
 row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
 a short channel name never does.
 
+Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
+they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls
+wrap before the pair does, so enlarged text does not make the top bar taller than needed or take height from the
+traces.
+
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
 and minus change that row's scale, and B marks it bad or clears the mark. A scale or bad-mark key first moves the
 trace scroll position only enough to bring its focused row fully back into view, so an off-screen row is never edited
