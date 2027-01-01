@@ -517,11 +517,11 @@ function robust(c: WindowResult['channels'][number]) {
     for (let i = 0; i < c.columns; i++) {
       const a = c.data[2 * i];
       const b = c.data[2 * i + 1];
-      if (Number.isNaN(a)) continue;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
       mids.push((a + b) / 2);
     }
   } else {
-    for (const v of c.data) if (!Number.isNaN(v)) mids.push(v);
+    for (const v of c.data) if (Number.isFinite(v)) mids.push(v);
   }
   if (mids.length === 0) return { median: 0, spread: 0, typical: 0, peak: 1 };
   mids.sort((a, b) => a - b);
@@ -530,7 +530,7 @@ function robust(c: WindowResult['channels'][number]) {
     for (let i = 0; i < c.columns; i++) {
       const a = c.data[2 * i];
       const b = c.data[2 * i + 1];
-      if (!Number.isNaN(a)) amps.push(Math.max(Math.abs(a - median), Math.abs(b - median)));
+      if (Number.isFinite(a) && Number.isFinite(b)) amps.push(Math.max(Math.abs(a - median), Math.abs(b - median)));
     }
   } else {
     for (const v of mids) amps.push(Math.abs(v - median));
@@ -884,6 +884,8 @@ function figureFacts() {
   } else {
     facts.push({ label: 'Gain', value: gainText() });
   }
+  const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
+  if (specLabel) facts.push({ label: 'Spectrogram', value: specLabel });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
   else {
@@ -959,10 +961,7 @@ function positionTimelineLabels() {
     if (!Number.isFinite(x)) continue;
     const center = (x / 100) * width;
     const half = child.offsetWidth / 2;
-    if (center - half < 0) {
-      child.style.left = '0';
-      child.style.transform = 'none';
-    } else if (center + half > width) {
+    if (center + half > width) {
       child.style.left = '100%';
       child.style.transform = 'translateX(-100%)';
     } else {

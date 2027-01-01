@@ -249,6 +249,32 @@ try {
   }
   await context.close();
 
+  // The first whole-recording clock label stays centred on the first tick, as it was on e9b616f.
+  for (const [width, expectedX] of [[390, 77.95], [1440, 114.02]]) {
+    const motorContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const motor = await motorContext.newPage();
+    await motor.goto('http://127.0.0.1:5193/');
+    await motor.click('.start-samples [data-sample="motor"]');
+    await ready(motor);
+    await settle(motor);
+    const firstClock = await motor.evaluate(() => {
+      const first = document.querySelector('#timeline span');
+      const box = first?.getBoundingClientRect();
+      return { text: first?.textContent ?? '', x: box?.x ?? -1, overflow: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    check(
+      `${width} px motor first clock label keeps its release x`,
+      firstClock.text.startsWith('16:15') && Math.abs(firstClock.x - expectedX) <= 0.5 && firstClock.overflow <= 0,
+      JSON.stringify(firstClock),
+    );
+    await motor.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(motor);
+    await motor.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const enlarged = await motor.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    check(`${width} px motor clock at 200 percent text stays inside the page`, enlarged <= 0, `overflow ${enlarged}`);
+    await motorContext.close();
+  }
+
   // A clock label hidden for lack of room is not deleted: it returns when the text becomes small again.
   const clockContext = await browser.newContext({ viewport: { width: 700, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const clock = await clockContext.newPage();

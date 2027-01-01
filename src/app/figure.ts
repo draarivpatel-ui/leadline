@@ -114,7 +114,7 @@ function ellipsize(ctx: CanvasRenderingContext2D, text: string, width: number): 
   return `${text.slice(0, Math.max(1, lo))}${mark}`;
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {
+function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number, breakLong = false): string[] {
   const lines: string[] = [];
   let line = '';
   const longParts = (word: string): string[] => {
@@ -136,7 +136,7 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, width: number): s
     return parts;
   };
   for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (ctx.measureText(word).width > width) {
+    if (breakLong && ctx.measureText(word).width > width) {
       if (line) {
         lines.push(line);
         line = '';
@@ -366,7 +366,7 @@ function wrapFacts(input: FigureInput, width: number, line: string): { font: str
   }
   const lines: string[] = [];
   for (const fact of line.split(' · ')) {
-    const parts = wrapText(ctx, fact, maxWidth);
+    const parts = wrapText(ctx, fact, maxWidth, true);
     parts.forEach((part, i) => {
       const joined = lines.length ? `${lines[lines.length - 1]} · ${part}` : part;
       if (i === 0 && lines.length && fits(joined)) lines[lines.length - 1] = joined;
@@ -374,26 +374,6 @@ function wrapFacts(input: FigureInput, width: number, line: string): { font: str
     });
   }
   return { font: ctx.font, lines };
-}
-
-function drawSpectrogramChannel(ctx: CanvasRenderingContext2D, input: FigureInput, x0: number, y0: number, width: number, height: number): void {
-  const label = (input.spec?.label ?? '').trim().replace(/\.+$/, '');
-  if (!label || width <= 0 || height <= 0) return;
-  ctx.save();
-  ctx.beginPath();
-  ctx.rect(x0, y0, width, height);
-  ctx.clip();
-  ctx.font = fontOf(input.specAxis);
-  const text = ellipsize(ctx, label, Math.min(180, Math.max(0, width - 24)));
-  const boxW = ctx.measureText(text).width + 10;
-  const boxH = 14;
-  ctx.fillStyle = 'rgba(252,253,251,0.88)';
-  ctx.fillRect(x0 + 4, y0 + 4, boxW, boxH);
-  ctx.fillStyle = getComputedStyle(input.specAxis).color || input.palette.ink2;
-  ctx.textAlign = 'left';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, x0 + 9, y0 + 4 + boxH / 2 + 0.5);
-  ctx.restore();
 }
 
 function drawFacts(ctx: CanvasRenderingContext2D, input: FigureInput, y0: number, width: number, facts: { font: string; lines: string[] }): void {
@@ -476,7 +456,6 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
     ctx.translate(labelsW, chartY + specOffset);
     drawSpectrogram(ctx, traceW, specRect.height, input.duration, input.spec, input.specImage, input.view, P);
     ctx.restore();
-    drawSpectrogramChannel(ctx, input, labelsW, chartY + specOffset, traceW, specRect.height);
   }
   drawAxisLabels(ctx, input.depthAxis, chartY);
   drawAxisLabels(ctx, input.specAxis, chartY + specOffset);
@@ -493,8 +472,9 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
     ctx.fillText(text, labelsW + traceW / 2, chartY + specOffset + specRect.height / 2);
   }
   drawFacts(ctx, input, factsY, width, facts);
-  const result = out as HTMLCanvasElement & { traceTicks?: DrawnTraceAxisTick[]; figureFacts?: string };
+  const result = out as HTMLCanvasElement & { traceTicks?: DrawnTraceAxisTick[]; figureFacts?: string; figureFactsLines?: number };
   result.traceTicks = traceTicks;
   result.figureFacts = factsLine;
+  result.figureFactsLines = facts.lines.length;
   return result;
 }
