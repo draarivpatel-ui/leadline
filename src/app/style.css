@@ -1420,7 +1420,7 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 6.25rem;
+    --labels-w: 6.5rem;
   }
   .bar {
     gap: 6px;
