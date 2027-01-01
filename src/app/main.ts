@@ -1306,7 +1306,7 @@ function updateLabelValues() {
     if (!c) {
       el.textContent = '';
       sc.textContent = '';
-      row.classList.remove('hot');
+      row.classList.remove('hot', 'compact');
       row.querySelector<HTMLElement>('.scalebar')!.title = '';
       return;
     }
@@ -1316,6 +1316,7 @@ function updateLabelValues() {
     const scaleText = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
     sc.textContent = scaleText;
     row.querySelector<HTMLElement>('.scalebar')!.title = `Bar height: ${scaleText}`;
+    row.classList.toggle('compact', rowH < 40 && (rowGain !== 1 || isBadAt(i)));
     updateRowA11y(row, i, c, scaleText);
     if (S.cursorX === null) {
       // Short rows have one value slot: it names the bar's scale on the first row of each run that shares one.

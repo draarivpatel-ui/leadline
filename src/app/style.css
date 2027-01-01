@@ -662,6 +662,9 @@ body.has-file .before-file {
 .row-label:not(.tall) {
   grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
   grid-template-areas: 'name val tag bar';
+}
+
+.row-label:not(.tall).compact {
   column-gap: 3px;
   padding: 0 3px 0 5px;
 }
