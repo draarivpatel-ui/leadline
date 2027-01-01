@@ -1169,17 +1169,32 @@ function renderLabels() {
   syncLabelScroll();
 }
 
-const rowScrollEcho = new WeakMap<Element, number>();
+// Several small writes can land before their scroll events. Keep each recent written position, not only the last,
+// so a late echo never writes an old position backwards. A real user scroll almost always lands on a new position;
+// if one frame coincides, the next movement is still followed.
+const rowScrollEcho = new WeakMap<Element, Map<number, number>>();
+const ROW_SCROLL_ECHO_MS = 500;
 function writeRowScroll(to: HTMLElement, value: number) {
   if (to.scrollTop === value) return;
   to.scrollTop = value;
-  rowScrollEcho.set(to, to.scrollTop);
+  let writes = rowScrollEcho.get(to);
+  if (!writes) {
+    writes = new Map();
+    rowScrollEcho.set(to, writes);
+  }
+  writes.set(to.scrollTop, performance.now() + ROW_SCROLL_ECHO_MS);
 }
 
 /** One scroller follows the other, but the event caused by our own write is only an echo and is ignored. */
 function followRowScroll(from: HTMLElement, to: HTMLElement) {
-  const own = rowScrollEcho.get(from) === from.scrollTop;
-  rowScrollEcho.delete(from);
+  const now = performance.now();
+  const writes = rowScrollEcho.get(from);
+  let own = false;
+  if (writes) {
+    for (const [position, until] of writes) if (until < now) writes.delete(position);
+    own = (writes.get(from.scrollTop) ?? 0) >= now;
+    if (!writes.size) rowScrollEcho.delete(from);
+  }
   if (!own) writeRowScroll(to, from.scrollTop);
   positionRowTools();
 }

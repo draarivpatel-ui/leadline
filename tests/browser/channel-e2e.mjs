@@ -574,6 +574,22 @@ try {
 
   // The labels scroll listener is deliberately one frame late here; trace scrolling must never be written backwards.
   const echoInit = `(() => {
+    window.__traceBackwardWrites = [];
+    let owner = Element.prototype;
+    while (owner && !Object.getOwnPropertyDescriptor(owner, 'scrollTop')) owner = Object.getPrototypeOf(owner);
+    const descriptor = owner && Object.getOwnPropertyDescriptor(owner, 'scrollTop');
+    if (descriptor?.get && descriptor?.set && descriptor.configurable) {
+      Object.defineProperty(owner, 'scrollTop', {
+        configurable: true,
+        enumerable: descriptor.enumerable,
+        get() { return descriptor.get.call(this); },
+        set(value) {
+          const old = descriptor.get.call(this);
+          if (this.id === 'traces-wrap' && value < old - 0.5) window.__traceBackwardWrites.push({ old, value });
+          descriptor.set.call(this, value);
+        },
+      });
+    }
     const original = EventTarget.prototype.addEventListener;
     EventTarget.prototype.addEventListener = function(type, listener, options) {
       if (type === 'scroll' && this instanceof HTMLElement && this.id === 'labels') {
@@ -589,6 +605,7 @@ try {
   const echoPage = await newPage({ width: 1440, height: 900 }, 1, false, echoInit);
   await openGenerated64(echoPage);
   const echoResult = await echoPage.evaluate(async () => {
+    window.__traceBackwardWrites.length = 0;
     const wrap = document.getElementById('traces-wrap');
     const labels = document.getElementById('labels');
     const positions = [];
@@ -605,12 +622,12 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 180));
     sampling = false;
     const backwards = positions.slice(1).filter((value, i) => value < positions[i]);
-    return { finalTraces: wrap.scrollTop, finalLabels: labels.scrollTop, backwards, positions };
+    return { finalTraces: wrap.scrollTop, finalLabels: labels.scrollTop, backwards, backwardWrites: window.__traceBackwardWrites, positions };
   });
   check(
     'small trace scroll steps never echo backwards through the labels scroller',
-    echoResult.finalTraces === 108 && echoResult.finalLabels === 108 && echoResult.backwards.length === 0,
-    JSON.stringify({ finalTraces: echoResult.finalTraces, finalLabels: echoResult.finalLabels, backwards: echoResult.backwards, positions: echoResult.positions }),
+    echoResult.finalTraces === 108 && echoResult.finalLabels === 108 && echoResult.backwards.length === 0 && echoResult.backwardWrites.length === 0,
+    JSON.stringify({ finalTraces: echoResult.finalTraces, finalLabels: echoResult.finalLabels, backwards: echoResult.backwards, backwardWrites: echoResult.backwardWrites, positions: echoResult.positions }),
   );
   await echoPage.close();
 
