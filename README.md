@@ -142,9 +142,10 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - The BioSemi Status channel is decoded only when its layout is certainly BioSemi; otherwise it remains drawn as
   a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
-- In EDF+D files, a record start that is early or late by no more than half a sample of the fastest channel or
-  1e-7 s, whichever is larger, is treated as continuous without a message; the limit is checked at each boundary,
-  the later record is shown where they overlap, and steady drift written in the starts still adds up along the file.
+- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest channel,
+  or 1e-7 s if that is larger, gives no message and does not count as a gap. The limit is checked at each record.
+  Where records overlap, the later one is shown. Small shifts in one direction still add up along the file: where
+  late starts add up to a whole sample, one sample stays blank, and filters and band power stop and start again there.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
   change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device
