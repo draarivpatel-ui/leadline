@@ -681,7 +681,12 @@ function updateScaleLine() {
 function layout() {
   const n = Math.max(1, S.channels.length);
   const avail = tracesWrap.clientHeight;
-  rowH = Math.max(18, Math.floor(avail / n));
+  const rootSize = typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) : 16;
+  const textScale = Number.isFinite(rootSize) && rootSize > 0 ? rootSize / 16 : 1;
+  const natural = Math.floor(avail / n);
+  const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
+  rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
+  labels.classList.toggle('text-enlarged', textScale > 1.01);
   renderLabels();
   draw();
 }
@@ -2130,7 +2135,7 @@ if ('ResizeObserver' in window) {
   const controlSizes = new ResizeObserver(updateControlWrap);
   for (const el of document.querySelectorAll('.controls .field, .bar-file, .bar-proof')) controlSizes.observe(el);
 }
-if ('MutationObserver' in window) new MutationObserver(() => requestAnimationFrame(updateControlWrap)).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+if ('MutationObserver' in window) new MutationObserver(() => requestAnimationFrame(onResize)).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
 updateControlWrap();
 function onResize() {
   if (!S.info) return;

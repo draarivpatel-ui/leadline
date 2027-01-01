@@ -275,6 +275,55 @@ try {
     await motorContext.close();
   }
 
+  // At 200 percent text the left column adapts: names and amplitude values stay apart,
+  // and a shortened name still has its full text in the label title.
+  for (const width of [1440, 390]) {
+    const labelContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const labelPage = await labelContext.newPage();
+    await labelPage.goto('http://127.0.0.1:5193/');
+    await labelPage.click('.start-samples [data-sample="sleep"]');
+    await ready(labelPage);
+    await labelPage.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(labelPage);
+    await labelPage.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const labels = await labelPage.evaluate(() => {
+      const rows = [...document.querySelectorAll('#labels .row-label')];
+      const overlaps = [];
+      const outside = [];
+      const cut = [];
+      rows.forEach((row, rowIndex) => {
+        const rr = row.getBoundingClientRect();
+        const parts = ['name', 'scale', 'val', 'scalebar'].map((kind) => {
+          const el = row.querySelector('.' + kind);
+          const r = el?.getBoundingClientRect();
+          return { kind, el, r, shown: !!r && r.width > 0.5 && r.height > 0.5 };
+        }).filter((p) => p.shown);
+        for (let i = 0; i < parts.length; i++) {
+          for (let j = i + 1; j < parts.length; j++) {
+            const a = parts[i].r;
+            const b = parts[j].r;
+            const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+            const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+            if (x > 1 && y > 1) overlaps.push(`${rowIndex}:${parts[i].kind}/${parts[j].kind}`);
+          }
+          const r = parts[i].r;
+          if (r.left < rr.left - 0.5 || r.right > rr.right + 0.5 || r.top < rr.top - 0.5 || r.bottom > rr.bottom + 0.5) {
+            outside.push(`${rowIndex}:${parts[i].kind}`);
+          }
+        }
+        const name = row.querySelector('.name');
+        if (name && name.scrollWidth > name.clientWidth + 1 && !name.title.split('\n')[0].includes(name.textContent)) cut.push(rowIndex);
+      });
+      return { overlaps, outside, cut, width: document.querySelector('#labels').getBoundingClientRect().width, overflow: document.documentElement.scrollWidth - window.innerWidth };
+    });
+    check(
+      `${width} px sleep labels at 200 percent text do not overlap`,
+      labels.overlaps.length === 0 && labels.outside.length === 0 && labels.cut.length === 0 && labels.overflow <= 0,
+      JSON.stringify(labels),
+    );
+    await labelContext.close();
+  }
+
   // A clock label hidden for lack of room is not deleted: it returns when the text becomes small again.
   const clockContext = await browser.newContext({ viewport: { width: 700, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const clock = await clockContext.newPage();
