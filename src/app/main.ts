@@ -1511,7 +1511,7 @@ function figureFacts() {
   if (adjustedRows) {
     facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
     const changed = adjustedRowScaleDetails().join(', ');
-    if (changed) facts.push({ label: 'Row scales changed', value: changed });
+    if (changed) facts.push({ label: 'Row scales changed:', value: changed });
   }
   const badRows = currentBadCount();
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked` });
