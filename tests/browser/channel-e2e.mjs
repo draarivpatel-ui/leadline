@@ -380,7 +380,7 @@ try {
       if (e.ctrlKey || e.metaKey || e.altKey) window.__modifiedKeyEvents.push({ key: e.key, defaultPrevented: e.defaultPrevented });
     });
   });
-  for (const [modifier, key] of [['Control', '='], ['Control', '-'], ['Meta', '='], ['Meta', '-'], ['Control', 'b']]) {
+  for (const [modifier, key] of [['Control', '='], ['Control', '-'], ['Meta', '='], ['Meta', '-'], ['Control', 'b'], ['Control', 'ArrowRight'], ['Alt', 'ArrowRight']]) {
     await modifiedPage.keyboard.down(modifier);
     await modifiedPage.keyboard.press(key);
     await modifiedPage.keyboard.up(modifier);
@@ -390,10 +390,11 @@ try {
     events: window.__modifiedKeyEvents,
     gains: [...window.__leadline.state.channelGain.values()],
     bad: window.__leadline.state.badElectrodes.size + window.__leadline.state.badChannels.size,
+    start: window.__leadline.state.start,
   }));
   check(
-    'Ctrl and Cmd plus, minus and B pass through without changing the row',
-    modifiedResult.events.length >= 5 && modifiedResult.events.every((event) => !event.defaultPrevented) && modifiedResult.gains.length === 0 && modifiedResult.bad === 0,
+    'Ctrl, Cmd and Alt combinations pass through without changing the row or page',
+    modifiedResult.events.length >= 7 && modifiedResult.events.every((event) => !event.defaultPrevented) && modifiedResult.gains.length === 0 && modifiedResult.bad === 0 && modifiedResult.start === 0,
     JSON.stringify(modifiedResult),
   );
   await modifiedPage.close();

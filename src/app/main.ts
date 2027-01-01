@@ -2549,7 +2549,7 @@ labels.addEventListener('scroll', () => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (!S.info) return;
+  if (!S.info || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target as HTMLElement;
   if (t.matches('input, select, textarea') || t.closest('[role="menu"]')) return;
   const step = e.shiftKey ? 0.2 : 1;
