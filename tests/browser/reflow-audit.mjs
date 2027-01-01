@@ -329,6 +329,7 @@ async function runCombo(combo) {
     if (covered) {
       coverNotes.push({ combo: combo.key, control: name, coveredBy: covered });
       await page.click('#panel-close');
+      await settle(page);
       panelClosedForControls = true;
     }
     await page.click(selector);
