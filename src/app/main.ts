@@ -1040,7 +1040,6 @@ function draw() {
   applySensitivityScales();
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
   drawTraces(ctx, traceLayout(w), currentTraceScene(), P);
-  updateResetRows();
   drawChart();
   updateLabelValues();
   const view = displayedView(S);
