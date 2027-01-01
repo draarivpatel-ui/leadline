@@ -124,8 +124,9 @@ interpolate the clock correction linearly. Across a pause, interpolate it from t
 of the next, so marks never run backwards when the correction is taken back. The list shows the written
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
-The difference can grow with each pause because the next run carries forward the preceding clock correction.
-Pages of 30 seconds still snap to multiples of 30 seconds, so their edges can miss the shifted sleep stage boundaries.
+Whole pages of 30 seconds snap to multiples of 30 seconds while the stages are on their written times. When the
+stages have moved with the clock, they snap to the nearest moved stage start. A forward or backward page turn still
+moves and never passes over undrawn signal when stage lengths are irregular.
 
 ### BioSemi Status triggers
 

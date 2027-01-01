@@ -724,6 +724,47 @@ try {
     await clock.close();
   }
 
+  // Moved sleep stages give the 30 s page starts. Without a clock correction the grid is exactly the old one.
+  for (const ppm of [0, 1000]) {
+    const paging = await newPage({ width: 1440, height: 900 });
+    const stages = Array.from({ length: 6 }, (_, i) => [i * 30, 30, `Sleep stage ${i % 2 ? 'N2' : 'W'}`]);
+    await paging.setInputFiles('#file-input', {
+      name: 'stage-paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, stages, { seconds: 180, rate: 256, ppm }),
+    });
+    await ready(paging);
+    await paging.focus('#traces-wrap');
+    const starts = [await paging.evaluate(() => window.__leadline.state.start)];
+    for (let i = 0; i < 3; i++) {
+      await paging.keyboard.press('PageDown');
+      await ready(paging);
+      starts.push(await paging.evaluate(() => window.__leadline.state.start));
+    }
+    for (let i = 0; i < 2; i++) {
+      await paging.keyboard.press('PageUp');
+      await ready(paging);
+      starts.push(await paging.evaluate(() => window.__leadline.state.start));
+    }
+    const snap = await paging.evaluate(() => ({
+      span: window.__leadline.state.span,
+      grid: window.__leadline.state.grid,
+      epochs: window.__leadline.state.hyp.epochs.map((e) => e.onset),
+    }));
+    const eps = 1e-7;
+    const forward = starts.slice(1, 4);
+    const backward = starts.slice(4);
+    const movesOn = forward.every((s, i) => s > starts[i] && s <= starts[i] + snap.span + eps) &&
+      backward.every((s, i) => s < starts[i + 3] && s >= starts[i + 3] - snap.span - eps);
+    const onStages = forward.every((s) => snap.epochs.some((e) => Math.abs(e - s) < eps)) &&
+      backward.every((s) => snap.epochs.some((e) => Math.abs(e - s) < eps));
+    check(
+      `${ppm} ppm: 30 s paging follows the sleep stage starts without sticking or skipping`,
+      snap.grid === 30 && movesOn && onStages && (ppm !== 0 || forward.every((s) => s % 30 === 0)),
+      JSON.stringify({ starts, epochs: snap.epochs }),
+    );
+    await paging.close();
+  }
+
   // A mark counts as current while any of it is on the traces.
   const marks = await newPage({ width: 1440, height: 900 });
   await marks.setInputFiles('#file-input', { name: 'marks.edf', mimeType: 'application/octet-stream',

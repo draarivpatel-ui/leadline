@@ -1617,14 +1617,49 @@ function goTo(t: number) {
   requestWindow();
 }
 
-/** With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap. */
-function snapped(t: number) {
-  return S.grid === 30 && S.span % 30 === 0 ? Math.round(t / 30) * 30 : t;
+/** Stage starts after a clock correction, or null when the stages are still on their written times. */
+function movedStageStarts() {
+  if (!S.hyp) return null;
+  const moved = S.annotations.some((a) => stageOf(a.text) !== null && a.writtenOnset !== undefined && a.writtenOnset !== a.onset);
+  if (!moved) return null;
+  const starts = [...new Set(S.hyp.epochs.map((e) => e.onset).filter((t) => Number.isFinite(t)))].sort((a, b) => a - b);
+  return starts.length ? starts : null;
+}
+
+function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
+  let best: number | null = null;
+  for (const start of starts) {
+    if (start < lo || start > hi) continue;
+    if (best === null || Math.abs(start - t) < Math.abs(best - t)) best = start;
+  }
+  return best;
+}
+
+/**
+ * With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap.
+ * Moved stages give the epoch starts. A page turn also stays inside the distance it was asked to move, so it
+ * neither sticks nor passes over undrawn signal when stage lengths are irregular.
+ */
+function snapped(t: number, dir = 0) {
+  if (S.grid !== 30 || S.span % 30 !== 0) return t;
+  const starts = movedStageStarts();
+  if (!starts) return Math.round(t / 30) * 30;
+  const eps = 1e-9;
+  let lo = -Infinity;
+  let hi = Infinity;
+  if (dir > 0) {
+    lo = S.start + eps;
+    hi = S.start + S.span + eps;
+  } else if (dir < 0) {
+    lo = S.start - S.span - eps;
+    hi = S.start - eps;
+  }
+  return nearestIn(starts, t, lo, hi) ?? (dir ? t : nearestIn(starts, t) ?? t);
 }
 
 function page(dir: number, fraction = 1) {
   const t = S.start + dir * S.span * fraction;
-  goTo(fraction === 1 ? snapped(t) : t);
+  goTo(fraction === 1 ? snapped(t, dir) : t);
 }
 
 /* ---------------- toasts and busy ---------------- */
