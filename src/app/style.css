@@ -972,6 +972,10 @@ body.text-facts-stack .field select:not([multiple]) {
   line-height: 1.2;
 }
 
+body.text-facts-stack :is(.stepper, .stepper .btn, .stepper output) {
+  height: max(30px, calc(1.2 * var(--t-sm) + 2px));
+}
+
 body.text-enlarged .chart {
   padding-top: 4px;
 }
@@ -1468,10 +1472,6 @@ body.text-facts-stack .timeline span {
     flex-wrap: wrap;
     gap: 6px;
     padding: 8px;
-  }
-
-  body.text-enlarged .gain-controls {
-    flex-wrap: wrap;
   }
 
   body.text-enlarged .local {

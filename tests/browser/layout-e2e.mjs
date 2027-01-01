@@ -360,6 +360,50 @@ try {
     await reflowContext.close();
   }
 
+  // At 1440 px and 200 percent text the gain controls have room for one line. The stepper
+  // uses the same control height as the sensitivity choice, and its buttons stay inside it.
+  {
+    const gainContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const gainPage = await gainContext.newPage();
+    const gainCdp = await gainContext.newCDPSession(gainPage);
+    await gainPage.goto('http://127.0.0.1:5193/');
+    await gainPage.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
+    await ready(gainPage);
+    await gainCdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await gainPage.waitForTimeout(100);
+    await settle(gainPage);
+    const gainLayout = await gainPage.evaluate(() => {
+      const rect = (el) => {
+        const r = el.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, height: r.height, middle: r.top + r.height / 2 };
+      };
+      const sensitivity = rect(document.getElementById('sensitivity'));
+      const stepper = rect(document.querySelector('.gain-controls .stepper'));
+      const output = rect(document.getElementById('gain-out'));
+      const controls = rect(document.querySelector('.gain-controls'));
+      const buttons = [...document.querySelectorAll('.gain-controls .stepper .btn')].map(rect);
+      const childMax = Math.max(sensitivity.height, stepper.height);
+      return {
+        sensitivity,
+        stepper,
+        output,
+        controls,
+        buttons,
+        heightDifference: Math.abs(sensitivity.height - stepper.height),
+        sameLine: Math.abs(sensitivity.middle - stepper.middle) <= 1,
+        oneLine: controls.height <= childMax + 1,
+        buttonsInside: buttons.every((b) => b.top >= stepper.top - 0.5 && b.bottom <= stepper.bottom + 0.5),
+        spareWidth: document.getElementById('controls').clientWidth - document.getElementById('controls').scrollWidth,
+      };
+    });
+    check(
+      '1440 px gain controls at 200 percent text share one height and one line',
+      gainLayout.heightDifference <= 0.5 && gainLayout.sameLine && gainLayout.oneLine && gainLayout.buttonsInside,
+      JSON.stringify(gainLayout),
+    );
+    await gainContext.close();
+  }
+
   // Trace height must not fall below the base. Compare against base CSS injected
   // into the same page, rather than fixed pixel floors that depend on runner fonts.
   async function measureAgainstInjectedBase(page) {
@@ -392,8 +436,28 @@ try {
       })();
       const head = read();
       const style = document.createElement('style');
+      // This is the pre-reflow chrome, written out rather than inherited. A future change to a shared
+      // gap, padding, label, button or minimum height therefore changes only the head measurement.
       style.textContent = `
-        .field select, .stepper, .stepper .btn, .stepper output, .measure-field input { height: 30px !important; }
+        .bar { gap: 14px !important; padding: 8px 16px !important; }
+        .controls { gap: 10px !important; margin: 0 0 0 8px !important; padding-left: 14px !important; }
+        .field { gap: 2px !important; font-size: var(--t-xs) !important; }
+        .field > span { font: 500 var(--t-xs) / 1 var(--face-chart) !important; letter-spacing: 0.02em !important; }
+        .bar-proof { gap: 2px !important; }
+        .bar-proof p { font-size: var(--t-xs) !important; line-height: 1.25 !important; }
+        .bar .btn { height: 34px !important; min-height: 0 !important; }
+        @media (min-width: 1181px) and (max-width: 1400px) {
+          .bar { gap: 6px !important; padding: 8px !important; }
+          .controls { gap: 4px !important; margin-left: 2px !important; padding-left: 6px !important; }
+        }
+        @media (max-width: 760px) {
+          .bar { gap: 6px !important; padding: 8px 12px !important; }
+          .bar .btn { height: 32px !important; }
+        }
+        .field select, .stepper, .stepper .btn, .stepper output, .measure-field input {
+          height: 30px !important;
+          min-height: 0 !important;
+        }
       `;
       document.head.appendChild(style);
       const body = document.body;
@@ -415,6 +479,43 @@ try {
       void document.body.offsetHeight;
       return { head, injectedBase, chartOutside };
     });
+  }
+
+  {
+    const mutationContext = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const mutationPage = await mutationContext.newPage();
+    const mutationCdp = await mutationContext.newCDPSession(mutationPage);
+    await mutationPage.goto('http://127.0.0.1:5193/');
+    await mutationPage.click('.start-samples [data-sample="motor"]');
+    await ready(mutationPage);
+    await mutationCdp.send('Page.setFontSizes', { fontSizes: { standard: 20, fixed: 20 } });
+    await mutationPage.waitForTimeout(100);
+    await settle(mutationPage);
+    const mutations = [
+      ['bar padding', '.bar { padding-top: 28px !important; padding-bottom: 28px !important; }'],
+      ['controls gap', '.controls { column-gap: 30px !important; row-gap: 30px !important; }'],
+      ['label size', '.field > span { font-size: calc(var(--t-xs) + 12px) !important; }'],
+    ];
+    const mutationResults = [];
+    for (const [name, css] of mutations) {
+      const id = `mutation-${mutationResults.length}`;
+      await mutationPage.evaluate(([styleId, styleCss]) => {
+        const el = document.createElement('style');
+        el.id = styleId;
+        el.textContent = styleCss;
+        document.head.appendChild(el);
+      }, [id, css]);
+      const measured = await measureAgainstInjectedBase(mutationPage);
+      mutationResults.push({ name, head: measured.head, base: measured.injectedBase, caught: measured.head.tracesH < measured.injectedBase.tracesH - 0.5 });
+      await mutationPage.evaluate((styleId) => document.getElementById(styleId).remove(), id);
+      await settle(mutationPage);
+    }
+    check(
+      'injected-base comparison catches bar growth from padding, gap and label size',
+      mutationResults.every((r) => r.caught),
+      JSON.stringify(mutationResults),
+    );
+    await mutationContext.close();
   }
 
   const dynamicHeightCases = [];
