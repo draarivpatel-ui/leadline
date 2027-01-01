@@ -1404,6 +1404,9 @@ body.text-enlarged .facts dd {
   .controls {
     flex-shrink: 100;
   }
+  body.text-enlarged .local {
+    max-width: none;
+  }
   body.text-enlarged .controls {
     order: 5;
     width: 100%;
