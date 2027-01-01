@@ -657,7 +657,7 @@ try {
     JSON.stringify({ clickedVisible, afterMouseLeave }),
   );
   const firstRowBox = await rows.nth(0).boundingBox();
-  await escapePage.mouse.move(firstRowBox.x + 12, firstRowBox.y + firstRowBox.height / 2, { steps: 4 });
+  await escapePage.mouse.move(firstRowBox.x + firstRowBox.width / 2, firstRowBox.y + firstRowBox.height / 2, { steps: 4 });
   await settle(escapePage);
   const afterReenter = await toolsState(escapePage);
   check(
