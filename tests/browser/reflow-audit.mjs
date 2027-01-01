@@ -323,7 +323,7 @@ async function runCombo(combo) {
 
   await page.click('#tab-ann');
   const stageBox = page.locator('#ann-stages');
-  if (await stageBox.count() && !(await stageBox.isChecked())) await stageBox.click();
+  if ((await stageBox.count()) && (await stageBox.isVisible()) && !(await stageBox.isChecked())) await stageBox.click();
   await settle(page);
   await inspectState(page, combo, 'marks', wantsCapture(combo, 'marks'));
 
