@@ -81,6 +81,7 @@
               <button class="btn btn-icon" type="button" id="gain-up" aria-label="Raise gain"><svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg></button>
             </div>
             <select id="sensitivity" aria-label="Sensitivity in microvolts per millimetre"><option value="" selected>Fit</option><option value="3">3 µV/mm</option><option value="5">5 µV/mm</option><option value="7">7 µV/mm</option><option value="10">10 µV/mm</option><option value="15">15 µV/mm</option><option value="20">20 µV/mm</option><option value="30">30 µV/mm</option><option value="50">50 µV/mm</option></select>
+            <button class="btn row-reset" type="button" id="reset-rows" hidden>Reset row scales</button>
           </div>
         </div>
         <label class="field"><span>Window</span>
@@ -112,7 +113,7 @@
       </section>
 
       <section class="viewer" id="viewer" hidden aria-label="Recording">
-        <div class="labels" id="labels" aria-hidden="true"></div>
+        <div class="labels" id="labels" role="group" aria-label="Channels"></div>
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
         </div>
@@ -154,6 +155,7 @@
             </div>
             <label class="field power-channel-field"><span>Channels</span><select id="power-channels" multiple size="6"></select></label>
             <p class="power-status" id="power-empty" hidden>This file has no EEG or EOG channel this comparison can use.</p>
+            <p class="power-status power-bad-note" id="power-bad-note" hidden></p>
             <div class="power-actions">
               <button class="btn btn-primary" type="button" id="power-run">Compare</button>
               <button class="btn" type="button" id="power-cancel" hidden>Stop</button>
@@ -164,6 +166,7 @@
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
             <dl class="facts" id="facts"></dl>
             <div id="notes"></div>
+            <p class="note" id="average-bad-note" hidden></p>
           </div>
         </aside>
       </section>

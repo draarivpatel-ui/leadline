@@ -137,6 +137,21 @@ try {
     JSON.stringify({ options: afterKeys.powerOptions, note: afterKeys.powerNote }),
   );
 
+  // In an average-reference montage the bad mark stays a view mark: the reference is not silently rebuilt.
+  await page.selectOption('#montage', 'average');
+  await page.evaluate(() => window.__leadline.whenIdle());
+  const averageUse = await page.evaluate(() => ({
+    hidden: document.getElementById('average-bad-note').hidden,
+    text: document.getElementById('average-bad-note').textContent,
+  }));
+  check(
+    'the File panel says a bad channel stays in the average reference',
+    !averageUse.hidden && averageUse.text === 'The bad channel stays in the average reference.',
+    JSON.stringify(averageUse),
+  );
+  await page.selectOption('#montage', 'referential');
+  await page.evaluate(() => window.__leadline.whenIdle());
+
   // The exported picture uses the same row labels and trace scene as the screen.
   const exportProbe = await page.evaluate(() => {
     const texts = [];

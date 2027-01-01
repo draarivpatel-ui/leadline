@@ -7,6 +7,7 @@ import { createEngineClient, heartScaleLabel, isEegLike, isSleepRecording, stage
 import { CLOCK_WARNING } from '../core/edf/recording';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
+import { derivationKey, displayedBarScale, dragChannelGain, meaningfulChannelGain, stepChannelGain } from './channels';
 import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
 import { fmtVal, fmtRate } from './readout';
 import { FigureTooLargeError, makeFigure } from './figure';
@@ -49,6 +50,10 @@ interface State {
   winPxmm: number;
   mmMeasurement: MmMeasurement | null;
   grid: number;
+  /** View-only multipliers by derivation key. Missing rows use the shared scale. */
+  channelGain: Map<string, number>;
+  /** Derivation keys marked bad for this open file. */
+  badChannels: Set<string>;
   scales: number[];
   offsets: number[];
   tight: boolean[];
@@ -93,6 +98,8 @@ const S: State = {
   winPxmm: 0,
   mmMeasurement: loadMeasurement(),
   grid: 1,
+  channelGain: new Map(),
+  badChannels: new Set(),
   scales: [],
   offsets: [],
   tight: [],
@@ -284,6 +291,10 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   resetPower();
   showSpecEmpty(false);
   S.rescale = true;
+  S.channelGain.clear();
+  S.badChannels.clear();
+  updateResetRows();
+  updateBadNotes();
   // A missing face can use the chart's fallback font without losing the recording.
   await Promise.allSettled(['500 12px Sounding', '600 12px Sounding', 'italic 500 12px Sounding'].map((f) => document.fonts.load(f)));
   pageRequests += pageObserver.takeRecords().length;
@@ -425,6 +436,8 @@ async function applyMontage() {
     return;
   }
   S.channels = await eeg.channels();
+  updateResetRows();
+  updateBadNotes();
   // Again, now that the channel list is the new one: a reply that arrived in between belongs to neither.
   settingsChanged();
   const note = S.info?.montages.find((m) => m.id === id)?.note;
@@ -606,6 +619,101 @@ const unitOf = (u: string) => {
 /** File labels as shown: trailing padding dots (PhysioNet motor imagery) trimmed; the title keeps the original. */
 const shown = (label: string) => label.replace(/\.+$/, '');
 
+/* ---------------- per-row scale and bad marks ---------------- */
+function channelKeyAt(index: number): string | null {
+  const d = S.channels[index];
+  return d ? derivationKey(d) : null;
+}
+
+function channelGainAt(index: number): number {
+  const key = channelKeyAt(index);
+  return (key && S.channelGain.get(key)) ?? 1;
+}
+
+function isBadAt(index: number): boolean {
+  const key = channelKeyAt(index);
+  return !!key && S.badChannels.has(key);
+}
+
+function currentChannelKeys() {
+  return new Set(S.channels.map((c) => derivationKey(c)));
+}
+
+function currentAdjustedCount() {
+  const keys = currentChannelKeys();
+  return [...S.channelGain.keys()].filter((key) => keys.has(key)).length;
+}
+
+function currentBadCount() {
+  const keys = currentChannelKeys();
+  return [...S.badChannels].filter((key) => keys.has(key)).length;
+}
+
+function updateResetRows() {
+  $('reset-rows').hidden = currentAdjustedCount() === 0;
+}
+
+function setChannelGain(index: number, gain: number) {
+  const key = channelKeyAt(index);
+  if (!key) return;
+  const next = meaningfulChannelGain(gain);
+  if (next === 1) S.channelGain.delete(key);
+  else S.channelGain.set(key, next);
+  updateResetRows();
+  draw();
+}
+
+function stepChannelScale(index: number, larger: boolean) {
+  setChannelGain(index, stepChannelGain(channelGainAt(index), larger));
+}
+
+function resetChannelGains() {
+  if (S.channelGain.size === 0) return;
+  S.channelGain.clear();
+  updateResetRows();
+  draw();
+}
+
+function usablePowerBadCount() {
+  return S.channels.reduce((n, c, i) => n + (c.kind !== 'other' && isEegLike(c) && isBadAt(i) ? 1 : 0), 0);
+}
+
+function updatePowerBadNote() {
+  const n = usablePowerBadCount();
+  const el = $('power-bad-note');
+  el.hidden = n === 0;
+  el.textContent = n === 1 ? 'One bad channel is left out of Power comparisons.' : `${n} bad channels are left out of Power comparisons.`;
+}
+
+function updateAverageBadNote() {
+  const n = currentBadCount();
+  const average = $<HTMLSelectElement>('montage').value === 'average';
+  const el = $('average-bad-note');
+  el.hidden = n === 0 || !average;
+  el.textContent = n === 1 ? 'The bad channel stays in the average reference.' : 'Bad channels stay in the average reference.';
+}
+
+function updateBadNotes() {
+  updatePowerBadNote();
+  updateAverageBadNote();
+}
+
+function refreshPowerChannels() {
+  const firstEeg = Math.max(0, S.channels.findIndex((c) => c.kind === 'eeg' && c.sampleRate >= 64));
+  fillPowerChannels(firstEeg);
+  updateBadNotes();
+}
+
+function setChannelBad(index: number, bad: boolean) {
+  const key = channelKeyAt(index);
+  if (!key || isBadAt(index) === bad) return;
+  if (bad) S.badChannels.add(key);
+  else S.badChannels.delete(key);
+  invalidatePower();
+  refreshPowerChannels();
+  draw();
+}
+
 /** A montage note waiting to be shown together with the skipped filters of that montage's first window. */
 let pendingNote = '';
 
@@ -699,6 +807,8 @@ function groupStarts(): Set<number> {
   return set;
 }
 
+let scaleDrag: { pointerId: number; index: number; y: number; gain: number; moved: boolean } | null = null;
+
 function renderLabels() {
   labels.innerHTML = '';
   labels.style.height = `${S.channels.length * rowH}px`;
@@ -708,6 +818,8 @@ function renderLabels() {
     el.className = `row-label${starts.has(i) ? ' group-start' : ''}${rowH >= 40 ? ' tall' : ''}`;
     el.style.top = `${i * rowH}px`;
     el.style.height = `${rowH}px`;
+    el.tabIndex = 0;
+    el.setAttribute('role', 'group');
     const name = document.createElement('span');
     name.className = 'name';
     name.textContent = shown(c.label);
@@ -721,7 +833,66 @@ function renderLabels() {
     val.className = 'val';
     const tag = document.createElement('span');
     tag.className = 'tag';
-    el.append(name, tag, bar, scale, val);
+    for (const part of [name, tag, bar, scale, val]) part.setAttribute('aria-hidden', 'true');
+
+    const tools = document.createElement('span');
+    tools.className = 'row-tools';
+    tools.addEventListener('pointerdown', (e) => e.stopPropagation());
+    const tool = (className: string, text: string, label: string, run: () => void) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = `row-tool ${className}`;
+      b.tabIndex = -1;
+      b.textContent = text;
+      b.setAttribute('aria-label', label);
+      b.title = label;
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        run();
+      });
+      return b;
+    };
+    const smaller = tool('row-smaller', '−', `Make ${shown(c.label)} smaller`, () => stepChannelScale(i, false));
+    const larger = tool('row-larger', '+', `Make ${shown(c.label)} larger`, () => stepChannelScale(i, true));
+    const bad = tool('row-bad', 'bad', `Mark ${shown(c.label)} as bad`, () => setChannelBad(i, !isBadAt(i)));
+    bad.setAttribute('aria-pressed', 'false');
+    tools.append(smaller, larger, bad);
+
+    el.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') {
+        stepChannelScale(i, true);
+      } else if (e.key === 'ArrowDown' || e.key === '-' || e.key === '_') {
+        stepChannelScale(i, false);
+      } else if (e.key === 'b' || e.key === 'B') {
+        setChannelBad(i, !isBadAt(i));
+      } else {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    el.addEventListener('pointerdown', (e) => {
+      if (!S.info || e.button !== 0) return;
+      el.focus({ preventScroll: true });
+      scaleDrag = { pointerId: e.pointerId, index: i, y: e.clientY, gain: channelGainAt(i), moved: false };
+      el.setPointerCapture(e.pointerId);
+    });
+    el.addEventListener('pointermove', (e) => {
+      if (scaleDrag?.pointerId !== e.pointerId) return;
+      const delta = e.clientY - scaleDrag.y;
+      if (!scaleDrag.moved && Math.abs(delta) < 3) return;
+      scaleDrag.moved = true;
+      setChannelGain(scaleDrag.index, dragChannelGain(scaleDrag.gain, delta));
+      e.preventDefault();
+    });
+    const endScaleDrag = (e: PointerEvent) => {
+      if (scaleDrag?.pointerId === e.pointerId) scaleDrag = null;
+    };
+    el.addEventListener('pointerup', endScaleDrag);
+    el.addEventListener('pointercancel', endScaleDrag);
+    el.addEventListener('lostpointercapture', endScaleDrag);
+
+    el.append(name, tag, bar, scale, val, tools);
     labels.append(el);
   });
   syncLabelScroll();
@@ -740,7 +911,7 @@ function updateLabelValues() {
     const el = row.querySelector<HTMLElement>('.val')!;
     const sc = row.querySelector<HTMLElement>('.scale')!;
     const c = win?.channels[i];
-    markFilters(row, c);
+    markFilters(row, c, i);
     if (!c) {
       el.textContent = '';
       sc.textContent = '';
@@ -748,15 +919,20 @@ function updateLabelValues() {
       row.querySelector<HTMLElement>('.scalebar')!.title = '';
       return;
     }
-    // The bar is half a row tall, so it measures exactly this much signal.
-    const scaleText = `${fmtScale(S.scales[i] / S.gain)} ${unitOf(c.unit)}`.trim();
+    // The bar is half a row tall, so it measures exactly this much signal after both shared and per-row gain.
+    const rowGain = channelGainAt(i);
+    const shownScale = displayedBarScale(S.scales[i] || 1, S.gain, rowGain);
+    const scaleText = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
     sc.textContent = scaleText;
     row.querySelector<HTMLElement>('.scalebar')!.title = `Bar height: ${scaleText}`;
+    updateRowA11y(row, i, c, scaleText);
     if (S.cursorX === null) {
       // Short rows have one value slot: it names the bar's scale on the first row of each run that shares one.
+      // A row with its own gain always names its own scale, even when another row happens to share the number.
       const prev = win?.channels[i - 1];
-      const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || S.scales[i - 1] / S.gain !== S.scales[i] / S.gain;
-      el.textContent = row.classList.contains('tall') || !first ? '' : scaleText;
+      const prevScale = prev ? displayedBarScale(S.scales[i - 1] || 1, S.gain, channelGainAt(i - 1)) : Number.NaN;
+      const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale;
+      el.textContent = row.classList.contains('tall') || (!first && rowGain === 1) ? '' : scaleText;
       row.classList.remove('hot');
       return;
     }
@@ -774,11 +950,30 @@ function updateLabelValues() {
   });
 }
 
+function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channels'][number], scaleText: string) {
+  const bad = isBadAt(index);
+  const gain = channelGainAt(index);
+  const key = `${bad}|${gain}|${scaleText}|${c.label}`;
+  if (row.dataset.channelState === key) return;
+  row.dataset.channelState = key;
+  row.classList.toggle('bad', bad);
+  row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad,' : ''}, scale bar ${scaleText}`);
+  row.setAttribute('aria-description', 'Arrow Up or plus makes this channel larger. Arrow Down or minus makes it smaller. B marks it bad or clears the mark.');
+  const button = row.querySelector<HTMLButtonElement>('.row-bad');
+  if (button) {
+    const action = bad ? `Clear the bad mark from ${shown(c.label)}` : `Mark ${shown(c.label)} as bad`;
+    button.setAttribute('aria-pressed', String(bad));
+    button.setAttribute('aria-label', action);
+    button.title = action;
+  }
+}
+
 /** Rows drawn without some or all of the chosen filters say so: a tag on the label, the details in its title. */
-function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | undefined) {
+function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | undefined, index: number) {
   const skipped = c?.skippedFilters ?? [];
+  const bad = isBadAt(index);
   // Runs on every draw (cursor moves too): touch the DOM only when this row's state changes.
-  const key = `${c?.kind ?? ''}|${skipped.join(',')}`;
+  const key = `${bad}|${c?.kind ?? ''}|${skipped.join(',')}`;
   if (row.dataset.filters === key) return;
   row.dataset.filters = key;
   const raw = !!c && c.kind === 'other' && skipped.length > 0;
@@ -786,10 +981,14 @@ function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | und
   row.classList.toggle('unfiltered', raw);
   row.classList.toggle('part-filtered', partial);
   const tag = row.querySelector<HTMLElement>('.tag')!;
-  tag.textContent = raw ? 'raw' : partial ? 'part' : '';
+  tag.textContent = [bad ? 'bad' : '', raw ? 'raw' : partial ? 'part' : ''].filter(Boolean).join(' ');
   const name = row.querySelector<HTMLElement>('.name')!;
   const base = name.title.split('\n')[0];
-  name.title = raw ? `${base}\nNot an EEG channel: drawn without the display filters.` : partial ? `${base}\nDrawn without: ${skipped.join(', ')}.` : base;
+  const notes: string[] = [];
+  if (bad) notes.push('Marked bad.');
+  if (raw) notes.push('Not an EEG channel: drawn without the display filters.');
+  else if (partial) notes.push(`Drawn without: ${skipped.join(', ')}.`);
+  name.title = [base, ...notes].join('\n');
   tag.title = name.title;
 }
 
@@ -811,6 +1010,8 @@ function currentTraceScene() {
     scales: S.scales,
     offsets: S.offsets,
     gain: S.gain,
+    channelGain: win.channels.map((_, i) => channelGainAt(i)),
+    bad: win.channels.map((_, i) => isBadAt(i)),
     tight: S.tight,
     fixed: win.channels.map((c) => Number.isFinite(fixedScaleFor(c))),
     grid: S.grid,
@@ -831,6 +1032,7 @@ function draw() {
   applySensitivityScales();
   const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
   drawTraces(ctx, traceLayout(w), currentTraceScene(), P);
+  updateResetRows();
   drawChart();
   updateLabelValues();
   const view = displayedView(S);
@@ -892,6 +1094,11 @@ function figureFacts() {
   } else {
     facts.push({ label: 'Gain', value: gainText() });
   }
+  const adjustedRows = currentAdjustedCount();
+  if (adjustedRows) facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
+  const badRows = currentBadCount();
+  if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked` });
+  if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
   if (specLabel) facts.push({ label: 'Spectrogram', value: specLabel });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
@@ -1110,7 +1317,7 @@ function fillPowerChannels(firstEeg: number) {
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
   S.channels.forEach((c, i) => {
-    if (c.kind === 'other' || !isEegLike(c)) return;
+    if (c.kind === 'other' || !isEegLike(c) || isBadAt(i)) return;
     const o = document.createElement('option');
     o.value = String(i);
     o.textContent = shown(c.label);
@@ -1124,7 +1331,10 @@ function fillPowerChannels(firstEeg: number) {
   }
   if (!any && sel.options.length) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
-  $('power-empty').hidden = sel.options.length > 0;
+  const usable = S.channels.filter((c) => c.kind !== 'other' && isEegLike(c)).length;
+  const empty = $('power-empty');
+  empty.textContent = usable > 0 && usablePowerBadCount() === usable ? 'Every usable EEG or EOG channel is marked bad.' : 'This file has no EEG or EOG channel this comparison can use.';
+  empty.hidden = sel.options.length > 0;
 }
 
 function powerZoneMarks() {
@@ -1851,6 +2061,7 @@ $('sensitivity').addEventListener('change', () => {
   if (!S.sensitivity && S.win) autoscale(S.win);
   draw();
 });
+$('reset-rows').addEventListener('click', resetChannelGains);
 
 const measureDialog = $<HTMLDialogElement>('measure-dialog');
 function openMeasureDialog() {

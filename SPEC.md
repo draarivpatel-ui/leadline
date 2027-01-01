@@ -290,6 +290,22 @@ millimetres are the CSS nominal 96/25.4 px until a ruler measurement in the same
 them. They are display geometry, not a clinical accuracy claim. The saved PNG is scaled image data; settled facts say
 nominal or measured at capture, which remains true after print scaling.
 
+Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
+or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
+filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value. Mouse,
+touch and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical drag of the row label is a
+continuous form of the same multiplier, clamped from 1/16 to 64. Reset row scales removes every per-row multiplier
+at once; the shared gain still applies. Because the page otherwise keeps no view state after a reload, these
+multipliers are session-only and are not written to storage or uploaded.
+
+Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label, its trace is
+drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
+bad. The mark is session-only for the open file. Power comparisons leave bad EEG and EOG rows out of the channel
+picker, and the Power panel says so. An average-reference montage is not rebuilt: bad channels stay in the average
+because the mark is view state, not an edit of the recording. When the average reference is in use, the File panel
+and exported facts say that bad channels are included. This disclosure is the safer choice for a viewer whose values
+must continue to mean the montage named on screen.
+
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
 as 10*log10. `nfft` is the next power of two at or above `nperseg` (radix-2 FFT). Long ranges are computed in
@@ -312,7 +328,8 @@ runs; backward onset overlaps do not, matching the filter. Gap and settling seco
 least about a second, and samples at a digital limit are disclosed. When the 120 s margin cap can cut settling,
 the quality line says so. The picker is limited to usable EEG and EOG voltage channels; an empty picker says
 "This file has no EEG or EOG channel this comparison can use." The montage and display filters apply to both
-stretches and are named. Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
+stretches and are named. Rows marked bad are not offered in the picker, and the panel says how many are left out.
+Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
 absent when either side has no power, with no significance or diagnostic claim. When no usable segment of a stretch
 changes at all in the recording, its power is 0 also after filtering, and share and B/A are absent. The worker runs one comparison
 at a time; a newer comparison or another file stops the one before.
