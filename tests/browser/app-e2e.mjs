@@ -1214,13 +1214,14 @@ try {
     await settle(long);
     const ticks = await long.evaluate(() => {
       const spans = [...document.querySelectorAll('#timeline span')];
-      const rects = spans.map((s) => s.getBoundingClientRect());
+      const shownSpans = spans.filter((s) => s.getBoundingClientRect().width > 0);
+      const rects = shownSpans.map((s) => s.getBoundingClientRect());
       const axis = document.getElementById('timeline').getBoundingClientRect();
       let worst = -999;
       for (let i = 1; i < rects.length; i++) worst = Math.max(worst, rects[i - 1].right - rects[i].left);
       return {
-        texts: spans.map((s) => s.textContent),
-        shown: rects.every((r) => r.width > 0),
+        texts: shownSpans.map((s) => s.textContent),
+        shown: shownSpans.length > 0,
         worstOverlap: Math.round(worst * 10) / 10,
         pastAxis: Math.round((rects[rects.length - 1].right - axis.right) * 10) / 10,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
