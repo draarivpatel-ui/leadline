@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.15
+
+- With large browser text, choice boxes and number fields grow to fit their text, and the panel tabs wrap so Annotations, Power and File can all be reached.
+- With large browser text on a laptop, the panel stays beside the traces at its usual width, and at very large sizes the facts in the File panel stand one under the other.
+- Changing the browser's text size with a file open now redraws the channel rows at once. Larger text means taller rows, so fewer channels fit on the screen and you scroll to see the rest.
+- The Samples menu stays inside a narrow window.
+- On a phone with the panel open, moving by keyboard can bring a control above the panel.
+
 ## 0.1.14
 
 - One channel can be made larger or smaller on its own by buttons, keys or a mouse drag. Reset row scales in the File panel puts all rows back on the shared scale without moving the page.
