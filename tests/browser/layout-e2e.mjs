@@ -1,0 +1,285 @@
+// Browser measurements for the exact top-bar layout and for stable text wrapping.
+import { chromium } from 'playwright-core';
+import { spawn } from 'node:child_process';
+
+const server = spawn('npx', ['vite', 'preview', '--host', '127.0.0.1', '--port', '5193'], { stdio: 'ignore' });
+async function waitReady() {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const r = await fetch('http://127.0.0.1:5193/');
+      if (r.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  throw new Error('vite preview did not start');
+}
+await waitReady();
+const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const results = [];
+function check(name, ok, details = '') {
+  results.push({ name, ok });
+  console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${details ? `  (${details})` : ''}`);
+}
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const ready = async (page) => {
+  await page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
+  await settle(page);
+};
+function ascii(text, width) {
+  const b = Buffer.alloc(width, 0x20);
+  b.write(String(text), 0, Math.min(width, Buffer.byteLength(String(text))), 'ascii');
+  return b;
+}
+function clinical13() {
+  const ns = 13;
+  const seconds = 12;
+  const rate = 128;
+  const fixed = [
+    ascii('0', 8), ascii('leadline layout test', 80), ascii('synthetic', 80), ascii('01.01.20', 8), ascii('00.00.00', 8),
+    ascii(String(256 + ns * 256), 8), ascii('', 44), ascii(String(seconds), 8), ascii('1', 8), ascii(String(ns), 4),
+  ];
+  const parts = [
+    Buffer.concat(Array.from({ length: ns }, (_, i) => ascii(`EEG C${i + 1}-REF`, 16))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 80))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('uV', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('-100', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('100', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('-32768', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('32767', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 80))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii(String(rate), 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 32))),
+  ];
+  return Buffer.concat([...fixed, ...parts, Buffer.alloc(seconds * ns * rate * 2)]);
+}
+function hourEdf(hours = 30) {
+  const ns = 1;
+  const rate = 1;
+  const seconds = hours * 3600;
+  const fixed = [
+    ascii('0', 8), ascii('leadline clock test', 80), ascii('synthetic', 80), ascii('01.01.20', 8), ascii('00.00.00', 8),
+    ascii(String(256 + ns * 256), 8), ascii('', 44), ascii(String(seconds), 8), ascii('1', 8), ascii(String(ns), 4),
+  ];
+  const parts = [
+    ascii('EEG Cz', 16), ascii('', 80), ascii('uV', 8), ascii('-100', 8), ascii('100', 8), ascii('-32768', 8), ascii('32767', 8), ascii('', 80), ascii(String(rate), 8), ascii('', 32),
+  ];
+  return Buffer.concat([...fixed, ...parts, Buffer.alloc(seconds * ns * rate * 2)]);
+}
+
+/* Numbers measured in Chromium on e9b616f with the sleep sample. The clinical
+   recording produced the same boxes. Widths are CSS pixels. */
+const expected = {
+  1024: { barH: 64, controlsW: 0, controlsH: 0, rows: 0, fields: [0, 0, 0, 0, 0, 0, 0] },
+  1200: { barH: 79, controlsW: 770.188, controlsH: 44, rows: 1, fields: [96, 74, 70, 70, 229.188, 90, 110] },
+  1280: { barH: 79, controlsW: 837.25, controlsH: 44, rows: 1, fields: [163.063, 74, 70, 70, 229.188, 90, 110] },
+  1366: { barH: 79, controlsW: 923.141, controlsH: 44, rows: 1, fields: [248.953, 74, 70, 70, 229.188, 90, 110] },
+  1440: { barH: 64, controlsW: 859.813, controlsH: 44, rows: 1, fields: [121.625, 78, 74, 74, 229.188, 94, 114] },
+  1600: { barH: 64, controlsW: 1019.5, controlsH: 44, rows: 1, fields: [281.313, 78, 74, 74, 229.188, 94, 114] },
+  1920: { barH: 64, controlsW: 1024.188, controlsH: 44, rows: 1, fields: [286, 78, 74, 74, 229.188, 94, 114] },
+};
+const narrowOpenLayout = {
+  barH: 193,
+  controlsW: 992,
+  controlsH: 111,
+  rows: 2,
+  fields: [286, 78, 74, 74, 229.1875, 94, 114],
+};
+const names = ['Montage', 'High-pass', 'Low-pass', 'Notch', 'Gain and sensitivity', 'Window', 'Grid'];
+async function measureLayout(page) {
+  return page.evaluate((names) => {
+    const bar = document.querySelector('.bar').getBoundingClientRect();
+    const controls = document.getElementById('controls');
+    const cr = controls.getBoundingClientRect();
+    const fields = [...controls.querySelectorAll('.field')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { name: el.querySelector('span')?.textContent?.trim() ?? '', w: r.width, h: r.height, top: r.top };
+    });
+    const ordered = names.map((name) => fields.find((f) => f.name === name) ?? { w: -1, h: -1, top: -1 });
+    return {
+      barH: bar.height,
+      controlsW: cr.width,
+      controlsH: cr.height,
+      rows: new Set(ordered.filter((f) => f.w > 0).map((f) => Math.round(f.top))).size,
+      fields: ordered.map((f) => f.w),
+      heights: ordered.map((f) => f.h),
+      fontStatus: document.fonts.status,
+      overflow: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  }, names);
+}
+function closeEnough(actual, want, tolerance = 0.5) {
+  return Math.abs(actual - want) <= tolerance;
+}
+function layoutMatches(actual, want) {
+  return closeEnough(actual.barH, want.barH) &&
+    closeEnough(actual.controlsW, want.controlsW) &&
+    closeEnough(actual.controlsH, want.controlsH) &&
+    actual.rows === want.rows &&
+    actual.fields.every((w, i) => closeEnough(w, want.fields[i])) &&
+    actual.heights.every((h) => h === 0 ? want.rows === 0 : closeEnough(h, 44)) &&
+    actual.overflow <= 0;
+}
+async function measureControlRows(page) {
+  return page.evaluate(() => {
+    const fields = [...document.querySelectorAll('#controls > .field')].filter((el) => el.getBoundingClientRect().width > 0);
+    return new Set(fields.map((el) => Math.round(el.getBoundingClientRect().top))).size;
+  });
+}
+
+try {
+  for (const width of [1024, 1200, 1280, 1366, 1440, 1600, 1920]) {
+    const context = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => console.error('pageerror', e));
+    let releaseFonts = () => {};
+    const fontGate = new Promise((resolve) => { releaseFonts = resolve; });
+    await page.route('**/fonts/*.woff2', async (route) => {
+      await fontGate;
+      await route.continue();
+    });
+    setTimeout(() => releaseFonts(), 700);
+    await page.goto('http://127.0.0.1:5193/', { waitUntil: 'domcontentloaded' });
+    await page.click('.start-samples [data-sample="sleep"]');
+    await ready(page);
+    const immediatePanel = await measureLayout(page);
+    check(`${width} px sleep panel immediately after loading: exact ordinary top bar`, layoutMatches(immediatePanel, expected[width]), JSON.stringify(immediatePanel));
+    const earlyFont = await page.evaluate(() => document.fonts.status);
+    releaseFonts();
+    await page.evaluate(() => document.fonts.ready);
+    await settle(page);
+
+    const sleepPanel = await measureLayout(page);
+    check(`${width} px sleep panel: exact ordinary top bar`, layoutMatches(sleepPanel, expected[width]), JSON.stringify({ ...sleepPanel, earlyFont }));
+    await page.click('#panel-close');
+    await settle(page);
+    const sleepNoPanel = await measureLayout(page);
+    check(`${width} px sleep without panel: exact ordinary top bar`, layoutMatches(sleepNoPanel, expected[width]), JSON.stringify(sleepNoPanel));
+    if (width === 1024) {
+      await page.click('#settings-toggle');
+      await settle(page);
+      const sleepOpen = await measureLayout(page);
+      check('1024 px sleep settings open: exact ordinary top bar', layoutMatches(sleepOpen, narrowOpenLayout), JSON.stringify(sleepOpen));
+      await page.click('#settings-toggle');
+      await settle(page);
+    }
+
+    await page.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
+    await ready(page);
+    await page.evaluate(() => document.fonts.ready);
+    await settle(page);
+    const clinicalNoPanel = await measureLayout(page);
+    check(`${width} px clinical without panel: exact ordinary top bar`, layoutMatches(clinicalNoPanel, expected[width]), JSON.stringify(clinicalNoPanel));
+    await page.click('#panel-open');
+    await settle(page);
+    const clinicalPanel = await measureLayout(page);
+    check(`${width} px clinical panel: exact ordinary top bar`, layoutMatches(clinicalPanel, expected[width]), JSON.stringify(clinicalPanel));
+    await context.close();
+  }
+
+  // Enlarged text may wrap, but only in one direction as space changes. Find the
+  // widest-row transition coarsely, then cross it one pixel at a time.
+  const context = await browser.newContext({ viewport: { width: 1500, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:5193/');
+  await page.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
+  await ready(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  await settle(page);
+  const coarse = [];
+  for (let width = 1200; width <= 2400; width += 50) {
+    await page.setViewportSize({ width, height: 800 });
+    await settle(page);
+    coarse.push({ width, rows: await measureControlRows(page) });
+  }
+  let transition = null;
+  for (let i = 1; i < coarse.length; i++) {
+    if (coarse[i].rows < coarse[i - 1].rows) {
+      const target = coarse[i].rows;
+      let lo = coarse[i - 1].width;
+      let hi = coarse[i].width;
+      while (hi - lo > 1) {
+        const mid = Math.floor((lo + hi) / 2);
+        await page.setViewportSize({ width: mid, height: 800 });
+        await settle(page);
+        if ((await measureControlRows(page)) <= target) hi = mid;
+        else lo = mid;
+      }
+      transition = { width: hi, from: coarse[i - 1].rows, to: target };
+    }
+  }
+  if (!transition) {
+    check('200 percent text wrapping has a widening transition in the measured range', false, JSON.stringify(coarse));
+  } else {
+    const nowrapOverflow = async (width) => {
+      await page.setViewportSize({ width, height: 800 });
+      await settle(page);
+      return page.evaluate(() => {
+        const bar = document.querySelector('.bar');
+        const controls = document.getElementById('controls');
+        const wasCrowded = bar.classList.contains('text-crowded');
+        bar.classList.remove('text-crowded');
+        controls.style.flexWrap = 'nowrap';
+        const overflow = document.documentElement.scrollWidth - window.innerWidth;
+        controls.style.flexWrap = '';
+        bar.classList.toggle('text-crowded', wasCrowded);
+        return overflow;
+      });
+    };
+    const crowdedOverflow = await nowrapOverflow(transition.width - 1);
+    const fittingOverflow = await nowrapOverflow(transition.width);
+    const start = Math.max(1181, transition.width - 5);
+    const seen = [];
+    let flicker = 0;
+    for (let width = start; width < start + 200; width++) {
+      await page.setViewportSize({ width, height: 800 });
+      await settle(page);
+      const first = await measureControlRows(page);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(r)));
+      const second = await measureControlRows(page);
+      if (first !== second) flicker++;
+      seen.push({ width, rows: second });
+    }
+    const transitions = seen.slice(1).filter((row, i) => row.rows !== seen[i].rows).length;
+    const reversals = seen.slice(1).filter((row, i) => row.rows > seen[i].rows).length;
+    check(
+      '200 percent text wrapping is necessary and stable across 200 one-pixel resizes',
+      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow > 0 && fittingOverflow <= 1,
+      JSON.stringify({ transition, start, flicker, transitions, reversals, crowdedOverflow, fittingOverflow, first: seen[0], last: seen.at(-1) }),
+    );
+  }
+  await context.close();
+
+  // A clock label hidden for lack of room is not deleted: it returns when the text becomes small again.
+  const clockContext = await browser.newContext({ viewport: { width: 700, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const clock = await clockContext.newPage();
+  await clock.goto('http://127.0.0.1:5193/');
+  await clock.setInputFiles('#file-input', { name: 'clock.edf', mimeType: 'application/octet-stream', buffer: hourEdf() });
+  await ready(clock);
+  await settle(clock);
+  const visibleLabels = () => clock.evaluate(() => {
+    const spans = [...document.querySelectorAll('#timeline span')];
+    return { total: spans.length, visible: spans.filter((s) => s.getBoundingClientRect().width > 0).length, hidden: spans.filter((s) => s.hidden).length };
+  });
+  const before = await visibleLabels();
+  await clock.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  await settle(clock);
+  await clock.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const enlarged = await visibleLabels();
+  await clock.evaluate(() => { document.documentElement.style.fontSize = ''; });
+  await settle(clock);
+  await clock.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const restored = await visibleLabels();
+  check(
+    'hidden clock labels return when their text fits again',
+    before.total > 1 && enlarged.hidden > 0 && restored.visible === before.visible && restored.total === before.total,
+    JSON.stringify({ before, enlarged, restored }),
+  );
+  await clockContext.close();
+} finally {
+  await browser.close();
+  server.kill();
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`${results.length - failed.length}/${results.length} layout browser checks passed`);
+if (failed.length) process.exitCode = 1;
