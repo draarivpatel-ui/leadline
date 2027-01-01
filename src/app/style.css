@@ -969,6 +969,7 @@ body.text-enlarged .field select {
 
 body.text-facts-stack .field select {
   height: max(30px, calc(1.2em + 2px));
+  line-height: 1.2;
 }
 
 body.text-enlarged .chart {
