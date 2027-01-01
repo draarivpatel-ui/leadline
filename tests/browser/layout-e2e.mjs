@@ -262,7 +262,7 @@ try {
     const reversals = seen.slice(1).filter((row, i) => row.rows > seen[i].rows).length;
     check(
       '200 percent text wrapping is stable and inside the page across 200 one-pixel resizes',
-      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow > 0 && fittingOverflow <= 1,
+      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow <= 1 && fittingOverflow <= 1,
       JSON.stringify({ transition, start, flicker, transitions, reversals, crowdedOverflow, fittingOverflow, first: seen[0], last: seen.at(-1) }),
     );
   }

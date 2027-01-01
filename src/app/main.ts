@@ -2459,7 +2459,7 @@ function placeMenu() {
   const rect = menuList.getBoundingClientRect();
   const margin = 12;
   let wantedLeft = rect.left;
-  const right = document.documentElement.clientWidth - margin;
+  const right = (document.documentElement?.clientWidth || window.innerWidth) - margin;
   if (rect.right > right) wantedLeft -= rect.right - right;
   if (wantedLeft < margin) wantedLeft = margin;
   const shift = wantedLeft - rect.left;
