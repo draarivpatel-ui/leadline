@@ -40,6 +40,7 @@ export function decimateMinMax(
     let mx = Number.NEGATIVE_INFINITY;
     for (let i = a; i < b; i++) {
       const v = x[i];
+      if (!Number.isFinite(v)) continue;
       if (v < mn) mn = v;
       if (v > mx) mx = v;
     }

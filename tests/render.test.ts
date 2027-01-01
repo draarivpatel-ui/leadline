@@ -83,6 +83,26 @@ it('draws a sample that has a gap on both sides', () => {
   expect(traceStrokes(scene)).toEqual([[0, 20, 1, 20], [300, 30, 301, 30], [500, 18, 600, 16]]);
 });
 
+it('treats infinite raw samples as gaps, never as line ends', () => {
+  const data = Float32Array.of(5, Infinity, 6, -Infinity, 7);
+  const strokes = traceStrokes({
+    start: 0, duration: 7, scales: [10], offsets: [5], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
+    channels: [{ label: 'Fp1', unit: 'uV', sampleRate: 1, kind: 'eeg', mode: 'raw', t0: 0, dt: 1, columns: 700, data, skippedFilters: [], noise: 0 }],
+  });
+  expect(strokes.every((seg) => seg.every(Number.isFinite))).toBe(true);
+  expect(strokes).toEqual([[0, 20, 1, 20], [200, 22, 201, 22], [400, 24, 401, 24]]);
+});
+
+it('treats an infinite end of a minmax column as a gap', () => {
+  const data = Float32Array.of(4, 6, -Infinity, Infinity, 5, 7);
+  const strokes = traceStrokes({
+    start: 0, duration: 3, scales: [10], offsets: [5], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
+    channels: [{ label: 'Fp1', unit: 'uV', sampleRate: 1, kind: 'eeg', mode: 'minmax', t0: 0, dt: 1, columns: 3, data, skippedFilters: [], noise: 0 }],
+  });
+  expect(strokes.every((seg) => seg.every(Number.isFinite))).toBe(true);
+  expect(strokes).toHaveLength(2);
+});
+
 it('cuts a tall wave at its row, but not at a chosen sensitivity', () => {
   const rects = (fixed: boolean[] | undefined, tight?: boolean[]) => {
     const seen: number[][] = [];

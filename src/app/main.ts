@@ -435,6 +435,7 @@ async function applyMontage() {
   S.winPxmm = 0;
   S.spec = null;
   S.specImage = null;
+  tracesWrap.scrollTop = 0;
   fillSpecChannels();
   layout();
   requestWindow();
@@ -517,11 +518,11 @@ function robust(c: WindowResult['channels'][number]) {
     for (let i = 0; i < c.columns; i++) {
       const a = c.data[2 * i];
       const b = c.data[2 * i + 1];
-      if (Number.isNaN(a)) continue;
+      if (!Number.isFinite(a) || !Number.isFinite(b)) continue;
       mids.push((a + b) / 2);
     }
   } else {
-    for (const v of c.data) if (!Number.isNaN(v)) mids.push(v);
+    for (const v of c.data) if (Number.isFinite(v)) mids.push(v);
   }
   if (mids.length === 0) return { median: 0, spread: 0, typical: 0, peak: 1 };
   mids.sort((a, b) => a - b);
@@ -530,7 +531,7 @@ function robust(c: WindowResult['channels'][number]) {
     for (let i = 0; i < c.columns; i++) {
       const a = c.data[2 * i];
       const b = c.data[2 * i + 1];
-      if (!Number.isNaN(a)) amps.push(Math.max(Math.abs(a - median), Math.abs(b - median)));
+      if (Number.isFinite(a) && Number.isFinite(b)) amps.push(Math.max(Math.abs(a - median), Math.abs(b - median)));
     }
   } else {
     for (const v of mids) amps.push(Math.abs(v - median));
@@ -886,6 +887,8 @@ function figureFacts() {
   } else {
     facts.push({ label: 'Gain', value: gainText() });
   }
+  const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
+  if (specLabel) facts.push({ label: 'Spectrogram', value: specLabel });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
   else {
@@ -949,6 +952,34 @@ async function saveFigure() {
   window.setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+let timelineLabelObserver: ResizeObserver | null = null;
+
+function positionTimelineLabels() {
+  const tl = $('timeline');
+  const width = tl.clientWidth;
+  if (!width) return;
+  for (const child of Array.from(tl.children ?? []) as HTMLElement[]) {
+    child.hidden = false;
+    const x = Number(child.dataset.x);
+    if (!Number.isFinite(x)) continue;
+    const center = (x / 100) * width;
+    const half = child.offsetWidth / 2;
+    if (center + half > width) {
+      child.style.left = '100%';
+      child.style.transform = 'translateX(-100%)';
+    } else {
+      child.style.left = `${x}%`;
+      child.style.transform = 'translateX(-50%)';
+    }
+  }
+  // A label that would touch the one before it is hidden, so it can return when its size or the width allows it again.
+  let right = -Infinity;
+  for (const { el, box } of (Array.from(tl.children ?? []) as HTMLElement[]).map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+    if (box.left < right + 4) el.hidden = true;
+    else right = box.right;
+  }
+}
+
 function renderAxes() {
   const da = $('depth-axis');
   da.innerHTML = '';
@@ -984,23 +1015,18 @@ function renderAxes() {
   const first = Math.ceil((startClock) / step) * step - startClock;
   for (let t = first; t <= d; t += step) {
     const s = document.createElement('span');
+    s.dataset.x = String((t / d) * 100);
     s.style.left = `${(t / d) * 100}%`;
     s.textContent = step >= 60 ? clockAt(t).slice(0, 5) : clockAt(t);
     // Over more than a day the same clock time comes again, so the day stands with it.
     if (d > 86400) s.textContent = `Day ${Math.floor((startClock + t) / 86400) + 1} ${s.textContent}`;
     tl.append(s);
   }
-  // A label is centred on its tick; the last one can sit at the right edge, where
-  // that would push half of it outside the axis and widen the page. Pull it back
-  // only as far as needed to keep it inside; labels that already fit stay put.
-  const last = tl.lastElementChild as HTMLElement | null;
-  if (!last) return;
-  last.style.left = `min(${last.style.left}, calc(100% - ${last.offsetWidth / 2}px))`;
-  // A label that would touch the one before it is left out.
-  let right = -Infinity;
-  for (const { el, box } of [...tl.children].map((el) => ({ el, box: el.getBoundingClientRect() }))) {
-    if (box.left < right + 4) el.remove();
-    else right = box.right;
+  positionTimelineLabels();
+  timelineLabelObserver?.disconnect();
+  if ('ResizeObserver' in window) {
+    timelineLabelObserver ??= new ResizeObserver(positionTimelineLabels);
+    for (const child of tl.children) timelineLabelObserver.observe(child);
   }
 }
 
@@ -1409,7 +1435,7 @@ function renderPower() {
   const filters = result.filtered
     ? `high-pass ${hz(result.filters.highpass)}, low-pass ${hz(result.filters.lowpass)}, notch ${hz(result.filters.notch)}`
     : 'display filters not applied';
-  factRow(method, 'Method', `${fmtSeconds(result.segment)} s Welch segments, ${Math.round(result.overlap * 100)}% overlap, periodic Hann, mean removed`);
+  factRow(method, 'Method', `${fmtSeconds(result.segment)} s Welch segments, ${Math.round(result.overlap * 100)}% overlap, periodic Hann, mean removed; a partial segment at the end is left out, not zero padded`);
   factRow(method, 'Power', 'linear power averaged; cells give absolute power, then share of 0.5 to 30 Hz');
   factRow(method, 'Difference', '10 × log10(B / A), in dB');
   factRow(method, 'Settings', `montage ${montage}, ${filters}`);
@@ -1758,12 +1784,17 @@ function measurementResolutionPoll() {
   if (dprNow() !== watchedDpr) measurementResolutionChanged();
 }
 function updateResolutionPoll() {
-  if (S.mmMeasurement && resolutionTimer === null) resolutionTimer = window.setInterval(measurementResolutionPoll, 200);
-  if (!S.mmMeasurement && resolutionTimer !== null) {
+  const active = S.mmMeasurement && !document.hidden;
+  if (active && resolutionTimer === null) resolutionTimer = window.setInterval(measurementResolutionPoll, 200);
+  if (!active && resolutionTimer !== null) {
     window.clearInterval(resolutionTimer);
     resolutionTimer = null;
   }
 }
+document.addEventListener('visibilitychange', () => {
+  updateResolutionPoll();
+  if (!document.hidden) measurementResolutionPoll();
+});
 function watchMeasurementResolution() {
   resolutionQuery?.removeEventListener?.('change', measurementResolutionChanged);
   resolutionQuery?.removeListener?.(measurementResolutionChanged);
@@ -2053,8 +2084,22 @@ window.addEventListener('drop', (e) => {
 
 /* ---------------- resize ---------------- */
 let lastWidth = 0;
+const barEl = document.querySelector<HTMLElement>('.bar')!;
+function updateControlWrap() {
+  barEl.classList.remove('text-crowded');
+  const controls = $('controls');
+  const crowded = controls.scrollWidth > controls.clientWidth + 1 || barEl.scrollWidth > barEl.clientWidth + 1;
+  barEl.classList.toggle('text-crowded', crowded);
+}
+if ('ResizeObserver' in window) {
+  const controlSizes = new ResizeObserver(updateControlWrap);
+  for (const el of document.querySelectorAll('.controls .field, .bar-file, .bar-proof')) controlSizes.observe(el);
+}
+if ('MutationObserver' in window) new MutationObserver(() => requestAnimationFrame(updateControlWrap)).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+updateControlWrap();
 function onResize() {
   if (!S.info) return;
+  updateControlWrap();
   const speedMoved = updateSpeedWindow();
   layout();
   renderAxes();

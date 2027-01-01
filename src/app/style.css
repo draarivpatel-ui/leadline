@@ -255,6 +255,11 @@ input {
   border-left: 1px solid var(--land-rule);
 }
 
+.bar.text-crowded .controls {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   gap: 2px;

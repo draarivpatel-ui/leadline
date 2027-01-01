@@ -299,6 +299,25 @@ it.each(['truncated', 'missing time stamp'])('keeps good scores alongside an ann
   expect(v.get('busy').textContent).toContain('Not added: second.edf');
 });
 
+it('keeps a finite row scale when one sample becomes infinite', async () => {
+  const v = await viewer();
+  for (const id of ['hp', 'lp', 'notch']) {
+    v.get(id).value = '0';
+    v.get(id).dispatchEvent(new Event('change'));
+  }
+  const record: number[] = Array.from({ length: 64 }, (_, i) => (i % 2 ? 1 : -1));
+  record[24] = 32767;
+  const data = synthBytes({ records: 12, signals: [
+    { label: 'Resp', unit: '%', spr: 64, pmin: '-7E38', pmax: '7E38', records: Array.from({ length: 12 }, () => record) },
+  ] });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'infinite.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(Number.isFinite(v.state.scales[0])).toBe(true);
+  expect(v.state.scales[0]).toBeGreaterThan(1);
+});
+
 it('keeps an active voltage channel visible beside a flat one', async () => {
   const v = await viewer();
   const input = v.get('file-input');
