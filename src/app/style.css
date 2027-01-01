@@ -303,11 +303,11 @@ input {
 .stepper {
   display: flex;
   align-items: center;
-  min-height: 30px;
+  height: max(30px, calc(1.45em + 2px));
 }
 
 .stepper .btn {
-  min-height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   width: 30px;
 }
 
