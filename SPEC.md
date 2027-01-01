@@ -292,19 +292,29 @@ nominal or measured at capture, which remains true after print scaling.
 
 Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
 or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
-filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value. Mouse,
-touch and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical drag of the row label is a
-continuous form of the same multiplier, clamped from 1/16 to 64. Reset row scales removes every per-row multiplier
-at once; the shared gain still applies. Because the page otherwise keeps no view state after a reload, these
-multipliers are session-only and are not written to storage or uploaded.
+filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value. Mouse
+drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label
+is a continuous form of the same multiplier, clamped from 1/16 to 64. With a finger the row label keeps normal
+scrolling and never drag-scales; a tap shows the smaller, larger and bad buttons. Reset row scales removes every
+per-row multiplier at once; the shared gain still applies. Because the page otherwise keeps no view state after a
+reload, these multipliers are session-only and are not written to storage or uploaded.
+
+The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
+and minus change that row's scale, and B marks it bad or clears the mark. After a scale or bad-mark action, focus
+stays on the same row.
 
 Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label, its trace is
 drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
-bad. The mark is session-only for the open file. Power comparisons leave bad EEG and EOG rows out of the channel
-picker, and the Power panel says so. An average-reference montage is not rebuilt: bad channels stay in the average
-because the mark is view state, not an edit of the recording. When the average reference is in use, the File panel
-and exported facts say that bad channels are included. This disclosure is the safer choice for a viewer whose values
-must continue to mean the montage named on screen.
+bad. The mark is session-only for the open file. A mark made on a single-electrode row belongs to that electrode:
+in every montage, a row is bad when its own derivation mark is set or when its plus or minus signal is a marked
+electrode. A bipolar pair can also be marked as a pair. When a pair is bad through an electrode, its bad button names
+that electrode and clearing removes the electrode mark; if the pair has more than one reason, one clear action
+removes every reason on that row. Row counts in panels and exported facts count the displayed rows that are bad for
+either reason. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says so.
+An average-reference montage is not rebuilt: bad channels stay in the average because the mark is view state, not an
+edit of the recording. When the average reference is in use, the File panel and exported facts say that bad channels
+are included. This disclosure is the safer choice for a viewer whose values must continue to mean the montage named
+on screen.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned

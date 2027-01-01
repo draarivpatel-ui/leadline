@@ -608,7 +608,6 @@ body.has-file .before-file {
   font: 500 var(--t-sm) / 1 var(--face-chart);
   color: var(--ink);
   border-bottom: 1px solid transparent;
-  touch-action: none;
 }
 
 .row-label:focus-visible {
@@ -651,11 +650,12 @@ body.has-file .before-file {
   display: none;
 }
 
-/* Row scale and bad-mark tools stay out of the chart until its row is pointed at or focused. */
+/* Row scale and bad-mark tools stay out of the chart until its row is pointed at or focused. They begin just
+   inside the trace column, so even a small phone keeps the channel word, scale bar and number uncovered. */
 .row-tools {
   position: absolute;
-  right: 4px;
-  top: 50%;
+  left: calc(var(--labels-w) + 4px);
+  top: 0;
   transform: translateY(-50%);
   display: flex;
   align-items: center;
@@ -665,11 +665,10 @@ body.has-file .before-file {
   border-radius: 5px;
   background: var(--water);
   visibility: hidden;
-  z-index: 4;
+  z-index: 5;
 }
 
-.row-label:hover .row-tools,
-.row-label:focus-within .row-tools {
+.row-tools.show {
   visibility: visible;
 }
 

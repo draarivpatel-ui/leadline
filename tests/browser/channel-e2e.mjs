@@ -143,9 +143,9 @@ try {
 
   // Hover shows the row tools, and the plus button raises only the first row.
   await page.hover('#labels .row-label');
-  const toolCount = await page.locator('#labels .row-label .row-tool').count();
+  const toolCount = await page.locator('#viewer > .row-tools .row-tool').count();
   check('hovering a row shows three whole controls', toolCount === 3, `count ${toolCount}`);
-  if (toolCount) await page.click('#labels .row-label .row-larger');
+  if (toolCount) await page.click('#viewer > .row-tools .row-larger');
   const afterMouse = await rowState(page);
   check(
     'mouse plus raises one channel by 1.5 and writes its own amplitude',
@@ -211,7 +211,7 @@ try {
   );
   await page.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
   await settle(page);
-  const electrodeAction = await page.locator('#labels .row-label').nth(0).locator('.row-bad').getAttribute('aria-label');
+  const electrodeAction = await page.locator('#viewer > .row-tools .row-bad').getAttribute('aria-label');
   check(
     'the pair bad button names the electrode it will clear',
     electrodeAction?.includes('F3') && electrodeAction?.includes('electrode'),
@@ -300,7 +300,7 @@ try {
   const touchBox = await touch.locator('#labels .row-label').nth(0).boundingBox();
   await touch.locator('#labels .row-label').nth(0).tap();
   await settle(touch);
-  const tapTools = await touch.locator('#labels .row-label').nth(0).locator('.row-tool').count();
+  const tapTools = await touch.locator('#viewer > .row-tools .row-tool').count();
   const x = touchBox.x + 12;
   const y = touchBox.y + touchBox.height / 2;
   const cdp = await touch.context().newCDPSession(touch);
@@ -329,7 +329,7 @@ try {
   const fit = await phone.evaluate((overlapText) => {
     const overlapFn = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
     const row = [...document.querySelectorAll('#labels .row-label')][0];
-    const buttons = [...row.querySelectorAll('.row-tool')].map((el) => {
+    const buttons = [...document.querySelectorAll('#viewer > .row-tools .row-tool')].map((el) => {
       const r = el.getBoundingClientRect();
       return { w: r.width, h: r.height, left: r.left, right: r.right, top: r.top, bottom: r.bottom, visible: getComputedStyle(el).visibility !== 'hidden' };
     });

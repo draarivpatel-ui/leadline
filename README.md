@@ -22,8 +22,9 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   effective sensitivity. A tall wave then runs over the rows beside it, as on paper, and is not cut. Rows with ECG or EKG as a word anywhere or as a numbered lead at the start, and rows whose
   units are missing, unknown or non-voltage, keep automatic fitting; the readout and saved picture count them.
 - One row can be made larger or smaller on its own, with its resulting scale shown beside its name, or marked bad.
-  Bad rows stay in place, are drawn more quietly and are left out of Power comparisons; the panel says so. These
-  choices last for the open page only. One action resets every row scale while the shared gain keeps working.
+  Bad rows stay in place, are drawn more quietly and are left out of Power comparisons; the panel says so. A mark on
+  one electrode also marks the bipolar pairs using it. These choices last for the open page only. One action resets
+  every row scale while the shared gain keeps working.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -77,8 +78,9 @@ capture, because printing or resizing the PNG changes its physical size. The fil
 The marks you see are in it, so read them before you share the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
-Focus the traces before using `+` and `-` for gain. Focus a channel row before using Arrow Up, Arrow Down, `+` or `-`
-for that row; `B` marks it bad or clears the mark. A row can also be dragged up or down by its label.
+Focus the traces before using `+` and `-` for gain. The channel list is one tab stop: Arrow Up and Arrow Down move
+between rows, `+` and `-` change the focused row, and `B` marks it bad or clears the mark. A mouse can drag a row
+label up or down. With a finger the label scrolls normally, and a tap shows the row buttons.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.
 
 ## How it works

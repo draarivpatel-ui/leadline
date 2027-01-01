@@ -3,7 +3,7 @@
  * view state, input handling and drawing. Window requests are coalesced: one in flight at a time, and a reply
  * for a superseded request is dropped.
  */
-import { createEngineClient, heartScaleLabel, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import { createEngineClient, heartScaleLabel, isEegLike, isSleepRecording, parseElectrode, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
 import { CLOCK_WARNING } from '../core/edf/recording';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
@@ -52,8 +52,10 @@ interface State {
   grid: number;
   /** View-only multipliers by derivation key. Missing rows use the shared scale. */
   channelGain: Map<string, number>;
-  /** Derivation keys marked bad for this open file. */
+  /** Derivation keys marked bad for this open file. Bipolar pairs use these; single-electrode rows use badElectrodes. */
   badChannels: Set<string>;
+  /** Electrode or signal identity keys marked bad for this open file. */
+  badElectrodes: Set<string>;
   scales: number[];
   offsets: number[];
   tight: boolean[];
@@ -100,6 +102,7 @@ const S: State = {
   grid: 1,
   channelGain: new Map(),
   badChannels: new Set(),
+  badElectrodes: new Set(),
   scales: [],
   offsets: [],
   tight: [],
@@ -145,6 +148,10 @@ let P: Palette = readPalette();
 const tracesCanvas = $<HTMLCanvasElement>('traces');
 const tracesWrap = $('traces-wrap');
 const labels = $('labels');
+// One set of row tools lives beside the label column, so it never covers the channel words or measurements.
+const rowTools = document.createElement('span');
+rowTools.className = 'row-tools';
+$('viewer').append(rowTools);
 const depthCanvas = $<HTMLCanvasElement>('depth');
 const specCanvas = $<HTMLCanvasElement>('spec');
 
@@ -293,6 +300,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.rescale = true;
   S.channelGain.clear();
   S.badChannels.clear();
+  S.badElectrodes.clear();
   updateResetRows();
   updateBadNotes();
   // A missing face can use the chart's fallback font without losing the recording.
@@ -630,9 +638,43 @@ function channelGainAt(index: number): number {
   return (key ? S.channelGain.get(key) : undefined) ?? 1;
 }
 
-function isBadAt(index: number): boolean {
+function signalLabel(index: number): string {
+  return S.info?.signals.find((s) => s.index === index)?.label ?? '';
+}
+
+/** Stable identity of an electrode where the label names one, otherwise of this one signal. */
+function electrodeKeyForSignal(index: number): string {
+  const electrode = parseElectrode(signalLabel(index))?.electrode;
+  return electrode ? `electrode:${electrode}` : `signal:${index}`;
+}
+
+function electrodeNameForSignal(index: number): string {
+  const label = signalLabel(index);
+  return parseElectrode(label)?.spelling ?? (label ? shown(label) : `signal ${index + 1}`);
+}
+
+function electrodeSignalsOf(d: Derivation): number[] {
+  return typeof d.minus === 'number' ? [d.plus, d.minus] : [d.plus];
+}
+
+/** Electrodes whose own marks make this row bad, regardless of the montage derivation key. */
+function inheritedBadSignalsAt(index: number): number[] {
+  const d = S.channels[index];
+  if (!d) return [];
+  return electrodeSignalsOf(d).filter((signal) => S.badElectrodes.has(electrodeKeyForSignal(signal)));
+}
+
+function inheritedBadNamesAt(index: number): string[] {
+  return [...new Set(inheritedBadSignalsAt(index).map(electrodeNameForSignal))];
+}
+
+function hasOwnBadAt(index: number): boolean {
   const key = channelKeyAt(index);
   return !!key && S.badChannels.has(key);
+}
+
+function isBadAt(index: number): boolean {
+  return hasOwnBadAt(index) || inheritedBadSignalsAt(index).length > 0;
 }
 
 function currentChannelKeys() {
@@ -645,8 +687,7 @@ function currentAdjustedCount() {
 }
 
 function currentBadCount() {
-  const keys = currentChannelKeys();
-  return [...S.badChannels].filter((key) => keys.has(key)).length;
+  return S.channels.reduce((n, _c, i) => n + (isBadAt(i) ? 1 : 0), 0);
 }
 
 function updateResetRows() {
@@ -704,11 +745,39 @@ function refreshPowerChannels() {
   updateBadNotes();
 }
 
+function badActionLabel(index: number, label: string): string {
+  const d = S.channels[index];
+  if (!d || !isBadAt(index)) return `Mark ${shown(label)} as bad`;
+  const names = inheritedBadNamesAt(index);
+  if (typeof d.minus === 'number' && names.length) {
+    return names.length === 1 ? `Clear the bad mark on electrode ${names[0]}` : `Clear the bad marks on electrodes ${names.join(' and ')}`;
+  }
+  return `Clear the bad mark from ${shown(label)}`;
+}
+
+function badMarkNote(index: number): string {
+  const d = S.channels[index];
+  const names = inheritedBadNamesAt(index);
+  if (d && typeof d.minus === 'number' && names.length) {
+    return names.length === 1 ? `Marked bad through electrode ${names[0]}.` : `Marked bad through electrodes ${names.join(' and ')}.`;
+  }
+  return 'Marked bad.';
+}
+
 function setChannelBad(index: number, bad: boolean) {
+  const d = S.channels[index];
   const key = channelKeyAt(index);
-  if (!key || isBadAt(index) === bad) return;
-  if (bad) S.badChannels.add(key);
-  else S.badChannels.delete(key);
+  if (!d || !key) return;
+  if (bad) {
+    // A single-electrode row marks the electrode, so every later pair using it tells the same truth.
+    // A bipolar pair can also be bad as a pair, for example for a bridge or a bad connection between them.
+    if (typeof d.minus === 'number') S.badChannels.add(key);
+    else S.badElectrodes.add(electrodeKeyForSignal(d.plus));
+  } else {
+    // One clear action removes every reason this row is bad. On a pair that includes clearing the electrode mark.
+    S.badChannels.delete(key);
+    for (const signal of electrodeSignalsOf(d)) S.badElectrodes.delete(electrodeKeyForSignal(signal));
+  }
   invalidatePower();
   refreshPowerChannels();
   draw();
@@ -808,8 +877,98 @@ function groupStarts(): Set<number> {
 }
 
 let scaleDrag: { pointerId: number; index: number; y: number; gain: number; moved: boolean } | null = null;
+let activeChannelRow = 0;
+let pointedChannelRow: number | null = null;
+let rowToolsIndex: number | null = null;
+let rowToolsPointed = false;
+let rowToolsHideTimer = 0;
+
+function channelRowElements(): HTMLElement[] {
+  return [...labels.querySelectorAll<HTMLElement>('.row-label')];
+}
+
+function setActiveChannelRow(index: number, focus = false) {
+  if (!S.channels.length) return;
+  activeChannelRow = Math.max(0, Math.min(index, S.channels.length - 1));
+  const rows = channelRowElements();
+  rows.forEach((row, i) => {
+    row.tabIndex = i === activeChannelRow ? 0 : -1;
+  });
+  if (focus) rows[activeChannelRow]?.focus({ preventScroll: true });
+}
+
+function positionRowTools() {
+  if (rowToolsIndex === null) return;
+  rowTools.style.top = `${rowToolsIndex * rowH - tracesWrap.scrollTop + rowH / 2}px`;
+}
+
+function hideRowTools() {
+  rowToolsIndex = null;
+  rowTools.classList.remove('show');
+}
+
+function queueHideRowTools() {
+  window.clearTimeout(rowToolsHideTimer);
+  rowToolsHideTimer = window.setTimeout(() => {
+    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const activeRow = active?.closest('.row-label') ?? null;
+    const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
+    const focusInTools = !!active && rowTools.contains(active);
+    if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && activeIndex !== rowToolsIndex && !focusInTools) hideRowTools();
+  }, 80);
+}
+
+function showRowTools(index: number) {
+  const c = S.channels[index];
+  if (!c) return;
+  rowToolsIndex = index;
+  rowTools.innerHTML = '';
+  const tool = (className: string, text: string, label: string, run: () => void) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `row-tool ${className}`;
+    b.tabIndex = -1;
+    b.textContent = text;
+    b.setAttribute('aria-label', label);
+    b.title = label;
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      run();
+      // Keyboard focus stays on the row after a mouse or touch action, so the next key is never lost.
+      channelRowElements()[index]?.focus({ preventScroll: true });
+      showRowTools(index);
+    });
+    return b;
+  };
+  const smaller = tool('row-smaller', '−', `Make ${shown(c.label)} smaller`, () => stepChannelScale(index, false));
+  const larger = tool('row-larger', '+', `Make ${shown(c.label)} larger`, () => stepChannelScale(index, true));
+  const badNow = isBadAt(index);
+  const bad = tool('row-bad', 'bad', badActionLabel(index, c.label), () => setChannelBad(index, !isBadAt(index)));
+  bad.setAttribute('aria-pressed', String(badNow));
+  rowTools.append(smaller, larger, bad);
+  positionRowTools();
+  rowTools.classList.add('show');
+}
+
+rowTools.addEventListener('pointerdown', (e) => e.stopPropagation());
+rowTools.addEventListener('click', (e) => e.stopPropagation());
+rowTools.addEventListener('pointerenter', () => {
+  rowToolsPointed = true;
+});
+rowTools.addEventListener('pointerleave', () => {
+  rowToolsPointed = false;
+  queueHideRowTools();
+});
+rowTools.addEventListener('focusout', queueHideRowTools);
 
 function renderLabels() {
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const activeRow = active?.closest('.row-label') ?? null;
+  const rowsBefore = channelRowElements();
+  const focusedIndex = activeRow ? rowsBefore.indexOf(activeRow as HTMLElement) : -1;
+  if (focusedIndex >= 0) activeChannelRow = focusedIndex;
+  activeChannelRow = S.channels.length ? Math.min(activeChannelRow, S.channels.length - 1) : 0;
+  hideRowTools();
   labels.innerHTML = '';
   labels.style.height = `${S.channels.length * rowH}px`;
   const starts = groupStarts();
@@ -818,7 +977,7 @@ function renderLabels() {
     el.className = `row-label${starts.has(i) ? ' group-start' : ''}${rowH >= 40 ? ' tall' : ''}`;
     el.style.top = `${i * rowH}px`;
     el.style.height = `${rowH}px`;
-    el.tabIndex = 0;
+    el.tabIndex = i === activeChannelRow ? 0 : -1;
     el.setAttribute('role', 'group');
     const name = document.createElement('span');
     name.className = 'name';
@@ -835,41 +994,26 @@ function renderLabels() {
     tag.className = 'tag';
     for (const part of [name, tag, bar, scale, val]) part.setAttribute('aria-hidden', 'true');
 
-    const addTools = () => {
-      if (el.querySelector('.row-tools')) return;
-      const tools = document.createElement('span');
-      tools.className = 'row-tools';
-      tools.addEventListener('pointerdown', (e) => e.stopPropagation());
-      const tool = (className: string, text: string, label: string, run: () => void) => {
-        const b = document.createElement('button');
-        b.type = 'button';
-        b.className = `row-tool ${className}`;
-        b.tabIndex = -1;
-        b.textContent = text;
-        b.setAttribute('aria-label', label);
-        b.title = label;
-        b.addEventListener('click', (e) => {
-          e.stopPropagation();
-          run();
-        });
-        return b;
-      };
-      const smaller = tool('row-smaller', '−', `Make ${shown(c.label)} smaller`, () => stepChannelScale(i, false));
-      const larger = tool('row-larger', '+', `Make ${shown(c.label)} larger`, () => stepChannelScale(i, true));
-      const badNow = isBadAt(i);
-      const badAction = badNow ? `Clear the bad mark from ${shown(c.label)}` : `Mark ${shown(c.label)} as bad`;
-      const bad = tool('row-bad', 'bad', badAction, () => setChannelBad(i, !isBadAt(i)));
-      bad.setAttribute('aria-pressed', String(badNow));
-      tools.append(smaller, larger, bad);
-      el.append(tools);
-    };
-    el.addEventListener('pointerenter', addTools);
-    el.addEventListener('focus', addTools);
+    el.addEventListener('pointerenter', () => {
+      pointedChannelRow = i;
+      showRowTools(i);
+    });
+    el.addEventListener('pointerleave', () => {
+      if (pointedChannelRow === i) pointedChannelRow = null;
+      queueHideRowTools();
+    });
+    el.addEventListener('focus', () => {
+      setActiveChannelRow(i);
+      showRowTools(i);
+    });
+    el.addEventListener('blur', queueHideRowTools);
 
     el.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowUp' || e.key === '+' || e.key === '=') {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        setActiveChannelRow(i + (e.key === 'ArrowDown' ? 1 : -1), true);
+      } else if (e.key === '+' || e.key === '=') {
         stepChannelScale(i, true);
-      } else if (e.key === 'ArrowDown' || e.key === '-' || e.key === '_') {
+      } else if (e.key === '-' || e.key === '_') {
         stepChannelScale(i, false);
       } else if (e.key === 'b' || e.key === 'B') {
         setChannelBad(i, !isBadAt(i));
@@ -881,7 +1025,11 @@ function renderLabels() {
     });
     el.addEventListener('pointerdown', (e) => {
       if (!S.info || e.button !== 0) return;
+      setActiveChannelRow(i);
       el.focus({ preventScroll: true });
+      showRowTools(i);
+      // Finger movement belongs to scrolling the recording. Only a mouse drags a scale.
+      if (e.pointerType !== 'mouse') return;
       scaleDrag = { pointerId: e.pointerId, index: i, y: e.clientY, gain: channelGainAt(i), moved: false };
       el.setPointerCapture(e.pointerId);
     });
@@ -903,12 +1051,14 @@ function renderLabels() {
     el.append(name, tag, bar, scale, val);
     labels.append(el);
   });
+  if (focusedIndex >= 0) channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
   syncLabelScroll();
 }
 
 function syncLabelScroll() {
   labels.scrollTop = tracesWrap.scrollTop;
   labels.style.transform = `translateY(${-tracesWrap.scrollTop}px)`;
+  positionRowTools();
 }
 
 function updateLabelValues() {
@@ -961,14 +1111,14 @@ function updateLabelValues() {
 function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channels'][number], scaleText: string) {
   const bad = isBadAt(index);
   const gain = channelGainAt(index);
-  const key = `${bad}|${gain}|${scaleText}|${c.label}`;
+  const action = badActionLabel(index, c.label);
+  const key = `${bad}|${action}|${gain}|${scaleText}|${c.label}`;
   if (row.dataset.channelState === key) return;
   row.dataset.channelState = key;
   row.classList.toggle('bad', bad);
   row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad' : ''}, scale bar ${scaleText}`);
-  const button = row.querySelector<HTMLButtonElement>('.row-bad');
+  const button = rowToolsIndex === index ? rowTools.querySelector<HTMLButtonElement>('.row-bad') : null;
   if (button) {
-    const action = bad ? `Clear the bad mark from ${shown(c.label)}` : `Mark ${shown(c.label)} as bad`;
     button.setAttribute('aria-pressed', String(bad));
     button.setAttribute('aria-label', action);
     button.title = action;
@@ -992,7 +1142,7 @@ function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | und
   const name = row.querySelector<HTMLElement>('.name')!;
   const base = name.title.split('\n')[0];
   const notes: string[] = [];
-  if (bad) notes.push('Marked bad.');
+  if (bad) notes.push(badMarkNote(index));
   if (raw) notes.push('Not an EEG channel: drawn without the display filters.');
   else if (partial) notes.push(`Drawn without: ${skipped.join(', ')}.`);
   name.title = [base, ...notes].join('\n');
