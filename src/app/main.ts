@@ -891,6 +891,7 @@ let suppressChannelFocusScroll = false;
 let channelFocusKeyboard = false;
 let channelPointerFocusOnce = false;
 let channelFocusPointerType: string | null = null;
+let rowScrollActiveUntil = 0;
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -955,6 +956,7 @@ function queueHideRowTools() {
 function showRowTools(index: number) {
   const c = S.channels[index];
   if (!c) return;
+  window.clearTimeout(rowToolsHideTimer);
   rowToolsIndex = index;
   rowToolsOpen = true;
   rowTools.innerHTML = '';
@@ -1037,12 +1039,9 @@ function renderLabels() {
 
     el.addEventListener('pointerenter', () => {
       pointedChannelRow = i;
-      const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      const activeRow = active?.closest('.row-label') ?? null;
-      const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
       // Scrolling can move rows under a stationary pointer. That is not a new pointing action, and must not steal
-      // the controls from the row that holds focus.
-      if (activeIndex >= 0 && activeIndex !== i && rowToolsOpen) return;
+      // the controls from their row. A real move after scrolling has settled still can.
+      if (rowToolsOpen && i !== rowToolsIndex && performance.now() < rowScrollActiveUntil) return;
       showRowTools(i);
     });
     el.addEventListener('pointerleave', () => {
@@ -2442,8 +2441,12 @@ tracesWrap.addEventListener(
   },
   { passive: false },
 );
-tracesWrap.addEventListener('scroll', syncLabelScroll);
+tracesWrap.addEventListener('scroll', () => {
+  rowScrollActiveUntil = performance.now() + 250;
+  syncLabelScroll();
+});
 labels.addEventListener('scroll', () => {
+  rowScrollActiveUntil = performance.now() + 250;
   if (tracesWrap.scrollTop !== labels.scrollTop) tracesWrap.scrollTop = labels.scrollTop;
   positionRowTools();
 });
