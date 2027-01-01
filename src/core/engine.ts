@@ -64,10 +64,12 @@ export interface RecordingInfo {
 export interface Settings {
   montage: MontageId;
   filters: FilterSettings;
+  /** Signal indices left out of the average reference. Signals outside the average set are ignored. */
+  averageExcludedSignals: number[];
 }
 
-/** setSettings accepts a partial filters object; untouched fields keep their values. */
-export type SettingsPatch = { montage?: MontageId; filters?: Partial<FilterSettings> };
+/** setSettings accepts partial filters and reference exclusions; untouched fields keep their values. */
+export type SettingsPatch = { montage?: MontageId; filters?: Partial<FilterSettings>; averageExcludedSignals?: number[] };
 
 export interface WindowRequest {
   /** Seconds after the recording start. */
@@ -263,7 +265,7 @@ export class Engine {
     this.rec = rec;
     this.name = name;
     this.montages = buildMontages(rec.header.signals);
-    this.settings = { montage: 'referential', filters: { ...DEFAULT_FILTERS } };
+    this.settings = { montage: 'referential', filters: { ...DEFAULT_FILTERS }, averageExcludedSignals: [] };
   }
 
   static async open(file: Blob | ByteSource, name = file instanceof Blob && 'name' in file ? String((file as File).name) : 'recording', options: OpenOptions = {}): Promise<Engine> {
@@ -329,11 +331,23 @@ export class Engine {
       if (f.notch > 0 && f.notchQ === 0) throw new RangeError('The notch quality factor must be above 0.');
       filters = f;
     }
+    let averageExcludedSignals: number[] | undefined;
+    if (next.averageExcludedSignals !== undefined) {
+      if (!Array.isArray(next.averageExcludedSignals)) throw new RangeError('Average reference exclusions must be a list of signal indices.');
+      const clean = [...new Set(next.averageExcludedSignals)].sort((a, b) => a - b);
+      for (const index of clean) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.rec.header.signals.length) {
+          throw new RangeError('Average reference exclusions must be signal indices in this recording.');
+        }
+      }
+      averageExcludedSignals = clean;
+    }
     if (montage !== undefined) this.settings.montage = montage;
     if (filters !== undefined) {
       this.settings.filters = filters;
       this.chains.clear();
     }
+    if (averageExcludedSignals !== undefined) this.settings.averageExcludedSignals = averageExcludedSignals;
     return this.getSettings();
   }
 
@@ -415,7 +429,7 @@ export class Engine {
     if (!Number.isFinite(req.start)) throw new RangeError('The window start must be a finite number of seconds.');
     if (!(req.duration > 0 && req.duration <= MAX_WINDOW_S)) throw new RangeError(`The window duration must be above 0 and at most ${MAX_WINDOW_S} s.`);
     if (req.width > MAX_WIDTH) throw new RangeError(`The window width must be at most ${MAX_WIDTH} columns.`);
-    const all = this.montage().derivations;
+    const all = this.readingMontage().derivations;
     const chosen = (req.derivations ?? all.map((_, i) => i)).map((i) => {
       if (!all[i]) throw new RangeError(`There is no derivation ${i} in this montage.`);
       return all[i];
@@ -424,7 +438,7 @@ export class Engine {
     // Without them a 1 Hz row stops up to a second short of the edge, as if the signal ended there. Rows are read by
     // rate, so one very slow row does not make the fast ones read far past the window. All reads start before the
     // first await: they take the same filters.
-    const m = this.montage();
+    const m = this.readingMontage();
     const rates = [...new Set(chosen.map((d) => d.sampleRate))];
     const draw = ({ d, x, raw, t0, breaks, skipped, noise }: DerivedRow): ChannelWindow => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
@@ -449,7 +463,7 @@ export class Engine {
    * density as spectrogram(); only the time averaging and frequency-bin sums are new. Reads each stretch in pieces.
    */
   async bandPower(req: BandPowerRequest, signal?: AbortSignal): Promise<BandPowerResult> {
-    const m = this.montage();
+    const m = this.readingMontage();
     if (!Array.isArray(req.derivations) || req.derivations.length === 0) throw new RangeError('Choose at least one derivation.');
     if (!Array.isArray(req.zones) || req.zones.length !== 2) throw new RangeError('Band power compares exactly two stretches.');
     for (const z of req.zones) {
@@ -584,7 +598,7 @@ export class Engine {
    */
   async spectrogram(req: SpectrogramRequest, signal?: AbortSignal): Promise<SpectrogramTile> {
     // The montage and filters are read once, so a settings change while the night is being read cannot mix two.
-    const m = this.montage();
+    const m = this.readingMontage();
     const d = m.derivations[req.derivation];
     if (!d) throw new RangeError(`There is no derivation ${req.derivation} in this montage.`);
     const filtered = req.filtered ?? false;
@@ -691,9 +705,10 @@ export class Engine {
     const reads = await this.rec.readTime(ids, a, b, gridAt ?? t0, how);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
-    const average = () => {
-      if (avg) return avg;
+    const average = (length: number) => {
       const parts = m.averageOf.map((i) => byId.get(i)!.data);
+      if (parts.length === 0) return new Float64Array(length);
+      if (avg) return avg;
       const n = Math.min(...parts.map((p) => p.length));
       avg = new Float64Array(n);
       for (const p of parts) for (let k = 0; k < n; k++) avg[k] += p[k];
@@ -702,7 +717,7 @@ export class Engine {
     };
     const unfiltered = (d: Derivation) => {
       const plus = byId.get(d.plus)!.data;
-      const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average() : null;
+      const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average(plus.length) : null;
       if (!ref) return plus;
       const x = new Float64Array(plus.length);
       for (let k = 0; k < x.length; k++) x[k] = plus[k] - (k < ref.length ? ref[k] : Number.NaN);
@@ -765,6 +780,14 @@ export class Engine {
 
   private montage(): Montage {
     return this.montages.find((m) => m.id === this.settings.montage)!;
+  }
+
+  /** The current montage with the caller's bad signals left out of its average, captured as one consistent object. */
+  private readingMontage(): Montage {
+    const m = this.montage();
+    if (m.id !== 'average' || this.settings.averageExcludedSignals.length === 0) return m;
+    const excluded = new Set(this.settings.averageExcludedSignals);
+    return { ...m, averageOf: m.averageOf.filter((index) => !excluded.has(index)) };
   }
 }
 

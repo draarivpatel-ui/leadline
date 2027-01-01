@@ -266,7 +266,10 @@ Montages:
   there. Lettered 64-channel files such as `A1` to `B32` receive no average reference; Leadline does not map their
   labels to positions.
 - Average reference: each scalp electrode minus the mean of the largest group of scalp electrodes sharing a rate,
-  unit and reference (ear and mastoid electrodes excluded); needs at least 3.
+  unit and reference (ear and mastoid electrodes excluded); needs at least 3. Signals marked bad are left out of
+  that mean while their rows stay drawn against the mean of the good signals. When one good signal is left it is the
+  whole mean. When every signal in the average is bad, no average is applied and the traces are the recorded signals;
+  the File panel and saved facts say so.
 - References: the reference a label names (`C3-A2` is A2, `Fp1-REF` and a bare `Fz` are the common reference) is
   kept. A bipolar pair is built only when both electrodes share it. When a file mixes references, the montage note
   says so and names what was left out (shown on the File tab, in the montage option's title and when chosen).
@@ -346,10 +349,10 @@ the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`. The sp
 spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
 so; when a selected Power channel becomes bad it is not replaced by an automatic selection, and clearing one channel
 after every usable channel was bad leaves the picker empty until the user chooses it.
-An average-reference montage is not rebuilt: bad channels stay in the average because the mark is view state, not an
-edit of the recording. When the average reference is in use, the File panel and exported facts say that bad channels
-are included. This disclosure is the safer choice for a viewer whose values must continue to mean the montage named
-on screen.
+In an average-reference montage, a bad mark changes only the mean behind the reference. The row is not removed and
+its scale, position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
+reference. The File panel and exported facts say how many good channels remain in the mean, or that the recorded
+signals are shown when every channel in the average is bad.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
