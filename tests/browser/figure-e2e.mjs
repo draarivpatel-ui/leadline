@@ -519,7 +519,7 @@ try {
     }
     return texts;
   });
-  check('sleep figure at 390 px still shortens a row name with an ellipsis', rowNames.includes('subme…'), JSON.stringify(rowNames.filter((x) => x.startsWith('sub') || x === 'EMG')));
+  check('sleep figure at 390 px keeps a row name readable without an ellipsis', rowNames.includes('submental') && !rowNames.includes('subme…'), JSON.stringify(rowNames.filter((x) => x.startsWith('sub') || x === 'EMG')));
   await saveFigureImage(sleepFigure, 'figure-sleep-phone.png');
   check('sleep figure phone: no page errors', sleepFigure.errors.length === 0, sleepFigure.errors.join(' | '));
   await sleepFigure.close();

@@ -660,7 +660,7 @@ body.has-file .before-file {
 }
 
 .row-label:not(.tall) {
-  grid-template-columns: minmax(2.4em, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
+  grid-template-columns: minmax(2em, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
   grid-template-areas: 'name val tag bar';
   column-gap: 3px;
   padding: 0 4px 0 6px;
@@ -1420,7 +1420,7 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 6.75rem;
+    --labels-w: 7rem;
   }
   .bar {
     gap: 6px;
