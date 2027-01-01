@@ -29,6 +29,8 @@ for (const w of widths) {
   }
 }
 combos.push({ key: 'zoom400', width: 320, height: 256, dsf: 4, text: '100 at 400 percent zoom of 1280', fontSize: 16, zoom: true });
+const onlyGroup = process.env.AUDIT_GROUP || '';
+const activeCombos = onlyGroup ? combos.filter((c) => onlyGroup === 'zoom' ? c.zoom : c.key.startsWith(`${onlyGroup}-`)) : combos;
 
 const captureStates = new Set(['empty', 'refused', 'sample', 'settings', 'montage-open', 'filter-open', 'marks', 'power-empty', 'power-result', 'file', 'spectrogram', 'saved-picture']);
 const smallCaptureStates = new Set(['sample', 'settings', 'power-result', 'file', 'spectrogram']);
@@ -172,7 +174,10 @@ function focusScanInPage() {
     const text = (el.innerText || el.textContent || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim();
     return [el.tagName.toLowerCase(), el.id ? `#${el.id}` : '', text.slice(0, 45)].filter(Boolean).join(' ');
   };
-  const els = [...document.querySelectorAll(selector)].filter(isShown);
+  const all = [...document.querySelectorAll(selector)].filter(isShown);
+  const annButtons = all.filter((el) => el.matches('#ann-list button'));
+  const keepAnn = new Set([...annButtons.slice(0, 2), ...annButtons.slice(-2)]);
+  const els = all.filter((el) => !el.matches('#ann-list button') || keepAnn.has(el));
   const savedX = window.scrollX;
   const savedY = window.scrollY;
   const savedPanes = [...document.querySelectorAll('.pane, .labels, .traces')].map((el) => [el, el.scrollTop]);
@@ -214,6 +219,7 @@ async function inspectState(page, combo, state, capture) {
     state,
     metrics,
     focus,
+    timings: { ...(page.timings ?? {}) },
     errors: page.errors ?? [],
     offOrigin: page.offOrigin ?? [],
   };
@@ -260,6 +266,7 @@ async function runCombo(combo) {
   page.on('request', (r) => {
     if (!r.url().startsWith(ORIGIN) && !r.url().startsWith('blob:') && !r.url().startsWith('data:')) page.offOrigin.push(r.url());
   });
+  page.timings = {};
   const cdp = await context.newCDPSession(page);
   let fontMethod = 'browser setting through CDP';
   try {
@@ -288,8 +295,17 @@ async function runCombo(combo) {
   await page.waitForFunction(() => !document.getElementById('start-error').hidden, null, { timeout: 20000 });
   await inspectState(page, combo, 'refused', wantsCapture(combo, 'refused'));
 
+  const openStarted = Date.now();
   await page.click('.start-samples [data-sample="sleep"]');
   await ready(page);
+  page.timings.sampleOpenMs = Date.now() - openStarted;
+  const specStarted = Date.now();
+  try {
+    await page.waitForFunction(() => window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden, null, { timeout: 90000 });
+    page.timings.spectrogramWaitMs = Date.now() - specStarted;
+  } catch (e) {
+    page.timings.spectrogramError = String(e);
+  }
   await openPanelIfNeeded(page);
   await inspectState(page, combo, 'sample', wantsCapture(combo, 'sample'));
 
@@ -317,8 +333,14 @@ async function runCombo(combo) {
   await page.fill('#za-end', '30');
   await page.fill('#zb-start', '30');
   await page.fill('#zb-end', '60');
+  const powerStarted = Date.now();
   await page.click('#power-run');
-  await page.waitForFunction(() => window.__leadline.state.power !== null || /could not|Stopped/.test(document.getElementById('power-status').textContent), null, { timeout: 90000 });
+  try {
+    await page.waitForFunction(() => window.__leadline.state.power !== null || /could not|Stopped/.test(document.getElementById('power-status').textContent), null, { timeout: 90000 });
+    page.timings.powerMs = Date.now() - powerStarted;
+  } catch (e) {
+    page.timings.powerError = String(e);
+  }
   await inspectState(page, combo, 'power-result', wantsCapture(combo, 'power-result'));
 
   await page.click('#tab-file');
@@ -372,7 +394,7 @@ function summarize() {
 }
 
 try {
-  for (const combo of combos) await runCombo(combo);
+  for (const combo of activeCombos) await runCombo(combo);
 } finally {
   await browser.close();
   await new Promise((r) => server.httpServer.close(r));

@@ -11,8 +11,12 @@ permissions: {}
 
 jobs:
   audit:
-    name: reflow audit
+    name: reflow audit ${{ matrix.group }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [320, 390, 768, 1024, 1440, zoom]
     permissions:
       contents: read
     steps:
@@ -32,10 +36,11 @@ jobs:
         run: node tests/browser/reflow-audit.mjs audit-out
         env:
           REFLOW_PHASE: proof
+          AUDIT_GROUP: ${{ matrix.group }}
       - name: Upload measurements
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: reflow-audit-${{ github.sha }}
+          name: reflow-audit-${{ matrix.group }}-${{ github.sha }}
           path: audit-out
           retention-days: 7
