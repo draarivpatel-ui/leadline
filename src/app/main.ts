@@ -914,6 +914,7 @@ let scaleDrag: { pointerId: number; index: number; y: number; gain: number; move
 let touchTap: { pointerId: number; index: number; x: number; y: number; moved: boolean } | null = null;
 let activeChannelRow = 0;
 let pointedChannelRow: number | null = null;
+let lastChannelPoint: { x: number; y: number } | null = null;
 let rowToolsIndex: number | null = null;
 let rowToolsPointed = false;
 let rowToolsHideTimer = 0;
@@ -1071,9 +1072,12 @@ function renderLabels() {
 
     el.addEventListener('pointerenter', (e) => {
       if (e.pointerType !== 'mouse') return;
+      // Scrolling or resizing can move rows under a stationary pointer. Only a changed pointer position is a
+      // pointing action; the unchanged one is not, whether the controls are open or already hidden.
+      const stationary = !!lastChannelPoint && Math.abs(lastChannelPoint.x - e.clientX) < 0.5 && Math.abs(lastChannelPoint.y - e.clientY) < 0.5;
+      lastChannelPoint = { x: e.clientX, y: e.clientY };
       pointedChannelRow = i;
-      // Scrolling can move rows under a stationary pointer. That is not a new pointing action, and must not steal
-      // the controls from their row. A real move after scrolling has settled still can.
+      if (stationary) return;
       if (rowToolsOpen && i !== rowToolsIndex && performance.now() < rowScrollActiveUntil) return;
       showRowTools(i);
     });
@@ -2539,6 +2543,9 @@ tracesWrap.addEventListener('scroll', () => {
 labels.addEventListener('scroll', () => {
   rowScrollActiveUntil = performance.now() + 250;
   followRowScroll(labels, tracesWrap);
+});
+labels.addEventListener('pointermove', (e) => {
+  if (e.pointerType === 'mouse') lastChannelPoint = { x: e.clientX, y: e.clientY };
 });
 
 document.addEventListener('keydown', (e) => {
