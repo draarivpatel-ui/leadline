@@ -919,6 +919,7 @@ let rowToolsPointed = false;
 let rowToolsHideTimer = 0;
 let rowToolsOpen = false;
 let suppressChannelFocusScroll = false;
+let restoringChannelFocus = false;
 let rowScrollActiveUntil = 0;
 // The last physical input decides whether focus alone holds the row controls open. Programmatic focus keeps the
 // same answer, and keyboard is the safe starting point.
@@ -1083,7 +1084,7 @@ function renderLabels() {
     el.addEventListener('focus', () => {
       setActiveChannelRow(i);
       if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
-      showRowTools(i);
+      if (!restoringChannelFocus) showRowTools(i);
     });
     el.addEventListener('blur', queueHideRowTools);
 
@@ -1161,7 +1162,9 @@ function renderLabels() {
   });
   if (focusedIndex >= 0) {
     suppressChannelFocusScroll = true;
+    restoringChannelFocus = true;
     channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
+    restoringChannelFocus = false;
     suppressChannelFocusScroll = false;
     if (openToolsIndex === null) hideRowTools();
   }

@@ -559,6 +559,7 @@ try {
     wrap.scrollTop = 100;
     wrap.dispatchEvent(new Event('scroll'));
   });
+  const beforeResize = await toolsState(focusPage);
   await focusPage.setViewportSize({ width: 1401, height: 900 });
   await focusPage.waitForTimeout(250);
   await settle(focusPage);
@@ -569,7 +570,7 @@ try {
   check(
     're-rendering rows does not scroll back or reopen Escape-hidden controls',
     Math.abs(afterResize.scrollTop - 100) < 2 && afterResize.tools === 'hidden',
-    JSON.stringify(afterResize),
+    JSON.stringify({ beforeResize, afterResize }),
   );
   await focusPage.close();
 
