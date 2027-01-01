@@ -209,9 +209,10 @@ try {
       panelBox: [panel.left, panel.right],
       panelScroll: document.getElementById('pane-power').scrollHeight > document.getElementById('pane-power').clientHeight,
       table: document.querySelector('.power-table')?.getBoundingClientRect().width ?? 0,
+      channelHeight: document.getElementById('power-channels').getBoundingClientRect().height,
     };
   });
-  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200, JSON.stringify(zoomed));
+  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200 && zoomed.channelHeight > 100, JSON.stringify(zoomed));
   await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
   cleanPageCheck('desktop power', page);
   await page.close();
