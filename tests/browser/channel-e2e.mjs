@@ -1008,6 +1008,18 @@ try {
     !longChanged.valueHidden && longChanged.valueWidth + 1 >= longChanged.valueFull && longChanged.value.length > 0 && longChanged.nameWidth + 1 < longChanged.nameFull,
     JSON.stringify(longChanged),
   );
+  // Every adjusted row keeps its number in the picture's facts, however many there are.
+  for (let index = 1; index < 5; index++) {
+    await longScalePage.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
+    await longScalePage.keyboard.press('+');
+  }
+  await settle(longScalePage);
+  const fiveChanged = await longScalePage.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
+  check(
+    'the exported facts name every adjusted row with its scale',
+    fiveChanged.includes('Row scales 5 rows adjusted') && [1, 2, 3, 4, 5].every((row) => fiveChanged.includes(`#${row} EEG Fp0${row}-REF ${longChanged.value}`)) && !fiveChanged.includes(' more'),
+    fiveChanged,
+  );
   await longScalePage.close();
 
   // Dense short rows keep the whole short name first, then the value, tag and bar, on screen and in the picture.

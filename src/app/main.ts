@@ -1542,10 +1542,11 @@ function badRowDetails() {
   return S.channels.flatMap((c, i) => (isBadAt(i) ? [`#${i + 1} ${shown(c.label)}`] : []));
 }
 
-function rowDetailList(details: string[]) {
-  const shownDetails = details.slice(0, 3);
-  const rest = details.length - shownDetails.length;
-  return `${shownDetails.join(', ')}${rest ? `, and ${rest} more` : ''}`;
+/** Bad rows also show in the picture itself, so a long list names three and counts the rest. */
+function badRowList() {
+  const details = badRowDetails();
+  const rest = details.length - 3;
+  return `${details.slice(0, 3).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`;
 }
 
 function hiddenScaleBarTexts() {
@@ -1583,12 +1584,12 @@ function figureFacts() {
   if (adjustedRows) {
     facts.push({ label: 'Row scales', value: `${adjustedRows} ${adjustedRows === 1 ? 'row' : 'rows'} adjusted` });
     const changed = adjustedRowScaleDetails();
-    if (changed.length) facts.push({ label: 'Row scales changed:', value: rowDetailList(changed) });
+    if (changed.length) facts.push({ label: 'Row scales changed:', value: changed.join(', ') });
   }
   const hiddenScales = hiddenScaleBarTexts();
   if (hiddenScales.length) facts.push({ label: hiddenScales.length === 1 ? 'Scale bar' : 'Scale bars', value: hiddenScales.join(', ') });
   const badRows = currentBadCount();
-  if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${rowDetailList(badRowDetails())}` });
+  if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${badRowList()}` });
   if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
