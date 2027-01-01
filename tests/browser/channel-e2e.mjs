@@ -416,9 +416,8 @@ try {
   const scaleLive = await polishPage.locator('#row-live').textContent().catch(() => null);
   check('changing a row scale is announced in a live region', typeof scaleLive === 'string' && scaleLive.includes('F3') && scaleLive.includes('scale'), JSON.stringify({ scaleLive }));
 
-  const generation = await polishPage.evaluate(() => window.__leadline.state.settingsGen);
   await polishPage.selectOption('#sensitivity', '7');
-  await polishPage.waitForFunction((g) => window.__leadline.state.settingsGen > g && window.__leadline.ready, generation, { timeout: 20000 });
+  await settle(polishPage);
   await polishPage.keyboard.press('+');
   await settle(polishPage);
   const scaleLine = await polishPage.locator('#scale-line').textContent();
