@@ -958,6 +958,36 @@ try {
       JSON.stringify({ dense, factRow, namePrinted: texts.includes(dense.name) }),
     );
   }
+  await densePhone.evaluate(() => {
+    document.documentElement.style.fontSize = '100%';
+    document.documentElement.style.setProperty('--labels-w', '5rem');
+  });
+  await settle(densePhone);
+  const crowdedDense = await densePhone.locator('#labels .row-label').nth(2).evaluate((row) => {
+    const q = (selector) => row.querySelector(selector);
+    const name = q('.name');
+    const value = q('.val');
+    const tag = q('.tag');
+    const bar = q('.scalebar').getBoundingClientRect();
+    const rr = row.getBoundingClientRect();
+    return {
+      nameWidth: name.clientWidth,
+      nameFull: name.scrollWidth,
+      valueWidth: value.clientWidth,
+      valueFull: value.scrollWidth,
+      valueHidden: value.hidden,
+      tagWidth: tag.clientWidth,
+      tagFull: tag.scrollWidth,
+      tagHidden: tag.hidden,
+      barRight: bar.right - rr.left,
+      rowWidth: row.clientWidth,
+    };
+  });
+  check(
+    'crowded dense phone row drops the tag before the short name or value',
+    crowdedDense.tagHidden && !crowdedDense.valueHidden && crowdedDense.nameWidth + 1 >= crowdedDense.nameFull && crowdedDense.valueWidth + 1 >= crowdedDense.valueFull && crowdedDense.barRight <= crowdedDense.rowWidth + 1,
+    JSON.stringify(crowdedDense),
+  );
   await densePhone.close();
 
   // At 390 px and 200 percent text the controls are whole, do not cover the channel words or numbers, and the page does not grow sideways.

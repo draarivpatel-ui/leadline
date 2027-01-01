@@ -1294,6 +1294,26 @@ function syncLabelScroll() {
   positionRowTools();
 }
 
+function fitCompactRow(row: HTMLElement) {
+  const name = row.querySelector<HTMLElement>('.name')!;
+  const bar = row.querySelector<HTMLElement>('.scalebar')!;
+  const val = row.querySelector<HTMLElement>('.val')!;
+  const tag = row.querySelector<HTMLElement>('.tag')!;
+  val.hidden = false;
+  tag.hidden = false;
+  if (!row.classList.contains('compact')) return;
+  const crowded = () => {
+    const textTight = [name, val, tag].some((el) => !el.hidden && !!el.textContent && el.clientWidth + 1 < el.scrollWidth);
+    const rowRect = row.getBoundingClientRect();
+    const barRect = bar.getBoundingClientRect();
+    return textTight || barRect.right - rowRect.left > row.clientWidth + 1;
+  };
+  for (const part of [tag, val]) {
+    if (!crowded()) break;
+    if (part.textContent) part.hidden = true;
+  }
+}
+
 function updateLabelValues() {
   const rows = labels.querySelectorAll<HTMLElement>('.row-label');
   const win = S.win;
@@ -1308,6 +1328,7 @@ function updateLabelValues() {
       sc.textContent = '';
       row.classList.remove('hot', 'compact');
       row.querySelector<HTMLElement>('.scalebar')!.title = '';
+      fitCompactRow(row);
       return;
     }
     // The bar is half a row tall, so it measures exactly this much signal after both shared and per-row gain.
@@ -1326,6 +1347,7 @@ function updateLabelValues() {
       const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale;
       el.textContent = row.classList.contains('tall') || (!first && rowGain === 1) ? '' : scaleText;
       row.classList.remove('hot');
+      fitCompactRow(row);
       return;
     }
     const t = view.start + (S.cursorX / tracesWrap.clientWidth) * view.duration;
@@ -1339,6 +1361,7 @@ function updateLabelValues() {
     }
     el.textContent = fmtVal(v, unitOf(c.unit));
     row.classList.add('hot');
+    fitCompactRow(row);
   });
 }
 

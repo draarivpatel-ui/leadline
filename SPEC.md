@@ -302,7 +302,9 @@ and choosing a montage each end a mouse drag or waiting touch tap immediately. S
 live region, and choosing a replacement file or montage drops a waiting announcement and empties that region. Because
 the page otherwise keeps no view state after a reload, these multipliers are session-only and are not written to storage or uploaded. The saved
 picture keeps its count of adjusted rows and adds a facts entry naming each adjusted row by row number, channel name
-and resulting scale-bar value, because a live cursor value can replace the scale in a short row.
+and resulting scale-bar value, because a live cursor value can replace the scale in a short row. In a crowded short
+row the channel name and scale bar are kept first; the tag disappears before the value, and the value before the
+name. The exported picture uses the same laid-out row.
 
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
 and minus change that row's scale, and B marks it bad or clears the mark. A scale or bad-mark key first moves the
