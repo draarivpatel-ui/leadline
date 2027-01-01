@@ -1068,6 +1068,31 @@ try {
   );
   await bottomPage.close();
 
+  // The one row that prints the shared scale can be cut by the edge of the field, or end exactly on it.
+  const edgePage = await newPage({ width: 1440, height: 900 });
+  await openGeneratedLong64(edgePage);
+  const edgeScales = [];
+  for (const top of [0, 12, 18]) {
+    await edgePage.evaluate((y) => {
+      const wrap = document.getElementById('traces-wrap');
+      wrap.scrollTop = y;
+      wrap.dispatchEvent(new Event('scroll'));
+    }, top);
+    await settle(edgePage);
+    edgeScales.push(await edgePage.evaluate(() => ({
+      top: document.getElementById('traces-wrap').scrollTop,
+      rowHeight: document.querySelector('#labels .row-label').getBoundingClientRect().height,
+      printedBy: [...document.querySelectorAll('#labels .row-label .val')].flatMap((el, i) => (!el.hidden && el.textContent ? [i + 1] : [])),
+      named: (window.__leadline.makeFigure().figureFacts ?? '').includes('Scale bar 50 µV'),
+    })));
+  }
+  check(
+    'a scale whose only number is cut by the edge of the saved field is named in the facts',
+    edgeScales.every((s) => s.rowHeight === 18 && s.printedBy.join() === '1') && edgeScales.map((s) => `${s.top} ${s.named}`).join() === '0 false,12 true,18 true',
+    JSON.stringify(edgeScales),
+  );
+  await edgePage.close();
+
   // With the cursor replacing short-row scale text, the saved facts still name visible shared scales; adjusted rows are already named once.
   const cursorScalePage = await newPage({ width: 1440, height: 900 });
   await openGenerated64(cursorScalePage);
