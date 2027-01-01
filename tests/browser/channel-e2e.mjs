@@ -109,6 +109,13 @@ async function openGeneratedLong17(page) {
   await settle(page);
 }
 
+async function openGeneratedLong64(page) {
+  const labelFor = (index) => `EEG Fp${String(index + 1).padStart(2, '0')}-REF`;
+  await page.setInputFiles('#file-input', { name: 'channels-long64.edf', mimeType: 'application/octet-stream', buffer: channelEdf(64, 5, labelFor) });
+  await ready(page);
+  await settle(page);
+}
+
 const toolsState = (page) => page.locator('#viewer > .row-tools').evaluate((el) => ({
   visibility: getComputedStyle(el).visibility,
   rect: (() => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })(),
@@ -456,6 +463,36 @@ try {
     'clearing one of several bad rows does not select it in Power',
     allBad.powerOptions.length === 0 && oneRestored.powerOptions.join() === 'F3' && oneRestored.powerSelected.length === 0 && !oneRestored.powerEmptyHidden && oneRestored.powerEmpty === 'Choose a channel.',
     JSON.stringify({ allBadOptions: allBad.powerOptions, restored: oneRestored.powerOptions, selected: oneRestored.powerSelected, empty: oneRestored.powerEmpty, emptyHidden: oneRestored.powerEmptyHidden }),
+  );
+  await allBadPage.evaluate(() => {
+    const setZone = (id, value) => {
+      const input = document.getElementById(id);
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    setZone('za-start', '0');
+    setZone('za-end', '2');
+    setZone('zb-start', '3');
+    setZone('zb-end', '4');
+    document.getElementById('power-run').click();
+  });
+  await settle(allBadPage);
+  const warned = await allBadPage.evaluate(() => document.getElementById('power-status').textContent);
+  await allBadPage.evaluate(() => {
+    const sel = document.getElementById('power-channels');
+    sel.options[0].selected = true;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle(allBadPage);
+  const afterPowerChoice = await allBadPage.evaluate(() => ({
+    status: document.getElementById('power-status').textContent,
+    selected: [...document.getElementById('power-channels').options].filter((o) => o.selected).map((o) => o.textContent),
+    emptyHidden: document.getElementById('power-empty').hidden,
+  }));
+  check(
+    'selecting a Power channel clears the old selection warning',
+    warned === 'Choose at least one channel.' && afterPowerChoice.status === '' && afterPowerChoice.selected.join() === 'F3' && afterPowerChoice.emptyHidden,
+    JSON.stringify({ warned, afterPowerChoice }),
   );
   await allBadPage.close();
   await polishPage.selectOption('#sensitivity', '7');
@@ -990,6 +1027,63 @@ try {
     JSON.stringify({ visibleScales: allCrowded.visibleScales, facts: allCrowded.facts, first: allCrowded.rows[0] }),
   );
   await longPage.close();
+
+  // A scale printed only above the visible field does not satisfy the saved picture: the bottom row's hidden shared scale is named.
+  const bottomPage = await newPage({ width: 1440, height: 900 });
+  await openGeneratedLong64(bottomPage);
+  await bottomPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = wrap.scrollHeight;
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  await settle(bottomPage);
+  await bottomPage.locator('#labels .row-label').nth(62).evaluate((el) => el.focus());
+  await bottomPage.keyboard.press('+');
+  await bottomPage.locator('#labels .row-label').nth(63).evaluate((el) => el.focus());
+  await bottomPage.keyboard.press('b');
+  await settle(bottomPage);
+  const bottomScale = await bottomPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const area = wrap.getBoundingClientRect();
+    const rows = [...document.querySelectorAll('#labels .row-label')];
+    const box = (row) => row.getBoundingClientRect();
+    const value = (row) => row.querySelector('.val');
+    return {
+      scroll: wrap.scrollTop,
+      firstBottom: box(rows[0]).bottom - area.top,
+      lastTop: box(rows[63]).top - area.top,
+      lastBottom: box(rows[63]).bottom - area.top,
+      fieldHeight: wrap.clientHeight,
+      firstValue: value(rows[0]).textContent,
+      firstHidden: value(rows[0]).hidden,
+      lastValue: value(rows[63]).textContent,
+      lastHidden: value(rows[63]).hidden,
+      facts: window.__leadline.makeFigure().figureFacts ?? '',
+    };
+  });
+  check(
+    'a shared scale printed only outside the saved field is named in the facts',
+    bottomScale.firstBottom < 0 && bottomScale.firstValue === '50 µV' && !bottomScale.firstHidden && bottomScale.lastTop >= 0 && bottomScale.lastBottom <= bottomScale.fieldHeight + 0.5 && bottomScale.lastValue === '50 µV' && bottomScale.lastHidden && bottomScale.facts.includes('Scale bar 50 µV'),
+    JSON.stringify(bottomScale),
+  );
+  await bottomPage.close();
+
+  // With the cursor replacing short-row scale text, the saved facts still name visible shared scales; adjusted rows are already named once.
+  const cursorScalePage = await newPage({ width: 1440, height: 900 });
+  await openGenerated64(cursorScalePage);
+  await cursorScalePage.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await cursorScalePage.keyboard.press('+');
+  const traceBox = await cursorScalePage.locator('#traces-wrap').boundingBox();
+  await cursorScalePage.mouse.move(traceBox.x + traceBox.width / 2, traceBox.y + 100);
+  await settle(cursorScalePage);
+  const cursorScaleFacts = await cursorScalePage.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
+  const adjustedOccurrences = cursorScaleFacts.split('33 µV').length - 1;
+  check(
+    'cursor-on saved facts name visible shared scales once without repeating adjusted rows',
+    cursorScaleFacts.includes('Scale bars 50 µV, 2.2 %') && cursorScaleFacts.includes('#1 Fp1 33 µV') && adjustedOccurrences === 1,
+    JSON.stringify({ facts: cursorScaleFacts, adjustedOccurrences }),
+  );
+  await cursorScalePage.close();
 
   // A long name may ellipsize so a changed row still prints its own changed number.
   const longScalePage = await newPage({ width: 1440, height: 900 });
