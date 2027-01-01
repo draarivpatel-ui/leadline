@@ -14,6 +14,7 @@ const server = await preview({ preview: { port: PORT, strictPort: true }, logLev
 const browser = await chromium.launch({ channel: 'chrome', headless: true });
 const states = [];
 const runNotes = [];
+const coverNotes = [];
 
 const widths = [
   { key: '320', width: 320, height: 640 },
@@ -164,7 +165,7 @@ function inspectInPage() {
 function focusScanInPage() {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
-  const selector = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  const selector = 'a[href]:not([tabindex="-1"]), button:not([disabled]):not([tabindex="-1"]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]):not([tabindex="-1"]), textarea:not([disabled]):not([tabindex="-1"]), [tabindex]:not([tabindex="-1"])';
   const isShown = (el) => {
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
@@ -327,6 +328,18 @@ async function runCombo(combo) {
   await settle(page);
   await inspectState(page, combo, 'marks', wantsCapture(combo, 'marks'));
 
+  const tabPowerCover = await page.evaluate(() => {
+    const el = document.getElementById('tab-power');
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    if (!hit || hit === el || el.contains(hit)) return null;
+    return (hit.textContent || hit.getAttribute('aria-label') || hit.tagName).trim().slice(0, 80);
+  });
+  if (tabPowerCover) {
+    coverNotes.push({ combo: combo.key, control: 'tab-power', coveredBy: tabPowerCover });
+    await page.evaluate(() => document.querySelector('.row-tools')?.classList.remove('show'));
+  }
   await page.click('#tab-power');
   await inspectState(page, combo, 'power-empty', wantsCapture(combo, 'power-empty'));
   await page.fill('#za-start', '0');
@@ -410,7 +423,7 @@ try {
 }
 
 const summaries = summarize();
-writeFileSync(join(out, 'reflow-audit.json'), JSON.stringify({ phase, runNotes, summaries, states }, null, 2));
+writeFileSync(join(out, 'reflow-audit.json'), JSON.stringify({ phase, runNotes, coverNotes, summaries, states }, null, 2));
 const lines = [
   '# Leadline reflow audit',
   '',
