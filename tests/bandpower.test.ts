@@ -272,7 +272,6 @@ describe('A and B stretch band power', () => {
     expect(z.flatSeconds).toBe(0);
   });
 
-
   it('starts the unchanged-sample count anew when a break rounds one sample past a quality-piece edge', async () => {
     const fs = 64;
     const fast = 256;

@@ -58,7 +58,7 @@ describe('record durations rounded by the 8-character field', () => {
       const tals = annotationSignal(Array.from({ length: 10 }, (_, r) => `+${(r * (1 + step)).toFixed(7)}\x14\x14\0`));
       const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', recordCount: 10, records: 10, recordDuration: 1, signals: [eegSignal(128, records), tals] }));
       expect(rec.segments.length).toBe(1);
-      expect(rec.warnings.filter((w) => w.includes('record starts') || w.includes('starts overlap'))).toEqual([]);
+      expect(rec.warnings).toEqual([]);
     }
   });
 
