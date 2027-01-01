@@ -1026,6 +1026,12 @@ body.text-facts-stack .timeline span {
   display: none;
 }
 
+@media (max-height: 700px) {
+  body.text-enlarged .ann-pager {
+    position: static;
+  }
+}
+
 .ann-list {
   list-style: none;
   margin: 0;
@@ -1439,6 +1445,11 @@ body.text-facts-stack .timeline span {
 .start {
   scrollbar-color: var(--land-rule) transparent;
   scrollbar-width: thin;
+}
+
+.traces,
+.labels {
+  overflow-anchor: none;
 }
 
 [hidden] {

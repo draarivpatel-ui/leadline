@@ -879,6 +879,7 @@ function announceSkipped(win: WindowResult, gen: number) {
 
 /* ---------------- layout and drawing ---------------- */
 let rowH = 24;
+let lastRowViewportH = 0;
 
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
@@ -936,6 +937,18 @@ function updateScaleLine() {
   if (el.textContent !== text) el.textContent = text;
 }
 function layout() {
+  const oldRowH = rowH;
+  const oldScroll = tracesWrap.scrollTop;
+  const oldVisible = lastRowViewportH || tracesWrap.clientHeight;
+  const oldMaxScroll = Math.max(0, tracesWrap.scrollHeight - oldVisible);
+  const rowsBefore = channelRowElements();
+  const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const activeRow = active?.closest('.row-label') ?? null;
+  const focusIndex = activeRow ? rowsBefore.indexOf(activeRow as HTMLElement) : -1;
+  const focusWasVisible = focusIndex >= 0 && focusIndex * oldRowH < oldScroll + oldVisible && (focusIndex + 1) * oldRowH > oldScroll;
+  const focusViewFraction = focusWasVisible ? (focusIndex * oldRowH - oldScroll) / Math.max(1, oldVisible) : 0;
+  const topRowFloat = oldRowH > 0 ? oldScroll / oldRowH : 0;
+  const wasAtEnd = oldMaxScroll > 0 && oldScroll >= oldMaxScroll - 0.5;
   const rootSize = typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) : 16;
   const textScale = Number.isFinite(rootSize) && rootSize > 0 ? rootSize / 16 : 1;
   labels.classList.toggle('text-enlarged', textScale > 1.01);
@@ -946,8 +959,28 @@ function layout() {
   const natural = Math.floor(avail / n);
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
   rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
+  const visibleNow = tracesWrap.clientHeight;
+  const anchorRows = (rowH !== oldRowH || visibleNow !== oldVisible) && S.channels.length ? { focusIndex, focusWasVisible, focusViewFraction, topRowFloat, wasAtEnd } : null;
   renderLabels();
   draw();
+  lastRowViewportH = visibleNow;
+  if (!anchorRows) return;
+  const maxScroll = Math.max(0, tracesWrap.scrollHeight - tracesWrap.clientHeight);
+  let next: number;
+  if (anchorRows.wasAtEnd) {
+    next = maxScroll;
+  } else if (anchorRows.focusWasVisible) {
+    const top = anchorRows.focusIndex * rowH;
+    const visible = tracesWrap.clientHeight;
+    next = top - anchorRows.focusViewFraction * visible;
+    next = Math.min(next, top);
+    next = Math.max(next, top + rowH - visible);
+  } else {
+    next = anchorRows.topRowFloat * rowH;
+  }
+  next = Math.max(0, Math.min(maxScroll, next));
+  if (Math.abs(next - tracesWrap.scrollTop) > 0.01) tracesWrap.scrollTop = next;
+  syncLabelScroll();
 }
 
 function groupStarts(): Set<number> {

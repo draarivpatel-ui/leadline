@@ -5,7 +5,7 @@
 - With large browser text, choice boxes and number fields grow to fit their text, and the panel tabs wrap so Annotations, Power and File can all be reached.
 - With large browser text on a laptop, the panel stays beside the traces at its usual width, and at very large sizes the facts in the File panel stand one under the other.
 - Changing the browser's text size with a file open now redraws the channel rows at once. Larger text means taller rows, so fewer channels fit on the screen and you scroll to see the rest.
-- The Samples menu stays inside a narrow window.
+- The Samples menu fits across narrow windows. Close the panel if it covers a choice.
 - On a phone with the panel open, moving by keyboard can bring a control above the panel.
 
 ## 0.1.14
