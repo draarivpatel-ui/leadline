@@ -105,7 +105,9 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
 The 8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`).
 At each boundary, compare the next written start with the previous written start plus the header duration.
 A difference within half a sample of the fastest signal (at least 1e-7 s) counts as contiguous, except that a
-pause of a full sample always counts as a gap. Larger overlaps are `BAD_TAL`. Longer pauses keep their written length.
+pause of a full sample always counts as a gap. Because the written decimal seconds are subtracted in floating
+point, a tie within 1e-9 s of exactly half a sample still counts as a tie. Larger overlaps are `BAD_TAL`.
+Longer pauses keep their written length.
 
 The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause.
 Within a run, records follow one another at the header rate. Each signal uses the sample grid of the run at the

@@ -74,6 +74,26 @@ describe('record durations rounded by the 8-character field', () => {
     }
   });
 
+  it('treats exact half-sample ties as continuous for an hour at 250 Hz', async () => {
+    const count = 3600;
+    const cycle = [0, 0, 0, -1, 1, 0];
+    const ms = Array.from({ length: count }, (_, r) => 1000 * r + (r === count - 1 ? 0 : cycle[r % cycle.length]));
+    const tals = annotationSignal(ms.map((t) => `+${(t / 1000).toFixed(3)}\x14\x14\0`));
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+C', records: count, signals: [eegSignal(250), tals] }));
+    expect(rec.segments).toHaveLength(1);
+    expect(rec.duration).toBeCloseTo(count, 10);
+    expect(rec.warnings.filter((w) => /not contiguous/.test(w))).toEqual([]);
+  });
+
+  it('opens exact half-sample early starts at 500 Hz', async () => {
+    const count = 60;
+    const starts = Array.from({ length: count }, (_, r) => r + (r === count - 1 ? 0 : (r % 2) * 0.001));
+    const tals = annotationSignal(starts.map((t) => `+${t.toFixed(6)}\x14\x14\0`));
+    const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+C', records: count, signals: [eegSignal(500), tals] }));
+    expect(rec.segments).toHaveLength(1);
+    expect(rec.duration).toBeCloseTo(count, 10);
+  });
+
   it('a real gap of one record is still a gap', async () => {
     const bytes = edfPlus('0.033333', 90);
     // Move record 50 and later one record later: rewrite their onsets in place (same width).

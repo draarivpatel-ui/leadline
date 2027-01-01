@@ -465,18 +465,22 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number,
 
   const segments: Segment[] = [];
   const eps = contiguityTolerance(header);
-  // The 100 ns tolerance floor must not swallow a whole sample at very high rates.
+  // The 100 ns tolerance floor must not swallow a whole sample at very high rates. A decimal
+  // subtraction may land a hair either side of an exact half-sample tie; allow one nanosecond.
+  const tie = 1e-9;
   const pauseLimit = Math.min(eps, (1 - GRID_TOLERANCE) / fastest);
+  const earlyLimit = eps + tie;
+  const lateLimit = pauseLimit + tie;
   let first = 0;
   let start = onsets[0];
   let drift = 0;
   for (let r = 1; r < n; r++) {
     const previousEnd = onsets[r - 1] + dur;
-    if (onsets[r] < previousEnd - eps) {
+    if (onsets[r] < previousEnd - earlyLimit) {
       throw new EdfError('BAD_TAL', `Data record ${r + 1} starts before the previous record ends; records must follow in time.`);
     }
     const gap = onsets[r] - previousEnd;
-    if (gap > pauseLimit) {
+    if (gap > lateLimit) {
       const end = fastest ? start + (r - first) * dur : previousEnd;
       segments.push({ firstRecord: first, endRecord: r, start, end });
       start = onsets[r] + (end - previousEnd);
