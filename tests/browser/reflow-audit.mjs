@@ -352,10 +352,19 @@ async function runCombo(combo) {
 
   let saved = '';
   try {
-    const downloadPromise = page.waitForEvent('download', { timeout: 15000 });
+    const sheetOpen = await page.evaluate(() => {
+      const panel = document.getElementById('panel');
+      return getComputedStyle(panel).position === 'fixed' && !document.getElementById('viewer').classList.contains('panel-hidden');
+    });
+    if (sheetOpen) {
+      await page.click('#panel-close');
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await settle(page);
+    }
+    const downloadPromise = page.waitForEvent('download', { timeout: 15000 }).then((d) => d, (e) => e);
     await page.click('#save-figure');
     const download = await downloadPromise;
-    saved = download.suggestedFilename();
+    saved = download instanceof Error ? `download failed: ${download}` : download.suggestedFilename();
   } catch (e) {
     saved = `download failed: ${e}`;
   }
