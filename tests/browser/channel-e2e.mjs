@@ -20,7 +20,7 @@ const check = (name, ok, detail = '') => {
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
-async function newPage(viewport, scale = 1, touch = false) {
+async function newPage(viewport, scale = 1, touch = false, initScript = null) {
   const ctx = await browser.newContext({
     viewport,
     deviceScaleFactor: scale,
@@ -28,6 +28,7 @@ async function newPage(viewport, scale = 1, touch = false) {
     acceptDownloads: true,
     ...(touch ? { hasTouch: true, isMobile: true } : {}),
   });
+  if (initScript) await ctx.addInitScript(initScript);
   const page = await ctx.newPage();
   page.offOrigin = [];
   page.errors = [];
@@ -121,6 +122,9 @@ const rowState = (page) => page.evaluate(() => {
     tabStops: rows.map((row) => row.tabIndex),
     active: rows.findIndex((row) => row === document.activeElement || row.contains(document.activeElement)),
     powerOptions: [...document.getElementById('power-channels').options].map((o) => o.textContent),
+    powerSelected: [...document.getElementById('power-channels').options].filter((o) => o.selected).map((o) => o.textContent),
+    titles: rows.map((row) => row.querySelector('.name').title),
+    labelsTabIndex: document.getElementById('labels').tabIndex,
     powerNoteHidden: note?.hidden ?? true,
     powerNote: note?.textContent ?? '',
     powerEmptyHidden: empty?.hidden ?? true,
@@ -130,13 +134,44 @@ const rowState = (page) => page.evaluate(() => {
 
 const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 
+const figureTexts = (page) => page.evaluate(() => {
+  const texts = [];
+  const fill = CanvasRenderingContext2D.prototype.fillText;
+  CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+    texts.push(String(text));
+    return fill.call(this, text, x, y, maxWidth);
+  };
+  try {
+    window.__leadline.makeFigure();
+    return texts;
+  } finally {
+    CanvasRenderingContext2D.prototype.fillText = fill;
+  }
+});
+
+const layoutProbe = (page) => page.evaluate(() => {
+  const wrap = document.getElementById('traces-wrap');
+  const area = wrap.getBoundingClientRect();
+  const rows = [...document.querySelectorAll('#labels .row-label')];
+  return {
+    height: Math.round(area.height),
+    visibleRows: rows.filter((row) => {
+      const r = row.getBoundingClientRect();
+      return r.bottom > area.top && r.top < area.bottom;
+    }).length,
+    resetHidden: document.getElementById('reset-rows').hidden,
+    resetInFile: document.getElementById('pane-file').contains(document.getElementById('reset-rows')),
+    topHeight: Math.round(document.querySelector('.bar').getBoundingClientRect().height),
+  };
+});
+
 try {
   const page = await newPage({ width: 1440, height: 900 });
   await openGenerated(page);
   const initial = await rowState(page);
   check(
     'channels open with the shared scale, no bad marks, one tab stop and the reset action hidden',
-    initial.gains.length === 0 && initial.badRows === 0 && initial.storedRows === 0 && initial.storedElectrodes === 0 && initial.resetHidden && initial.tags.every((tag) => !tag.includes('bad')) && initial.powerOptions.join() === 'Fp1,F3,C3' && initial.tabStops.filter((v) => v === 0).length === 1 && initial.tabStops[0] === 0,
+    initial.gains.length === 0 && initial.badRows === 0 && initial.storedRows === 0 && initial.storedElectrodes === 0 && initial.resetHidden && initial.tags.every((tag) => !tag.includes('bad')) && initial.powerOptions.join() === 'Fp1,F3,C3' && initial.tabStops.filter((v) => v === 0).length === 1 && initial.tabStops[0] === 0 && initial.labelsTabIndex === -1,
     JSON.stringify(initial),
   );
 
@@ -222,6 +257,11 @@ try {
     bipolar.badRows === 2 && bipolar.tags.every((tag) => tag.includes('bad')) && bipolar.powerOptions.length === 0 && bipolar.powerNote === '2 bad channels are left out of Power comparisons.' && !bipolar.powerEmptyHidden && bipolar.powerEmpty === 'Every usable EEG or EOG channel is marked bad.',
     JSON.stringify({ tags: bipolar.tags, options: bipolar.powerOptions, note: bipolar.powerNote, empty: bipolar.powerEmpty }),
   );
+  check(
+    'inherited bad rows say which electrode they are bad through',
+    bipolar.titles.every((title) => title.includes('through electrode F3')),
+    JSON.stringify({ titles: bipolar.titles }),
+  );
   await page.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
   await settle(page);
   const electrodeAction = await page.locator('#viewer > .row-tools .row-bad').getAttribute('aria-label');
@@ -306,6 +346,125 @@ try {
   check('desktop channel checks made no off-origin requests', page.offOrigin.length === 0, page.offOrigin.join(', '));
   check('desktop channel checks had no page errors', page.errors.length === 0, page.errors.join(' | '));
   await page.close();
+
+  // The first row rescale must not move the top bar, the drawing height, visible rows or exported rows.
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1024, height: 768 }, { width: 390, height: 844 }]) {
+    const layoutPage = await newPage(viewport);
+    await openGenerated(layoutPage);
+    const beforeLayout = await layoutProbe(layoutPage);
+    const beforeTexts = await figureTexts(layoutPage);
+    await layoutPage.hover('#labels .row-label');
+    await layoutPage.click('#viewer > .row-tools .row-larger');
+    await settle(layoutPage);
+    const afterLayout = await layoutProbe(layoutPage);
+    const afterTexts = await figureTexts(layoutPage);
+    const names = ['Fp1', 'F3', 'C3', 'SpO2'];
+    const beforeFigureRows = names.filter((name) => beforeTexts.includes(name));
+    const afterFigureRows = names.filter((name) => afterTexts.includes(name));
+    check(
+      `first plus keeps layout and exported rows at ${viewport.width}x${viewport.height}`,
+      beforeLayout.height === afterLayout.height && beforeLayout.topHeight === afterLayout.topHeight && beforeLayout.visibleRows === afterLayout.visibleRows && beforeFigureRows.join() === names.join() && afterFigureRows.join() === beforeFigureRows.join() && afterLayout.resetInFile && !afterLayout.resetHidden,
+      JSON.stringify({ beforeLayout, afterLayout, beforeFigureRows, afterFigureRows }),
+    );
+    await layoutPage.close();
+  }
+
+  // Ctrl, Cmd or Alt combinations belong to the browser, never to the focused row.
+  const modifiedPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(modifiedPage);
+  await modifiedPage.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await modifiedPage.evaluate(() => {
+    window.__modifiedKeyEvents = [];
+    document.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) window.__modifiedKeyEvents.push({ key: e.key, defaultPrevented: e.defaultPrevented });
+    });
+  });
+  for (const [modifier, key] of [['Control', '='], ['Control', '-'], ['Meta', '='], ['Meta', '-'], ['Control', 'b']]) {
+    await modifiedPage.keyboard.down(modifier);
+    await modifiedPage.keyboard.press(key);
+    await modifiedPage.keyboard.up(modifier);
+  }
+  await settle(modifiedPage);
+  const modifiedResult = await modifiedPage.evaluate(() => ({
+    events: window.__modifiedKeyEvents,
+    gains: [...window.__leadline.state.channelGain.values()],
+    bad: window.__leadline.state.badElectrodes.size + window.__leadline.state.badChannels.size,
+  }));
+  check(
+    'Ctrl and Cmd plus, minus and B pass through without changing the row',
+    modifiedResult.events.length >= 5 && modifiedResult.events.every((event) => !event.defaultPrevented) && modifiedResult.gains.length === 0 && modifiedResult.bad === 0,
+    JSON.stringify(modifiedResult),
+  );
+  await modifiedPage.close();
+
+  // Power keeps nothing selected when its selected channel becomes bad, and row changes are announced.
+  const polishPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(polishPage);
+  await polishPage.evaluate(() => {
+    for (const option of document.getElementById('power-channels').options) option.selected = option.textContent === 'F3';
+  });
+  await polishPage.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+  await polishPage.keyboard.press('b');
+  await settle(polishPage);
+  const powerBadSelection = (await rowState(polishPage)).powerSelected;
+  check('marking the selected Power channel bad leaves nothing selected', powerBadSelection.length === 0, JSON.stringify({ powerBadSelection }));
+  await polishPage.waitForTimeout(350);
+  const badLive = await polishPage.locator('#row-live').textContent().catch(() => null);
+  check('marking a row bad is announced in a live region', typeof badLive === 'string' && badLive.includes('F3') && badLive.includes('bad'), JSON.stringify({ badLive }));
+  await polishPage.keyboard.press('+');
+  await polishPage.waitForTimeout(350);
+  const scaleLive = await polishPage.locator('#row-live').textContent().catch(() => null);
+  check('changing a row scale is announced in a live region', typeof scaleLive === 'string' && scaleLive.includes('F3') && scaleLive.includes('scale'), JSON.stringify({ scaleLive }));
+
+  const generation = await polishPage.evaluate(() => window.__leadline.state.settingsGen);
+  await polishPage.selectOption('#sensitivity', '7');
+  await polishPage.waitForFunction((g) => window.__leadline.state.settingsGen > g && window.__leadline.ready, generation, { timeout: 20000 });
+  await polishPage.keyboard.press('+');
+  await settle(polishPage);
+  const scaleLine = await polishPage.locator('#scale-line').textContent();
+  check('fixed sensitivity names adjusted rows on screen', scaleLine?.includes('1 row adjusted'), JSON.stringify({ scaleLine }));
+
+  await polishPage.selectOption('#spec-channel', '1');
+  await polishPage.waitForFunction(() => window.__leadline.state.spec?.label.includes('F3'), null, { timeout: 20000 });
+  await settle(polishPage);
+  const specState = await polishPage.evaluate(() => ({
+    selectedOption: document.getElementById('spec-channel').selectedOptions[0]?.textContent ?? '',
+    facts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  check(
+    'the spectrogram choice and fact say when their channel is bad',
+    specState.selectedOption.includes('bad') && specState.facts.includes('Spectrogram F3 (bad)'),
+    JSON.stringify(specState),
+  );
+
+  await polishPage.hover('#labels .row-label');
+  await settle(polishPage);
+  await polishPage.click('#next');
+  await settle(polishPage);
+  const toolsAfterPage = await toolsState(polishPage);
+  check('turning the page hides the row controls', toolsAfterPage.visibility === 'hidden', JSON.stringify(toolsAfterPage));
+  await polishPage.close();
+
+  // A tiny mouse wobble is a click, not a scale drag, and the label shows the right cursor without selecting text.
+  const wobblePage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(wobblePage);
+  const wobbleBox = await wobblePage.locator('#labels .row-label').nth(0).boundingBox();
+  await wobblePage.mouse.move(wobbleBox.x + 12, wobbleBox.y + wobbleBox.height / 2);
+  await wobblePage.mouse.down();
+  await wobblePage.mouse.move(wobbleBox.x + 12, wobbleBox.y + wobbleBox.height / 2 - 4, { steps: 2 });
+  await wobblePage.mouse.up();
+  await settle(wobblePage);
+  const wobble = await wobblePage.evaluate(() => {
+    const row = document.querySelector('#labels .row-label');
+    const style = getComputedStyle(row);
+    return { gains: [...window.__leadline.state.channelGain.values()], userSelect: style.userSelect, cursor: style.cursor };
+  });
+  check(
+    'a 4 px wobble does not rescale and labels use the scale cursor without text selection',
+    wobble.gains.length === 0 && wobble.userSelect === 'none' && wobble.cursor === 'ns-resize',
+    JSON.stringify(wobble),
+  );
+  await wobblePage.close();
 
   // Sixty-four rows make keyboard focus visibility testable: arrows walk to the last row and back without losing it.
   const focusPage = await newPage({ width: 1440, height: 900 });
@@ -393,7 +552,68 @@ try {
     backAt1.active === 0 && backAt1.scrollTop <= 1 && backAt1.row && backAt1.row.top >= backAt1.area.top - 1 && backAt1.row.bottom <= backAt1.area.bottom + 1 && backAt1.tools?.visible,
     JSON.stringify(backAt1),
   );
+  // Re-rendering rows must not pull the list back to the focused row or reopen controls hidden with Escape.
+  await focusPage.keyboard.press('Escape');
+  await focusPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = 100;
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  await focusPage.setViewportSize({ width: 1401, height: 900 });
+  await focusPage.waitForTimeout(250);
+  await settle(focusPage);
+  const afterResize = await focusPage.evaluate(() => ({
+    scrollTop: document.getElementById('traces-wrap').scrollTop,
+    tools: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+  }));
+  check(
+    're-rendering rows does not scroll back or reopen Escape-hidden controls',
+    Math.abs(afterResize.scrollTop - 100) < 2 && afterResize.tools === 'hidden',
+    JSON.stringify(afterResize),
+  );
   await focusPage.close();
+
+  // The labels scroll listener is deliberately one frame late here; trace scrolling must never be written backwards.
+  const echoInit = `(() => {
+    const original = EventTarget.prototype.addEventListener;
+    EventTarget.prototype.addEventListener = function(type, listener, options) {
+      if (type === 'scroll' && this instanceof HTMLElement && this.id === 'labels') {
+        const delayed = function(event) {
+          const target = this;
+          requestAnimationFrame(() => requestAnimationFrame(() => listener.call(target, event)));
+        };
+        return original.call(this, type, delayed, options);
+      }
+      return original.call(this, type, listener, options);
+    };
+  })()`;
+  const echoPage = await newPage({ width: 1440, height: 900 }, 1, false, echoInit);
+  await openGenerated64(echoPage);
+  const echoResult = await echoPage.evaluate(async () => {
+    const wrap = document.getElementById('traces-wrap');
+    const labels = document.getElementById('labels');
+    const positions = [];
+    let sampling = true;
+    const sample = () => {
+      positions.push(wrap.scrollTop);
+      if (sampling) requestAnimationFrame(sample);
+    };
+    requestAnimationFrame(sample);
+    for (let i = 1; i <= 18; i++) {
+      wrap.scrollTop = i * 6;
+      await new Promise((resolve) => setTimeout(resolve, 8));
+    }
+    await new Promise((resolve) => setTimeout(resolve, 180));
+    sampling = false;
+    const backwards = positions.slice(1).filter((value, i) => value < positions[i]);
+    return { finalTraces: wrap.scrollTop, finalLabels: labels.scrollTop, backwards, positions };
+  });
+  check(
+    'small trace scroll steps never echo backwards through the labels scroller',
+    echoResult.finalTraces === 108 && echoResult.finalLabels === 108 && echoResult.backwards.length === 0,
+    JSON.stringify({ finalTraces: echoResult.finalTraces, finalLabels: echoResult.finalLabels, backwards: echoResult.backwards, positions: echoResult.positions }),
+  );
+  await echoPage.close();
 
   // Escape is a local hide for the row tools. Mouse-only focus lets them hide when the pointer leaves; keyboard focus keeps them.
   const escapePage = await newPage({ width: 1440, height: 900 });
