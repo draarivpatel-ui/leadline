@@ -896,6 +896,15 @@ body.text-enlarged .panel-close {
   flex: none;
 }
 
+body.text-enlarged .controls .field:has(> #montage) {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+body.text-enlarged .controls .field:has(> #montage) select {
+  width: 100%;
+}
+
 .pane {
   min-width: 0;
   overflow: auto;
