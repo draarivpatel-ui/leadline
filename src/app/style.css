@@ -935,12 +935,12 @@ body.text-enlarged .field select {
 }
 
 @media (max-width: 360px) {
-  body.text-enlarged .facts {
+  body.text-enlarged.text-facts-stack .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 0;
   }
 
-  body.text-enlarged .facts dd {
+  body.text-enlarged.text-facts-stack .facts dd {
     margin-bottom: 8px;
   }
 }
