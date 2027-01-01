@@ -332,9 +332,7 @@ input {
 
 .gain-controls {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  max-width: 100%;
   gap: 6px;
 }
 
@@ -905,6 +903,11 @@ body.text-enlarged .controls .field:has(> #montage) select {
   width: 100%;
 }
 
+body.text-enlarged .gain-controls {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .pane {
   min-width: 0;
   overflow: auto;
@@ -1432,10 +1435,6 @@ body.text-enlarged .controls .field:has(> #montage) select {
   .controls.open {
     display: flex;
   }
-  .controls .field {
-    max-width: 100%;
-    min-width: 0;
-  }
   :root {
     --panel-w: 15.5rem;
   }
@@ -1495,6 +1494,10 @@ body.text-enlarged .controls .field:has(> #montage) select {
     border-left: 0;
     border-top: 1px solid var(--land-rule);
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
+  }
+
+  body:has(.viewer:not(.panel-hidden)) :is(a[href], button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 62vh;
   }
 
   .row-label {
