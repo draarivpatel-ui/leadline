@@ -966,7 +966,6 @@ function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channel
   row.dataset.channelState = key;
   row.classList.toggle('bad', bad);
   row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad' : ''}, scale bar ${scaleText}`);
-  row.setAttribute('aria-description', 'Arrow Up or plus makes this channel larger. Arrow Down or minus makes it smaller. B marks it bad or clears the mark.');
   const button = row.querySelector<HTMLButtonElement>('.row-bad');
   if (button) {
     const action = bad ? `Clear the bad mark from ${shown(c.label)}` : `Mark ${shown(c.label)} as bad`;
@@ -1321,6 +1320,7 @@ let powerTicket = 0;
 
 function fillPowerChannels(firstEeg: number) {
   const sel = $<HTMLSelectElement>('power-channels');
+  const hadOptions = sel.options.length > 0;
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
   S.channels.forEach((c, i) => {
@@ -1336,7 +1336,7 @@ function fillPowerChannels(firstEeg: number) {
     o.selected = prev.has(Number(o.value));
     any ||= o.selected;
   }
-  if (!any && sel.options.length) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
+  if (!any && sel.options.length && (!hadOptions || prev.size > 0)) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
   const usable = S.channels.filter((c) => c.kind !== 'other' && isEegLike(c)).length;
   const empty = $('power-empty');
