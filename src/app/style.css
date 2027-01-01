@@ -983,6 +983,10 @@ body.text-facts-stack .chart-head {
   margin-bottom: 4px;
 }
 
+body.text-facts-stack .timeline span {
+  top: 1px;
+}
+
 .pane {
   min-width: 0;
   overflow: auto;

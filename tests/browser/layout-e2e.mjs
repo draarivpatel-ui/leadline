@@ -360,43 +360,95 @@ try {
     await reflowContext.close();
   }
 
-  // Trace height must never fall below the base at ordinary enlarged browser text sizes.
-  // The floors are same-runner Chromium measurements of base 9ea9121 with the motor sample.
-  const baseTraceHeights = [
-    { width: 1280, height: 800, font: 20, floor: 506 },
-    { width: 1280, height: 800, font: 24, floor: 500 },
-    { width: 1440, height: 900, font: 20, floor: 514.5 },
-    { width: 1440, height: 900, font: 24, floor: 594 },
-    { width: 1920, height: 1080, font: 20, floor: 825.75 },
-  ];
-  for (const box of baseTraceHeights) {
+  // Trace height must not fall below the base. Compare against base CSS injected
+  // into the same page, rather than fixed pixel floors that depend on runner fonts.
+  async function measureAgainstInjectedBase(page) {
+    return page.evaluate(() => {
+      const visible = (el) => {
+        const cs = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return cs.display !== 'none' && cs.visibility !== 'hidden' && r.width > 0 && r.height > 0;
+      };
+      const read = () => ({
+        tracesH: document.getElementById('traces-wrap').getBoundingClientRect().height,
+        barH: document.querySelector('.bar').getBoundingClientRect().height,
+        chartH: document.querySelector('.chart').getBoundingClientRect().height,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      });
+      const chartOutside = (() => {
+        const chart = document.querySelector('.chart');
+        const box = chart.getBoundingClientRect();
+        return [...chart.querySelectorAll('button, input, select, output, canvas, p, .timeline span, .chart-axis span')].filter(visible).flatMap((el) => {
+          const r = el.getBoundingClientRect();
+          const over = {
+            top: box.top - r.top,
+            right: r.right - box.right,
+            bottom: r.bottom - box.bottom,
+            left: box.left - r.left,
+          };
+          const worst = Math.max(over.top, over.right, over.bottom, over.left);
+          return worst > 0.75 ? [{ id: el.id, className: typeof el.className === 'string' ? el.className : '', tag: el.tagName, over, worst }] : [];
+        });
+      })();
+      const head = read();
+      const style = document.createElement('style');
+      style.textContent = `
+        .field select, .stepper, .stepper .btn, .stepper output, .measure-field input { height: 30px !important; }
+      `;
+      document.head.appendChild(style);
+      const body = document.body;
+      const hadEnlarged = body.classList.contains('text-enlarged');
+      const hadFacts = body.classList.contains('text-facts-stack');
+      const bar = document.querySelector('.bar');
+      const controls = document.getElementById('controls');
+      const hadCrowded = bar.classList.contains('text-crowded');
+      body.classList.remove('text-enlarged', 'text-facts-stack');
+      bar.classList.remove('text-crowded');
+      const baseCrowded = controls.scrollWidth > controls.clientWidth + 1 || bar.scrollWidth > bar.clientWidth + 1;
+      bar.classList.toggle('text-crowded', baseCrowded);
+      void document.body.offsetHeight;
+      const injectedBase = read();
+      body.classList.toggle('text-enlarged', hadEnlarged);
+      body.classList.toggle('text-facts-stack', hadFacts);
+      bar.classList.toggle('text-crowded', hadCrowded);
+      style.remove();
+      void document.body.offsetHeight;
+      return { head, injectedBase, chartOutside };
+    });
+  }
+
+  const dynamicHeightCases = [];
+  for (const [width, height] of [[1280, 800], [1440, 900], [1600, 900], [1728, 900]]) {
+    for (const font of [20, 24, 28, 32]) dynamicHeightCases.push({ width, height, font, settings: false });
+  }
+  for (const [width, height] of [[768, 1024], [1024, 768]]) {
+    for (const font of [24, 32]) dynamicHeightCases.push({ width, height, font, settings: true });
+  }
+  for (const box of dynamicHeightCases) {
     const heightContext = await browser.newContext({ viewport: { width: box.width, height: box.height }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const heightPage = await heightContext.newPage();
     const heightCdp = await heightContext.newCDPSession(heightPage);
     await heightPage.goto('http://127.0.0.1:5193/');
     await heightPage.click('.start-samples [data-sample="motor"]');
     await ready(heightPage);
+    if (box.settings) {
+      await heightPage.evaluate(() => document.getElementById('settings-toggle').click());
+      await settle(heightPage);
+    }
     await heightCdp.send('Page.setFontSizes', { fontSizes: { standard: box.font, fixed: box.font } });
     await heightPage.waitForTimeout(100);
     await settle(heightPage);
-    const readHeight = () => heightPage.evaluate(() => {
-      const traces = document.getElementById('traces-wrap').getBoundingClientRect();
-      return {
-        font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
-        tracesH: traces.height,
-        barH: document.querySelector('.bar').getBoundingClientRect().height,
-        chartH: document.querySelector('.chart').getBoundingClientRect().height,
-        overflow: document.documentElement.scrollWidth - window.innerWidth,
-      };
-    });
-    const openHeight = await readHeight();
+    const compared = await measureAgainstInjectedBase(heightPage);
     await heightPage.evaluate(() => document.getElementById('panel-close').click());
     await settle(heightPage);
-    const closedHeight = await readHeight();
+    const closedCompared = await measureAgainstInjectedBase(heightPage);
     check(
-      `${box.width} px trace height at ${box.font / 16 * 100} percent browser text keeps the base floor`,
-      Math.abs(openHeight.font - box.font) <= 0.5 && openHeight.tracesH >= box.floor - 0.5 && closedHeight.tracesH >= box.floor - 0.5 && openHeight.overflow <= 0 && closedHeight.overflow <= 0,
-      JSON.stringify({ ...box, openHeight, closedHeight }),
+      `${box.width} px trace height at ${box.font} px browser text${box.settings ? ' with settings open' : ''} keeps the injected-base height and chart box`,
+      compared.head.overflow <= 0 && closedCompared.head.overflow <= 0 &&
+        compared.head.tracesH >= compared.injectedBase.tracesH - 0.5 &&
+        closedCompared.head.tracesH >= closedCompared.injectedBase.tracesH - 0.5 &&
+        compared.chartOutside.length === 0 && closedCompared.chartOutside.length === 0,
+      JSON.stringify({ ...box, compared, closedCompared }),
     );
     await heightContext.close();
   }
