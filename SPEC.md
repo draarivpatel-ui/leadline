@@ -297,10 +297,10 @@ drag and keyboard steps use the same factor of 1.5 as the shared gain control. A
 after a 7 px dead zone so a click wobble stays a click, is a continuous form of the same multiplier clamped from 1/16
 to 64. With a finger the row label keeps normal scrolling and never drag-scales; a tap shows the smaller, larger and
 bad buttons. Reset row scales is in the File panel, where opening it never changes the top bar or trace height; it
-removes every per-row multiplier at once while the shared gain still applies. Reset, a replacement file and a montage
-change each end a mouse drag or waiting touch tap immediately. Scale changes are announced in a polite live region, and
-a replacement file or montage drops a waiting announcement and empties that region. Because the page otherwise keeps no
-view state after a reload, these multipliers are session-only and are not written to storage or uploaded. The saved
+removes every per-row multiplier at once while the shared gain still applies. Reset, choosing a replacement file
+and choosing a montage each end a mouse drag or waiting touch tap immediately. Scale changes are announced in a polite
+live region, and choosing a replacement file or montage drops a waiting announcement and empties that region. Because
+the page otherwise keeps no view state after a reload, these multipliers are session-only and are not written to storage or uploaded. The saved
 picture keeps its count of adjusted rows and adds a facts entry naming each adjusted row by row number, channel name
 and resulting scale-bar value, because a live cursor value can replace the scale in a short row.
 
