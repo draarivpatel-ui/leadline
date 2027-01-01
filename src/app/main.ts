@@ -1037,6 +1037,12 @@ function renderLabels() {
 
     el.addEventListener('pointerenter', () => {
       pointedChannelRow = i;
+      const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const activeRow = active?.closest('.row-label') ?? null;
+      const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
+      // Scrolling can move rows under a stationary pointer. That is not a new pointing action, and must not steal
+      // the controls from the row that holds focus.
+      if (activeIndex >= 0 && activeIndex !== i && rowToolsOpen) return;
       showRowTools(i);
     });
     el.addEventListener('pointerleave', () => {
