@@ -1428,7 +1428,7 @@ body.text-enlarged .chart {
   }
   .field:has(> #montage) {
     flex: 0 1 auto;
-    min-width: 7.5rem;
+    min-width: 120px;
   }
   #montage {
     width: 100%;
@@ -1479,7 +1479,7 @@ body.text-enlarged .chart {
    little more, and the privacy proof keeps its meaning in fewer words. */
 @media (min-width: 1181px) and (max-width: 1400px) {
   .field:has(> #montage) {
-    min-width: 6rem;
+    min-width: 96px;
   }
   .local {
     max-width: 14ch;

@@ -202,7 +202,9 @@ try {
   await page.goto('http://127.0.0.1:5193/');
   await page.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
   await ready(page);
-  await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+  const wrapCdp = await context.newCDPSession(page);
+  await wrapCdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+  await page.waitForTimeout(100);
   await settle(page);
   const coarse = [];
   for (let width = 1200; width <= 2400; width += 50) {
