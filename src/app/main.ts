@@ -954,6 +954,7 @@ function positionTimelineLabels() {
   const width = tl.clientWidth;
   if (!width) return;
   for (const child of Array.from(tl.children ?? []) as HTMLElement[]) {
+    child.hidden = false;
     const x = Number(child.dataset.x);
     if (!Number.isFinite(x)) continue;
     const center = (x / 100) * width;
@@ -969,10 +970,10 @@ function positionTimelineLabels() {
       child.style.transform = 'translateX(-50%)';
     }
   }
-  // A label that would touch the one before it is left out.
+  // A label that would touch the one before it is hidden, so it can return when its size or the width allows it again.
   let right = -Infinity;
-  for (const { el, box } of Array.from(tl.children ?? []).map((el) => ({ el, box: el.getBoundingClientRect() }))) {
-    if (box.left < right + 4) el.remove();
+  for (const { el, box } of (Array.from(tl.children ?? []) as HTMLElement[]).map((el) => ({ el, box: el.getBoundingClientRect() }))) {
+    if (box.left < right + 4) el.hidden = true;
     else right = box.right;
   }
 }
