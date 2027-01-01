@@ -946,12 +946,12 @@ body.text-enlarged .field select {
 }
 
 @media (min-width: 761px) and (max-width: 1180px) {
-  body.text-enlarged.text-facts-stack-mid .facts {
+  body.text-enlarged.text-facts-stack .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 0;
   }
 
-  body.text-enlarged.text-facts-stack-mid .facts dd {
+  body.text-enlarged.text-facts-stack .facts dd {
     margin-bottom: 8px;
   }
 }
@@ -967,9 +967,20 @@ body.text-enlarged .field select {
   }
 }
 
+body.text-facts-stack .field select {
+  height: max(30px, calc(1.2em + 2px));
+}
+
 body.text-enlarged .chart {
-  padding-top: 0;
-  padding-bottom: 4px;
+  padding-top: 5px;
+}
+
+body.text-facts-stack .chart {
+  padding-top: 4px;
+}
+
+body.text-facts-stack .chart-head {
+  margin-bottom: 4px;
 }
 
 .pane {
@@ -1504,6 +1515,10 @@ body.text-enlarged .chart {
   .controls .field select {
     padding: 0 24px 0 6px;
   }
+}
+
+body.text-facts-stack .controls {
+  row-gap: 0;
 }
 
 @media (max-width: 1180px) {
