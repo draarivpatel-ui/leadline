@@ -312,15 +312,37 @@ async function runCombo(combo) {
 
   await openSettings(page);
   await inspectState(page, combo, 'settings', wantsCapture(combo, 'settings'));
+  let panelClosedForControls = false;
+  const clickTopControl = async (selector, name) => {
+    const covered = await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      const panel = document.getElementById('panel');
+      const r = el?.getBoundingClientRect();
+      if (!el || !r || !r.width || !r.height) return null;
+      const x = r.left + r.width / 2;
+      const y = r.top + r.height / 2;
+      if (x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return null;
+      const hit = document.elementFromPoint(x, y);
+      if (!hit || hit === el || el.contains(hit) || !panel.contains(hit)) return null;
+      return (hit.textContent || hit.getAttribute('aria-label') || hit.tagName).trim().slice(0, 80);
+    }, selector);
+    if (covered) {
+      coverNotes.push({ combo: combo.key, control: name, coveredBy: covered });
+      await page.click('#panel-close');
+      panelClosedForControls = true;
+    }
+    await page.click(selector);
+  };
   const montage = page.locator('#montage');
   if (await montage.isEnabled()) {
-    await montage.click();
+    await clickTopControl('#montage', 'montage');
     await inspectState(page, combo, 'montage-open', wantsCapture(combo, 'montage-open'));
     await page.keyboard.press('Escape');
   }
-  await page.click('#hp');
+  await clickTopControl('#hp', 'hp');
   await inspectState(page, combo, 'filter-open', wantsCapture(combo, 'filter-open'));
   await page.keyboard.press('Escape');
+  if (panelClosedForControls) await openPanelIfNeeded(page);
 
   await page.click('#tab-ann');
   const stageBox = page.locator('#ann-stages');
