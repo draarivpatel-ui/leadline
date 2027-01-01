@@ -450,7 +450,7 @@ async function applyMontage() {
   invalidatePower();
   settingsChanged();
   try {
-    await eeg.setSettings({ montage: id });
+    await eeg.setSettings({ montage: id, averageExcludedSignals: averageExcludedSignals() });
   } catch (e) {
     showToast((e as Error).message);
     return;
@@ -471,6 +471,7 @@ async function applyMontage() {
   S.winPxmm = 0;
   S.spec = null;
   S.specImage = null;
+  specReferenceDirty = false;
   tracesWrap.scrollTop = 0;
   fillSpecChannels();
   layout();
@@ -480,6 +481,8 @@ async function applyMontage() {
 
 /* ---------------- window requests ---------------- */
 let inflight = false;
+/** True when a bad-mark reference change has cleared the spectrogram and the next drawn window may rebuild it. */
+let specReferenceDirty = false;
 /** Files being opened; windows wait until the new file is set up. */
 let opening = 0;
 let wanted = 0;
@@ -518,6 +521,10 @@ async function pump() {
       served = ticket;
       hideUnreadable();
       announceSkipped(win, gen);
+      if (specReferenceDirty) {
+        specReferenceDirty = false;
+        void loadSpectrogram();
+      }
       draw();
     }
   } catch (e) {
@@ -725,6 +732,19 @@ function currentBadCount() {
   return S.channels.reduce((n, _c, i) => n + (isBadAt(i) ? 1 : 0), 0);
 }
 
+/** Signals whose electrode or signal mark keeps them out of an average reference. Pair-only marks stay pair-only. */
+function averageExcludedSignals(): number[] {
+  if (!S.info || !S.badElectrodes.size) return [];
+  return S.info.signals.filter((signal) => S.badElectrodes.has(electrodeKeyForSignal(signal.index))).map((signal) => signal.index);
+}
+
+function averageReferenceRows() {
+  if ($<HTMLSelectElement>('montage').value !== 'average') return null;
+  const total = S.channels.filter((c) => c.minus === 'average').length;
+  const bad = S.channels.reduce((n, c, i) => n + (c.minus === 'average' && isBadAt(i) ? 1 : 0), 0);
+  return { total, bad, good: total - bad };
+}
+
 function updateResetRows() {
   $('reset-rows').hidden = currentAdjustedCount() === 0;
 }
@@ -792,11 +812,18 @@ function updatePowerBadNote() {
 }
 
 function updateAverageBadNote() {
-  const n = currentBadCount();
-  const average = $<HTMLSelectElement>('montage').value === 'average';
+  const rows = averageReferenceRows();
   const el = $('average-bad-note');
-  el.hidden = n === 0 || !average;
-  el.textContent = n === 1 ? 'The bad channel stays in the average reference.' : 'Bad channels stay in the average reference.';
+  el.hidden = !rows || rows.bad === 0;
+  if (!rows || rows.bad === 0) {
+    el.textContent = '';
+  } else if (rows.good === 0) {
+    el.textContent = 'Every channel in the average is marked bad. No average reference is used; traces are shown as recorded.';
+  } else if (rows.good === 1) {
+    el.textContent = `${rows.bad === 1 ? 'The bad channel is' : 'Bad channels are'} left out. One good channel is the whole average reference.`;
+  } else {
+    el.textContent = rows.bad === 1 ? 'The bad channel is left out of the average reference.' : 'Bad channels are left out of the average reference.';
+  }
 }
 
 function updateBadNotes() {
@@ -829,6 +856,29 @@ function badMarkNote(index: number): string {
   return 'Marked bad.';
 }
 
+let averageReferenceTicket = 0;
+/** Rebuild only the visible reference first. The whole-record spectrogram follows after that picture is drawn. */
+async function applyAverageReferenceMarks() {
+  const ticket = ++averageReferenceTicket;
+  const excluded = averageExcludedSignals();
+  // This is a reference change, not a scale or montage change: old windows are dropped, but the fitted rows stay.
+  S.settingsGen++;
+  specReferenceDirty = true;
+  specTicket++;
+  S.spec = null;
+  S.specImage = null;
+  renderAxes();
+  drawChart();
+  try {
+    await eeg.setSettings({ averageExcludedSignals: excluded });
+  } catch (e) {
+    if (ticket === averageReferenceTicket) showToast((e as Error).message);
+    return;
+  }
+  if (ticket !== averageReferenceTicket) return;
+  requestWindow();
+}
+
 function setChannelBad(index: number, bad: boolean) {
   const d = S.channels[index];
   const key = channelKeyAt(index);
@@ -855,6 +905,12 @@ function setChannelBad(index: number, bad: boolean) {
       : `Cleared the bad mark from ${localName}.`;
     announceRowChange(message);
     showToast(message);
+  }
+  if ($<HTMLSelectElement>('montage').value === 'average') {
+    void applyAverageReferenceMarks();
+    const rows = averageReferenceRows();
+    if (rows?.bad && rows.good === 0) showToast('Every channel in the average is marked bad. Traces are shown as recorded.');
+    else if (rows?.bad && rows.good === 1) showToast('One good channel is left in the average reference.');
   }
   draw();
 }
@@ -1634,7 +1690,13 @@ function figureFacts() {
   if (hiddenScales.length) facts.push({ label: hiddenScales.length === 1 ? 'Scale bar' : 'Scale bars', value: hiddenScales.join(', ') });
   const badRows = currentBadCount();
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${badRowList()}` });
-  if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
+  const averageRows = averageReferenceRows();
+  if (badRows && averageRows) {
+    const value = averageRows.good === 0
+      ? 'not used; every channel is bad, traces as recorded'
+      : `${averageRows.good} good ${averageRows.good === 1 ? 'channel' : 'channels'}; bad channels left out`;
+    facts.push({ label: 'Average reference', value });
+  }
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
   if (specLabel) facts.push({ label: 'Spectrogram', value: `${specLabel}${Number.isInteger(specIndex) && isBadAt(specIndex) ? ' (bad)' : ''}` });

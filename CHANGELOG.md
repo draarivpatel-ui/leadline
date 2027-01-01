@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.16
+
+- Channels marked bad are left out of the average reference. Their rows stay in place against the reference of the good channels, and Power, the spectrogram and the saved picture use that same reference.
+- The File panel and saved picture say how many good channels are left in the average. If every channel in it is bad, no average is applied and the words say the traces are shown as recorded.
+
 ## 0.1.15
 
 - With large browser text, choice boxes and number fields grow to fit their text, and the panel tabs wrap so Annotations, Power and File can all be reached.

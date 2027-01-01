@@ -245,7 +245,7 @@ try {
     JSON.stringify({ options: afterKeys.powerOptions, note: afterKeys.powerNote }),
   );
 
-  // In an average-reference montage the electrode mark stays a view mark: the reference is not silently rebuilt.
+  // In an average-reference montage the same electrode mark rebuilds only the reference, not the rows or scale.
   const switchMontage = async (value, rows) => {
     const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
     await page.selectOption('#montage', value);
@@ -256,15 +256,49 @@ try {
     );
     await settle(page);
   };
-  await switchMontage('average', 3);
-  const averageUse = await page.evaluate(() => ({
+  const averageProbe = () => page.evaluate(() => ({
     hidden: document.getElementById('average-bad-note').hidden,
     text: document.getElementById('average-bad-note').textContent,
+    start: window.__leadline.state.start,
+    span: window.__leadline.state.span,
+    scrollTop: document.getElementById('traces-wrap').scrollTop,
+    scales: [...window.__leadline.state.scales],
+    data: window.__leadline.state.win?.channels.map((c) => Array.from(c.data.slice(0, 24))) ?? [],
   }));
+  const pressBadAndWait = async () => {
+    const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+    await page.keyboard.press('b');
+    await page.waitForFunction(
+      (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+      generation,
+      { timeout: 20000 },
+    );
+    await settle(page);
+  };
+  const sameGeometry = (a, b) => a.start === b.start && a.span === b.span && a.scrollTop === b.scrollTop && JSON.stringify(a.scales) === JSON.stringify(b.scales);
+  const dataDistance = (a, b) => Math.max(...a.data.flatMap((row, r) => row.map((v, k) => Math.abs(v - (b.data[r]?.[k] ?? Number.NaN)))), 0);
+  await switchMontage('average', 3);
+  const averageUse = await averageProbe();
   check(
-    'the File panel says a bad channel stays in the average reference',
-    !averageUse.hidden && averageUse.text === 'The bad channel stays in the average reference.',
-    JSON.stringify(averageUse),
+    'the File panel says a bad channel is left out of the average reference',
+    !averageUse.hidden && averageUse.text === 'The bad channel is left out of the average reference.',
+    JSON.stringify({ hidden: averageUse.hidden, text: averageUse.text }),
+  );
+
+  await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+  await pressBadAndWait();
+  const averageCleared = await averageProbe();
+  check(
+    'clearing a bad mark with the average open redraws the reference without moving the page or scale',
+    averageCleared.hidden && dataDistance(averageCleared, averageUse) > 1e-3 && sameGeometry(averageCleared, averageUse),
+    JSON.stringify({ distance: dataDistance(averageCleared, averageUse), before: { start: averageUse.start, span: averageUse.span, scrollTop: averageUse.scrollTop, scales: averageUse.scales }, after: { start: averageCleared.start, span: averageCleared.span, scrollTop: averageCleared.scrollTop, scales: averageCleared.scales }, note: averageCleared.text }),
+  );
+  await pressBadAndWait();
+  const averageMarkedAgain = await averageProbe();
+  check(
+    'marking the channel bad again restores the bad-free reference in place',
+    !averageMarkedAgain.hidden && averageMarkedAgain.text === 'The bad channel is left out of the average reference.' && dataDistance(averageMarkedAgain, averageUse) < 1e-3 && sameGeometry(averageMarkedAgain, averageUse),
+    JSON.stringify({ distance: dataDistance(averageMarkedAgain, averageUse), note: averageMarkedAgain.text, scales: averageMarkedAgain.scales, first: averageUse.scales }),
   );
 
   // In bipolar montages the same electrode mark makes every pair using F3 bad, and Power tells the truth.
