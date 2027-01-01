@@ -51,7 +51,7 @@ async function viewer() {
   const page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), setTimeout });
   vi.stubGlobal('window', page);
   vi.stubGlobal('document', Object.assign(new Control(), {
-    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(),
+    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(), createDocumentFragment: () => new Control(),
     fonts: { ready: Promise.resolve(), load: async () => [] }, baseURI: 'https://example.org/',
   }));
   vi.stubGlobal('Worker', EventTarget);

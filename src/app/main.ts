@@ -776,6 +776,7 @@ function resetChannelGains() {
 }
 
 function usablePowerBadCount() {
+  if (!S.badChannels.size && !S.badElectrodes.size) return 0;
   return S.channels.reduce((n, c, i) => n + (c.kind !== 'other' && isEegLike(c) && isBadAt(i) ? 1 : 0), 0);
 }
 
@@ -1387,9 +1388,20 @@ function visibleMarks(): AnnotationItem[] {
   return S.annotations.filter((a) => (S.showStageMarks || stageOf(a.text) === null) && (S.showTriggers || a.trigger === undefined));
 }
 
+let uniformGainRows: number[] = [];
+let uniformBadRows: boolean[] = [];
+function uniformRows(length: number) {
+  if (uniformGainRows.length !== length) {
+    uniformGainRows = Array(length).fill(1);
+    uniformBadRows = Array(length).fill(false);
+  }
+}
+
 function currentTraceScene() {
   const win = S.win;
   if (!win || !S.info) return null;
+  const noRowChanges = !S.channelGain.size && !S.badChannels.size && !S.badElectrodes.size;
+  if (noRowChanges) uniformRows(win.channels.length);
   return {
     start: win.start,
     duration: win.duration,
@@ -1397,8 +1409,8 @@ function currentTraceScene() {
     scales: S.scales,
     offsets: S.offsets,
     gain: S.gain,
-    channelGain: win.channels.map((_, i) => channelGainAt(i)),
-    bad: win.channels.map((_, i) => isBadAt(i)),
+    channelGain: noRowChanges ? uniformGainRows : win.channels.map((_, i) => channelGainAt(i)),
+    bad: noRowChanges ? uniformBadRows : win.channels.map((_, i) => isBadAt(i)),
     tight: S.tight,
     fixed: win.channels.map((c) => Number.isFinite(fixedScaleFor(c))),
     grid: S.grid,
