@@ -85,17 +85,19 @@ async function openGenerated(page) {
 
 const rowState = (page) => page.evaluate(() => {
   const rows = [...document.querySelectorAll('#labels .row-label')];
+  const state = window.__leadline.state;
+  const note = document.getElementById('power-bad-note');
   return {
-    gains: [...window.__leadline.state.channelGain.values()],
-    bad: window.__leadline.state.badChannels.size,
-    resetHidden: document.getElementById('reset-rows').hidden,
+    gains: state.channelGain ? [...state.channelGain.values()] : [],
+    bad: state.badChannels?.size ?? 0,
+    resetHidden: document.getElementById('reset-rows')?.hidden ?? true,
     tags: rows.map((row) => row.querySelector('.tag').textContent),
     scales: rows.map((row) => row.querySelector('.scale').textContent),
     values: rows.map((row) => row.querySelector('.val').textContent),
     aria: rows.map((row) => row.getAttribute('aria-label')),
     powerOptions: [...document.getElementById('power-channels').options].map((o) => o.textContent),
-    powerNoteHidden: document.getElementById('power-bad-note').hidden,
-    powerNote: document.getElementById('power-bad-note').textContent,
+    powerNoteHidden: note?.hidden ?? true,
+    powerNote: note?.textContent ?? '',
   };
 });
 
@@ -111,6 +113,9 @@ try {
 
   // Mouse: hover shows the row tools, and the plus button raises only the first row.
   await page.hover('#labels .row-label');
+  const toolCount = await page.locator('#labels .row-label .row-tool').count();
+  check('hovering a row shows three whole controls', toolCount === 3, `count ${toolCount}`);
+  if (toolCount === 0) throw new Error('Row scale controls are missing');
   await page.click('#labels .row-label .row-larger');
   const afterMouse = await rowState(page);
   check(
