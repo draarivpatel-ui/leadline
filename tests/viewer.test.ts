@@ -847,7 +847,8 @@ it('names a unit spelled like an object property as itself on the row label', as
   input.files = [new File([data.slice()], 'unit.edf')];
   input.dispatchEvent(new Event('change'));
   await v.whenIdle();
-  const rows = v.get('labels').options;
+  const scrollContent = v.get('labels').options[0];
+  const rows = scrollContent.options;
   expect(rows).toHaveLength(1);
   expect(rows[0].options[0].title).toBe('C3, 64 Hz, toString');
 });

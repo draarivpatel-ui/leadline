@@ -890,6 +890,7 @@ let rowToolsOpen = false;
 let suppressChannelFocusScroll = false;
 let channelFocusKeyboard = false;
 let channelPointerFocusOnce = false;
+let channelFocusPointerType: string | null = null;
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -946,7 +947,7 @@ function queueHideRowTools() {
     const activeRow = active?.closest('.row-label') ?? null;
     const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
-    const focusVisible = activeIndex === rowToolsIndex && channelFocusKeyboard;
+    const focusVisible = activeIndex === rowToolsIndex && (channelFocusKeyboard || channelFocusPointerType !== 'mouse');
     if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && !focusVisible && !focusInTools) hideRowTools();
   }, 80);
 }
@@ -986,6 +987,7 @@ function showRowTools(index: number) {
 rowTools.addEventListener('pointerdown', (e) => {
   channelFocusKeyboard = false;
   channelPointerFocusOnce = true;
+  channelFocusPointerType = e.pointerType || 'mouse';
   e.stopPropagation();
 });
 rowTools.addEventListener('click', (e) => e.stopPropagation());
@@ -1005,6 +1007,7 @@ function renderLabels() {
   const focusedIndex = activeRow ? rowsBefore.indexOf(activeRow as HTMLElement) : -1;
   if (focusedIndex >= 0) activeChannelRow = focusedIndex;
   activeChannelRow = S.channels.length ? Math.min(activeChannelRow, S.channels.length - 1) : 0;
+  const openToolsIndex = rowToolsOpen ? rowToolsIndex : null;
   hideRowTools();
   const focusWasKeyboard = channelFocusKeyboard;
   labelRows.innerHTML = '';
@@ -1078,6 +1081,7 @@ function renderLabels() {
       setActiveChannelRow(i);
       channelFocusKeyboard = false;
       channelPointerFocusOnce = true;
+      channelFocusPointerType = e.pointerType || 'mouse';
       suppressChannelFocusScroll = true;
       el.focus({ preventScroll: true });
       suppressChannelFocusScroll = false;
@@ -1109,6 +1113,7 @@ function renderLabels() {
     channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
     channelFocusKeyboard = focusWasKeyboard;
   }
+  if (openToolsIndex !== null && openToolsIndex < S.channels.length) showRowTools(openToolsIndex);
   syncLabelScroll();
 }
 

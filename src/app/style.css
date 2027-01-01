@@ -596,7 +596,6 @@ body.has-file .before-file {
   border-right: 1px solid var(--land-rule);
   overflow-x: hidden;
   overflow-y: auto;
-  overscroll-behavior: contain;
   scrollbar-width: none;
 }
 

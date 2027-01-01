@@ -372,7 +372,8 @@ try {
       scrollTop: wrap.scrollTop,
       row: row ? { top: row.top, bottom: row.bottom } : null,
       area: { top: area.top, bottom: area.bottom },
-      tools: tools && tr ? { visible: getComputedStyle(tools).visibility !== 'hidden', top: tr.top, bottom: tr.bottom } : null,
+      tools: tools && tr ? { visible: getComputedStyle(tools).visibility !== 'hidden', top: tr.top, bottom: tr.bottom, styleTop: tools.style.top } : null,
+      metrics: { clientHeight: wrap.clientHeight, rectHeight: wrap.getBoundingClientRect().height, scrollHeight: wrap.scrollHeight, viewerTop: document.getElementById('viewer').getBoundingClientRect().top, traceTop: wrap.getBoundingClientRect().top },
     };
   });
   const activeNow = (await focusState()).active;
@@ -534,7 +535,7 @@ try {
     const row = rows[20].getBoundingClientRect();
     const tr = tools.getBoundingClientRect();
     const area = wrap.getBoundingClientRect();
-    return { scrollTop: wrap.scrollTop, toolsTop: tr.top, toolsBottom: tr.bottom, rowTop: row.top, rowBottom: row.bottom, areaTop: area.top, areaBottom: area.bottom, visible: getComputedStyle(tools).visibility };
+    return { scrollTop: wrap.scrollTop, toolsTop: tr.top, toolsBottom: tr.bottom, rowTop: row.top, rowBottom: row.bottom, areaTop: area.top, areaBottom: area.bottom, visible: getComputedStyle(tools).visibility, styleTop: tools.style.top, clientHeight: wrap.clientHeight, rectHeight: area.height, scrollHeight: wrap.scrollHeight, viewerTop: document.getElementById('viewer').getBoundingClientRect().top };
   });
   const scrolled = afterTouchScroll.scrollTop - beforeTouchScroll.scrollTop;
   const travelled = afterTouchScroll.toolsTop - beforeTouchScroll.toolsTop;
