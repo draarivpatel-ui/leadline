@@ -2080,8 +2080,22 @@ window.addEventListener('drop', (e) => {
 
 /* ---------------- resize ---------------- */
 let lastWidth = 0;
+const barEl = document.querySelector<HTMLElement>('.bar')!;
+function updateControlWrap() {
+  barEl.classList.remove('text-crowded');
+  const controls = $('controls');
+  const crowded = controls.scrollWidth > controls.clientWidth + 1 || barEl.scrollWidth > barEl.clientWidth + 1;
+  barEl.classList.toggle('text-crowded', crowded);
+}
+if ('ResizeObserver' in window) {
+  const controlSizes = new ResizeObserver(updateControlWrap);
+  for (const el of document.querySelectorAll('.controls .field, .bar-file, .bar-proof')) controlSizes.observe(el);
+}
+if ('MutationObserver' in window) new MutationObserver(() => requestAnimationFrame(updateControlWrap)).observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
+updateControlWrap();
 function onResize() {
   if (!S.info) return;
+  updateControlWrap();
   const speedMoved = updateSpeedWindow();
   layout();
   renderAxes();
