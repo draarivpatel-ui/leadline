@@ -882,6 +882,8 @@ let pointedChannelRow: number | null = null;
 let rowToolsIndex: number | null = null;
 let rowToolsPointed = false;
 let rowToolsHideTimer = 0;
+let rowToolsOpen = false;
+let suppressChannelFocusScroll = false;
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -897,13 +899,35 @@ function setActiveChannelRow(index: number, focus = false) {
   if (focus) rows[activeChannelRow]?.focus({ preventScroll: true });
 }
 
+function ensureChannelRowVisible(index: number) {
+  if (!S.channels.length) return;
+  const top = index * rowH;
+  const bottom = top + rowH;
+  const visible = tracesWrap.clientHeight;
+  let next = tracesWrap.scrollTop;
+  if (top < next) next = top;
+  else if (bottom > next + visible) next = bottom - visible;
+  next = Math.max(0, next);
+  if (Math.abs(next - tracesWrap.scrollTop) > 0.5) tracesWrap.scrollTop = next;
+  syncLabelScroll();
+}
+
 function positionRowTools() {
   if (rowToolsIndex === null) return;
-  rowTools.style.top = `${rowToolsIndex * rowH - tracesWrap.scrollTop + rowH / 2}px`;
+  const rowTop = rowToolsIndex * rowH - tracesWrap.scrollTop;
+  const rowBottom = rowTop + rowH;
+  const visible = tracesWrap.clientHeight;
+  const overlapsRow = rowBottom > 0 && rowTop < visible;
+  const toolH = rowTools.offsetHeight || 28;
+  let center = rowTop + rowH / 2;
+  if (visible >= toolH) center = Math.max(toolH / 2, Math.min(visible - toolH / 2, center));
+  rowTools.style.top = `${center}px`;
+  rowTools.classList.toggle('show', rowToolsOpen && overlapsRow);
 }
 
 function hideRowTools() {
   rowToolsIndex = null;
+  rowToolsOpen = false;
   rowTools.classList.remove('show');
 }
 
@@ -914,7 +938,8 @@ function queueHideRowTools() {
     const activeRow = active?.closest('.row-label') ?? null;
     const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
-    if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && activeIndex !== rowToolsIndex && !focusInTools) hideRowTools();
+    const focusVisible = activeIndex === rowToolsIndex && activeRow instanceof HTMLElement && activeRow.matches(':focus-visible');
+    if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && !focusVisible && !focusInTools) hideRowTools();
   }, 80);
 }
 
@@ -922,6 +947,7 @@ function showRowTools(index: number) {
   const c = S.channels[index];
   if (!c) return;
   rowToolsIndex = index;
+  rowToolsOpen = true;
   rowTools.innerHTML = '';
   const tool = (className: string, text: string, label: string, run: () => void) => {
     const b = document.createElement('button');
@@ -947,7 +973,6 @@ function showRowTools(index: number) {
   bad.setAttribute('aria-pressed', String(badNow));
   rowTools.append(smaller, larger, bad);
   positionRowTools();
-  rowTools.classList.add('show');
 }
 
 rowTools.addEventListener('pointerdown', (e) => e.stopPropagation());
@@ -1004,19 +1029,27 @@ function renderLabels() {
     });
     el.addEventListener('focus', () => {
       setActiveChannelRow(i);
+      if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
       showRowTools(i);
     });
     el.addEventListener('blur', queueHideRowTools);
 
     el.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        setActiveChannelRow(i + (e.key === 'ArrowDown' ? 1 : -1), true);
+        const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
+        setActiveChannelRow(next, true);
+        showRowTools(next);
       } else if (e.key === '+' || e.key === '=') {
         stepChannelScale(i, true);
+        showRowTools(i);
       } else if (e.key === '-' || e.key === '_') {
         stepChannelScale(i, false);
+        showRowTools(i);
       } else if (e.key === 'b' || e.key === 'B') {
         setChannelBad(i, !isBadAt(i));
+        showRowTools(i);
+      } else if (e.key === 'Escape') {
+        hideRowTools();
       } else {
         return;
       }
@@ -1026,7 +1059,9 @@ function renderLabels() {
     el.addEventListener('pointerdown', (e) => {
       if (!S.info || e.button !== 0) return;
       setActiveChannelRow(i);
+      suppressChannelFocusScroll = true;
       el.focus({ preventScroll: true });
+      suppressChannelFocusScroll = false;
       showRowTools(i);
       // Finger movement belongs to scrolling the recording. Only a mouse drags a scale.
       if (e.pointerType !== 'mouse') return;

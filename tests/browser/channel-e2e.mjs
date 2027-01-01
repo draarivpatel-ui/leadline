@@ -518,7 +518,7 @@ try {
     return { scrollTop: wrap.scrollTop, toolsTop: tr.top, toolsBottom: tr.bottom, areaTop: area.top, areaBottom: area.bottom, visible: getComputedStyle(tools).visibility };
   });
   const tcdp = await touch64.context().newCDPSession(touch64);
-  const sx = 260;
+  const sx = 42;
   const sy = 590;
   await tcdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy, id: 7 }] });
   for (let step = 1; step <= 8; step++) {
