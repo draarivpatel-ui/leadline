@@ -69,7 +69,7 @@ function traceStrokes(scene: TraceScene) {
     },
     set: () => true,
   });
-  drawTraces(ctx, { width: 700, rowH: 40, rows: 1, groupStarts: new Set() }, scene, {} as Palette);
+  drawTraces(ctx, { width: 700, rowH: 40, rows: scene.channels.length, groupStarts: new Set() }, scene, {} as Palette);
   return strokes;
 }
 
@@ -166,4 +166,41 @@ it('shows the combined power of neighbouring frequency bins on the log axis', ()
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('applies a per-row gain to that row only', () => {
+  const channel = { label: 'Fp1', unit: 'uV', sampleRate: 1, kind: 'eeg' as const, mode: 'raw' as const, t0: 0, dt: 1, columns: 700, data: Float32Array.of(0, 5), skippedFilters: [], noise: 0 };
+  const strokes = traceStrokes({
+    start: 0, duration: 7, scales: [10, 10], offsets: [0, 0], gain: 1, channelGain: [2, 1], grid: 0, annotations: [], cursorX: null, startMs: 0,
+    channels: [channel, channel],
+  });
+  // By hand: half row is 20, scale 10, so gain 1 moves 5 units by 10 px and gain 2 by 20 px.
+  expect(strokes.slice(0, 2)).toEqual([
+    [0, 20, 100, 40],
+    [0, 60, 100, 70],
+  ]);
+});
+
+it('draws a bad channel more quietly and leaves the next at full strength', () => {
+  let alpha = 1;
+  const stack: number[] = [];
+  const strokeAlpha: number[] = [];
+  const ctx = new Proxy({} as CanvasRenderingContext2D, {
+    get: (_, key) => {
+      if (key === 'save') return () => stack.push(alpha);
+      if (key === 'restore') return () => (alpha = stack.pop() ?? 1);
+      if (key === 'stroke') return () => strokeAlpha.push(alpha);
+      return () => {};
+    },
+    set: (_, key, value) => {
+      if (key === 'globalAlpha') alpha = Number(value);
+      return true;
+    },
+  });
+  const channel = { label: 'Fp1', unit: 'uV', sampleRate: 1, kind: 'eeg' as const, mode: 'raw' as const, t0: 0, dt: 1, columns: 700, data: Float32Array.of(0, 5), skippedFilters: [], noise: 0 };
+  drawTraces(ctx, { width: 700, rowH: 40, rows: 2, groupStarts: new Set() }, {
+    start: 0, duration: 7, scales: [10, 10], offsets: [0, 0], gain: 1, bad: [true, false], grid: 0, annotations: [], cursorX: null, startMs: 0,
+    channels: [channel, channel],
+  }, {} as Palette);
+  expect(strokeAlpha).toEqual([0.42, 1]);
 });
