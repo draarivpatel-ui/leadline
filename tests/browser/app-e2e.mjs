@@ -758,7 +758,7 @@ try {
     const target = start + dir * span;
     const point = directionalPoint(points, start, dir, span);
     const unclamped = point ?? target;
-    return { unclamped, clamped: Math.max(0, Math.min(maxStart, unclamped)) };
+    return { target, unclamped, clamped: Math.max(0, Math.min(maxStart, unclamped)) };
   };
   const drivePaging = async (paging, seconds, span, label) => {
     await paging.selectOption('#span', String(span));
@@ -784,7 +784,7 @@ try {
       const wants = expectedTurn(points, before, dir, span, maxStart);
       const expected = wants.clamped;
       const movement = dir * (after - before);
-      const boundary = wants.unclamped !== wants.clamped;
+      const boundary = wants.target < 0 || wants.target > maxStart;
       const goodBoundary = boundary && after === expected && movement > 1e-7;
       const onPoint = points.some((point) => Math.abs(point - before) < 1e-6);
       const lower = turnIndex === 0 && !onPoint ? span * 0.01 : span / 2;

@@ -1656,13 +1656,19 @@ function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
 function snapped(t: number, dir = 0) {
   if (S.grid !== 30 || S.span % 30 !== 0) return t;
   const points = movedPagePoints();
-  if (!points) return Math.round(t / 30) * 30;
   if (!dir) {
+    if (!points) return Math.round(t / 30) * 30;
     const nearest = nearestIn(points, t);
     return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
   }
   const near = S.start + dir * S.span * 0.01;
   const far = S.start + dir * (S.span + 0.3 + 1e-9);
+  if (!points) {
+    const eps = 1e-9;
+    const point = dir > 0 ? Math.floor((far + eps) / 30) * 30 : Math.ceil((far - eps) / 30) * 30;
+    const inside = dir > 0 ? point >= near - eps : point <= near + eps;
+    return inside ? point : t;
+  }
   return nearestIn(points, far, Math.min(near, far), Math.max(near, far)) ?? t;
 }
 
