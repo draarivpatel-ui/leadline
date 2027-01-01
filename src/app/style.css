@@ -72,6 +72,7 @@ body {
 }
 
 body {
+  position: relative;
   grid-template-columns: minmax(0, 1fr);
   background: var(--water);
   color: var(--ink);
@@ -1498,6 +1499,16 @@ body.text-enlarged .gain-controls {
 
   body:has(.viewer:not(.panel-hidden)) :is(a[href], button, input, select, textarea, [tabindex]) {
     scroll-margin-bottom: 62vh;
+  }
+
+  body:has(.viewer:not(.panel-hidden))::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 100%;
+    width: 1px;
+    height: calc(60vh + 48px);
+    pointer-events: none;
   }
 
   .row-label {
