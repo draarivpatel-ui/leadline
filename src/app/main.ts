@@ -936,15 +936,15 @@ function updateScaleLine() {
   if (el.textContent !== text) el.textContent = text;
 }
 function layout() {
-  const n = Math.max(1, S.channels.length);
-  const avail = tracesWrap.clientHeight;
   const rootSize = typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) : 16;
   const textScale = Number.isFinite(rootSize) && rootSize > 0 ? rootSize / 16 : 1;
+  labels.classList.toggle('text-enlarged', textScale > 1.01);
+  document.body.classList.toggle('text-enlarged', textScale > 1.01);
+  const n = Math.max(1, S.channels.length);
+  const avail = tracesWrap.clientHeight;
   const natural = Math.floor(avail / n);
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
   rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
-  labels.classList.toggle('text-enlarged', textScale > 1.01);
-  document.body.classList.toggle('text-enlarged', textScale > 1.01);
   renderLabels();
   draw();
 }
@@ -2459,7 +2459,7 @@ function placeMenu() {
   const rect = menuList.getBoundingClientRect();
   const margin = 12;
   let wantedLeft = rect.left;
-  const right = window.innerWidth - margin;
+  const right = document.documentElement.clientWidth - margin;
   if (rect.right > right) wantedLeft -= rect.right - right;
   if (wantedLeft < margin) wantedLeft = margin;
   const shift = wantedLeft - rect.left;
@@ -2865,12 +2865,21 @@ window.addEventListener('drop', (e) => {
 /* ---------------- resize ---------------- */
 let lastWidth = 0;
 const barEl = document.querySelector<HTMLElement>('.bar')!;
+const rootFontSize = () => {
+  const size = typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(document.documentElement).fontSize) : 16;
+  return Number.isFinite(size) && size > 0 ? size : 16;
+};
+let lastRootFontSize = rootFontSize();
 function updateControlWrap() {
   barEl.classList.remove('text-crowded');
   const controls = $('controls');
   const crowded = controls.scrollWidth > controls.clientWidth + 1 || barEl.scrollWidth > barEl.clientWidth + 1;
   barEl.classList.toggle('text-crowded', crowded);
   placeMenu();
+  const size = rootFontSize();
+  const fontChanged = Math.abs(size - lastRootFontSize) > 0.01;
+  lastRootFontSize = size;
+  if (fontChanged) requestAnimationFrame(onResize);
 }
 if ('ResizeObserver' in window) {
   const controlSizes = new ResizeObserver(updateControlWrap);

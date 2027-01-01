@@ -56,7 +56,7 @@
 
   --bar-h: 56px;
   --labels-w: 8.5rem;
-  --panel-w: 17.5rem;
+  --panel-w: 280px;
   --radius: 6px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -274,7 +274,6 @@ input {
 
 .field select {
   height: max(30px, calc(1.45em + 2px));
-  max-width: 100%;
   padding: 0 26px 0 8px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -914,8 +913,8 @@ body.text-enlarged .gain-controls {
   max-width: 100%;
 }
 
-body.text-enlarged {
-  --panel-w: min(17.5rem, 38vw, max(280px, calc(50vw - var(--labels-w))));
+body.text-enlarged .field select {
+  max-width: 100%;
 }
 
 body.text-enlarged .bar {
@@ -930,13 +929,15 @@ body.text-enlarged .controls {
   padding-left: 6px;
 }
 
-body.text-enlarged .facts {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px 0;
-}
+@media (min-width: 761px), (max-width: 360px) {
+  body.text-enlarged .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
 
-body.text-enlarged .facts dd {
-  margin-bottom: 8px;
+  body.text-enlarged .facts dd {
+    margin-bottom: 8px;
+  }
 }
 
 .pane {
@@ -1209,7 +1210,7 @@ body.text-enlarged .facts dd {
 
 .power-table {
   width: 100%;
-  min-width: 14.75rem;
+  min-width: 236px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.72rem;
@@ -1479,10 +1480,7 @@ body.text-enlarged .facts dd {
     display: flex;
   }
   :root {
-    --panel-w: 15.5rem;
-  }
-  body.text-enlarged {
-    --panel-w: min(17.5rem, 38vw, max(248px, calc(50vw - var(--labels-w))));
+    --panel-w: 248px;
   }
 }
 
@@ -1542,7 +1540,7 @@ body.text-enlarged .facts dd {
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
   }
 
-  body:has(.viewer:not(.panel-hidden)) :is(a[href], button, input, select, textarea, [tabindex]) {
+  body:has(.viewer:not(.panel-hidden)) :is(.bar, .chart) :is(a[href], button, input, select, textarea, [tabindex]) {
     scroll-margin-bottom: 62vh;
   }
 
@@ -1550,7 +1548,7 @@ body.text-enlarged .facts dd {
     scroll-margin-bottom: 0;
   }
 
-  body:has(.viewer:not(.panel-hidden)) .chart:focus-within {
+  body:has(.viewer:not(.panel-hidden)) .chart:has(:focus-visible) {
     padding-bottom: calc(62vh + 8px);
     margin-bottom: -62vh;
   }

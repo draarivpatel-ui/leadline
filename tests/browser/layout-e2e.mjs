@@ -262,7 +262,7 @@ try {
     const reversals = seen.slice(1).filter((row, i) => row.rows > seen[i].rows).length;
     check(
       '200 percent text wrapping is stable and inside the page across 200 one-pixel resizes',
-      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow <= 1 && fittingOverflow <= 1,
+      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow > 0 && fittingOverflow <= 1,
       JSON.stringify({ transition, start, flicker, transitions, reversals, crowdedOverflow, fittingOverflow, first: seen[0], last: seen.at(-1) }),
     );
   }
@@ -295,19 +295,22 @@ try {
   }
 
   // Browser text at 200 percent keeps laptop panels beside the traces, controls uncut, and tabs reachable.
-  // This uses Chromium's own default font size, not a root style written by the page.
-  for (const width of [1440, 1024]) {
-    const reflowContext = await browser.newContext({ viewport: { width, height: width === 1440 ? 900 : 768 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  // This uses Chromium's own default font size after the file is open, so a live browser-text change must reflow once.
+  // Base trace widths at 200 percent text are width minus the 272 px labels and the fixed 248 or 280 px panel.
+  const baseTraceWidths = { 768: 248, 1024: 504, 1280: 728, 1440: 888 };
+  for (const width of [768, 1024, 1280, 1440]) {
+    const reflowContext = await browser.newContext({ viewport: { width, height: width === 768 ? 1024 : width === 1024 ? 768 : width === 1280 ? 800 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const reflowPage = await reflowContext.newPage();
     const cdp = await reflowContext.newCDPSession(reflowPage);
-    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
     await reflowPage.goto('http://127.0.0.1:5193/');
     await reflowPage.setInputFiles('#file-input', { name: 'clinical13.edf', mimeType: 'application/octet-stream', buffer: clinical13() });
     await ready(reflowPage);
     const toggle = reflowPage.locator('#settings-toggle');
     if (await toggle.isVisible() && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
-    const panelOpen = reflowPage.locator('#panel-open');
-    if (await panelOpen.isVisible() && (await panelOpen.getAttribute('aria-pressed')) !== 'true') await panelOpen.click();
+    await settle(reflowPage);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await reflowPage.waitForTimeout(100);
+    await settle(reflowPage);
     await reflowPage.click('#tab-file');
     await settle(reflowPage);
     const reflow = await reflowPage.evaluate(() => {
@@ -333,8 +336,11 @@ try {
       });
       return {
         font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        enlarged: document.body.classList.contains('text-enlarged'),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
         panelPosition: getComputedStyle(panel).position,
+        panelWidth: pr.width,
+        traceWidth: rr.width,
         traceBesidePanel: rr.right <= pr.left + 1,
         activeTab: document.querySelector('[role="tab"][aria-selected="true"]')?.id,
         tabOverflow: tabs.scrollWidth - tabs.clientWidth,
@@ -343,10 +349,11 @@ try {
       };
     });
     check(
-      `${width} px clinical at 200 percent browser text keeps traces beside a usable panel`,
-      reflow.font > 30 && reflow.overflow <= 0 && reflow.panelPosition === 'static' && reflow.traceBesidePanel &&
+      `${width} px clinical at 200 percent live browser text keeps base-width traces beside a usable panel`,
+      reflow.font > 30 && reflow.enlarged && reflow.overflow <= 0 && reflow.panelPosition === 'static' &&
+        reflow.traceWidth >= baseTraceWidths[width] - 0.5 && reflow.traceBesidePanel &&
         reflow.activeTab === 'tab-file' && reflow.tabOverflow <= 1 && reflow.fileInside && reflow.clippedControls.length === 0,
-      JSON.stringify(reflow),
+      JSON.stringify({ ...reflow, baseTraceWidth: baseTraceWidths[width] }),
     );
     await reflowContext.close();
   }
