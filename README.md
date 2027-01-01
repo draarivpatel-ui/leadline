@@ -80,9 +80,9 @@ The marks you see are in it, so read them before you share the picture.
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
 Focus the traces before using `+` and `-` for gain. The channel list is one tab stop: Arrow Up and Arrow Down move
 between rows and keep the focused row in view, `+` and `-` change the focused row, and `B` marks it bad or clears
-the mark. `Escape` hides the row buttons; an arrow, scale key, `B` or the pointer shows them again. A mouse can drag
-a row label up or down. With a finger the label scrolls normally, a tap shows the row buttons, and the buttons travel
-with their row.
+the mark. `Escape` hides the row buttons; an arrow, scale key, `B` or the pointer shows them again. A mouse can drag a row
+label up or down to make that row smaller or larger. Ctrl, Cmd and Alt key combinations stay with the browser. With
+a finger the label scrolls normally, a tap shows the row buttons, and the buttons travel with their row.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.
 
 ## How it works

@@ -648,7 +648,8 @@ function signalLabel(index: number): string {
 
 /** Stable identity of an electrode where the label names one, otherwise of this one signal. */
 function electrodeKeyForSignal(index: number): string {
-  const electrode = parseElectrode(signalLabel(index))?.electrode;
+  const signal = S.info?.signals.find((s) => s.index === index);
+  const electrode = signal && isEegLike(signal) ? parseElectrode(signal.label)?.electrode : undefined;
   return electrode ? `electrode:${electrode}` : `signal:${index}`;
 }
 
@@ -663,6 +664,7 @@ function electrodeSignalsOf(d: Derivation): number[] {
 
 /** Electrodes whose own marks make this row bad, regardless of the montage derivation key. */
 function inheritedBadSignalsAt(index: number): number[] {
+  if (!S.badElectrodes.size) return [];
   const d = S.channels[index];
   if (!d) return [];
   return electrodeSignalsOf(d).filter((signal) => S.badElectrodes.has(electrodeKeyForSignal(signal)));
@@ -698,6 +700,21 @@ function updateResetRows() {
   $('reset-rows').hidden = currentAdjustedCount() === 0;
 }
 
+let rowLiveTimer = 0;
+function announceRowChange(text: string) {
+  clearTimeout(rowLiveTimer);
+  rowLiveTimer = window.setTimeout(() => {
+    $('row-live').textContent = text;
+  }, 250);
+}
+
+function announceScale(index: number) {
+  const c = S.channels[index];
+  if (!c) return;
+  const gain = channelGainAt(index);
+  announceRowChange(gain === 1 ? `${shown(c.label)} uses the shared scale.` : `${shown(c.label)} row scale is ${fmtScale(gain)} times the shared gain.`);
+}
+
 function setChannelGain(index: number, gain: number) {
   const key = channelKeyAt(index);
   if (!key) return;
@@ -710,12 +727,14 @@ function setChannelGain(index: number, gain: number) {
 
 function stepChannelScale(index: number, larger: boolean) {
   setChannelGain(index, stepChannelGain(channelGainAt(index), larger));
+  announceScale(index);
 }
 
 function resetChannelGains() {
   if (S.channelGain.size === 0) return;
   S.channelGain.clear();
   updateResetRows();
+  announceRowChange('Row scales reset.');
   draw();
 }
 
@@ -760,11 +779,8 @@ function badActionLabel(index: number, label: string): string {
 }
 
 function badMarkNote(index: number): string {
-  const d = S.channels[index];
   const names = inheritedBadNamesAt(index);
-  if (d && typeof d.minus === 'number' && names.length) {
-    return names.length === 1 ? `Marked bad through electrode ${names[0]}.` : `Marked bad through electrodes ${names.join(' and ')}.`;
-  }
+  if (names.length) return names.length === 1 ? `Marked bad through electrode ${names[0]}.` : `Marked bad through electrodes ${names.join(' and ')}.`;
   return 'Marked bad.';
 }
 
@@ -772,6 +788,7 @@ function setChannelBad(index: number, bad: boolean) {
   const d = S.channels[index];
   const key = channelKeyAt(index);
   if (!d || !key) return;
+  const inheritedBefore = inheritedBadNamesAt(index);
   if (bad) {
     // A single-electrode row marks the electrode, so every later pair using it tells the same truth.
     // A bipolar pair can also be bad as a pair, for example for a bridge or a bad connection between them.
@@ -784,6 +801,15 @@ function setChannelBad(index: number, bad: boolean) {
   }
   invalidatePower();
   refreshPowerChannels();
+  updateSpecChannelBadMarks();
+  if (bad) announceRowChange(`${shown(d.label)} marked bad.`);
+  else {
+    const message = inheritedBefore.length
+      ? `Cleared the bad mark on electrode ${inheritedBefore.join(' and ')}.`
+      : `Cleared the bad mark from ${shown(d.label)}.`;
+    announceRowChange(message);
+    showToast(message);
+  }
   draw();
 }
 
@@ -830,6 +856,10 @@ const fittedRowsText = () => {
   const n = fittedScaleCount();
   return S.sensitivity && n ? `, ${n} ${n === 1 ? 'row' : 'rows'} fitted` : '';
 };
+const adjustedRowsText = () => {
+  const n = currentAdjustedCount();
+  return S.sensitivity && n ? `, ${n} ${n === 1 ? 'row' : 'rows'} adjusted` : '';
+};
 const gainText = () => `${S.gain.toFixed(S.gain >= 10 ? 0 : S.gain >= 1 ? 1 : 2)}x`;
 const effectiveSensitivityText = () => `${fmtScale(S.sensitivity! / S.gain)} µV/mm ${scaleWord()}`;
 
@@ -843,7 +873,7 @@ function namedSpeed() {
 }
 
 function scaleLineText() {
-  const sensitivityText = S.sensitivity ? `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()}` : '';
+  const sensitivityText = S.sensitivity ? `Sensitivity ${effectiveSensitivityText()}${fittedRowsText()}${adjustedRowsText()}` : '';
   if (!S.win) return sensitivityText;
   const view = displayedView(S);
   const drawnSpeed = namedSpeed();
@@ -889,10 +919,16 @@ let rowToolsPointed = false;
 let rowToolsHideTimer = 0;
 let rowToolsOpen = false;
 let suppressChannelFocusScroll = false;
-let channelFocusKeyboard = false;
-let channelPointerFocusOnce = false;
-let channelFocusPointerType: string | null = null;
 let rowScrollActiveUntil = 0;
+// The last physical input decides whether focus alone holds the row controls open. Programmatic focus keeps the
+// same answer, and keyboard is the safe starting point.
+let lastInput: 'keyboard' | 'mouse' | 'touch' = 'keyboard';
+document.addEventListener('keydown', () => {
+  lastInput = 'keyboard';
+}, true);
+document.addEventListener('pointerdown', (e) => {
+  lastInput = e.pointerType === 'mouse' ? 'mouse' : 'touch';
+}, true);
 
 function channelRowElements(): HTMLElement[] {
   return [...labels.querySelectorAll<HTMLElement>('.row-label')];
@@ -949,7 +985,7 @@ function queueHideRowTools() {
     const activeRow = active?.closest('.row-label') ?? null;
     const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
-    const focusVisible = activeIndex === rowToolsIndex && (channelFocusKeyboard || channelFocusPointerType !== 'mouse');
+    const focusVisible = activeIndex === rowToolsIndex && lastInput !== 'mouse';
     if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && !focusVisible && !focusInTools) hideRowTools();
   }, 80);
 }
@@ -987,12 +1023,7 @@ function showRowTools(index: number) {
   positionRowTools();
 }
 
-rowTools.addEventListener('pointerdown', (e) => {
-  channelFocusKeyboard = false;
-  channelPointerFocusOnce = true;
-  channelFocusPointerType = e.pointerType || 'mouse';
-  e.stopPropagation();
-});
+rowTools.addEventListener('pointerdown', (e) => e.stopPropagation());
 rowTools.addEventListener('click', (e) => e.stopPropagation());
 rowTools.addEventListener('pointerenter', () => {
   rowToolsPointed = true;
@@ -1012,7 +1043,6 @@ function renderLabels() {
   activeChannelRow = S.channels.length ? Math.min(activeChannelRow, S.channels.length - 1) : 0;
   const openToolsIndex = rowToolsOpen ? rowToolsIndex : null;
   hideRowTools();
-  const focusWasKeyboard = channelFocusKeyboard;
   labelRows.innerHTML = '';
   labelRows.style.height = `${S.channels.length * rowH}px`;
   const starts = groupStarts();
@@ -1051,9 +1081,6 @@ function renderLabels() {
       queueHideRowTools();
     });
     el.addEventListener('focus', () => {
-      if (suppressChannelFocusScroll || channelPointerFocusOnce) channelFocusKeyboard = false;
-      else channelFocusKeyboard = true;
-      channelPointerFocusOnce = false;
       setActiveChannelRow(i);
       if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
       showRowTools(i);
@@ -1061,9 +1088,9 @@ function renderLabels() {
     el.addEventListener('blur', queueHideRowTools);
 
     el.addEventListener('keydown', (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
-        channelFocusKeyboard = true;
         setActiveChannelRow(next, true);
         showRowTools(next);
       } else if (e.key === '+' || e.key === '=') {
@@ -1091,9 +1118,6 @@ function renderLabels() {
         return;
       }
       setActiveChannelRow(i);
-      channelFocusKeyboard = false;
-      channelPointerFocusOnce = true;
-      channelFocusPointerType = 'mouse';
       suppressChannelFocusScroll = true;
       el.focus({ preventScroll: true });
       suppressChannelFocusScroll = false;
@@ -1105,21 +1129,22 @@ function renderLabels() {
       if (touchTap?.pointerId === e.pointerId && Math.hypot(e.clientX - touchTap.x, e.clientY - touchTap.y) > 8) touchTap.moved = true;
       if (scaleDrag?.pointerId !== e.pointerId) return;
       const delta = e.clientY - scaleDrag.y;
-      if (!scaleDrag.moved && Math.abs(delta) < 3) return;
+      if (!scaleDrag.moved && Math.abs(delta) < 7) return;
       scaleDrag.moved = true;
       setChannelGain(scaleDrag.index, dragChannelGain(scaleDrag.gain, delta));
       e.preventDefault();
     });
     const endScaleDrag = (e: PointerEvent) => {
-      if (scaleDrag?.pointerId === e.pointerId) scaleDrag = null;
+      if (scaleDrag?.pointerId === e.pointerId) {
+        const finished = scaleDrag;
+        scaleDrag = null;
+        if (e.type === 'pointerup' && finished.moved) announceScale(finished.index);
+      }
       if (touchTap?.pointerId === e.pointerId) {
         const tap = touchTap;
         touchTap = null;
         if (e.type === 'pointerup' && !tap.moved) {
           setActiveChannelRow(tap.index);
-          channelFocusKeyboard = false;
-          channelPointerFocusOnce = true;
-          channelFocusPointerType = 'touch';
           suppressChannelFocusScroll = true;
           channelRowElements()[tap.index]?.focus({ preventScroll: true });
           suppressChannelFocusScroll = false;
@@ -1135,15 +1160,32 @@ function renderLabels() {
     labelRows.append(el);
   });
   if (focusedIndex >= 0) {
+    suppressChannelFocusScroll = true;
     channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
-    channelFocusKeyboard = focusWasKeyboard;
+    suppressChannelFocusScroll = false;
+    if (openToolsIndex === null) hideRowTools();
   }
   if (openToolsIndex !== null && openToolsIndex < S.channels.length) showRowTools(openToolsIndex);
   syncLabelScroll();
 }
 
+const rowScrollEcho = new WeakMap<Element, number>();
+function writeRowScroll(to: HTMLElement, value: number) {
+  if (to.scrollTop === value) return;
+  to.scrollTop = value;
+  rowScrollEcho.set(to, to.scrollTop);
+}
+
+/** One scroller follows the other, but the event caused by our own write is only an echo and is ignored. */
+function followRowScroll(from: HTMLElement, to: HTMLElement) {
+  const own = rowScrollEcho.get(from) === from.scrollTop;
+  rowScrollEcho.delete(from);
+  if (!own) writeRowScroll(to, from.scrollTop);
+  positionRowTools();
+}
+
 function syncLabelScroll() {
-  if (labels.scrollTop !== tracesWrap.scrollTop) labels.scrollTop = tracesWrap.scrollTop;
+  writeRowScroll(labels, tracesWrap.scrollTop);
   positionRowTools();
 }
 
@@ -1198,7 +1240,7 @@ function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channel
   const bad = isBadAt(index);
   const gain = channelGainAt(index);
   const action = badActionLabel(index, c.label);
-  const key = `${bad}|${action}|${gain}|${scaleText}|${c.label}`;
+  const key = `${bad}|${inheritedBadNamesAt(index).join('+')}|${action}|${gain}|${scaleText}|${c.label}`;
   if (row.dataset.channelState === key) return;
   row.dataset.channelState = key;
   row.classList.toggle('bad', bad);
@@ -1216,7 +1258,7 @@ function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | und
   const skipped = c?.skippedFilters ?? [];
   const bad = isBadAt(index);
   // Runs on every draw (cursor moves too): touch the DOM only when this row's state changes.
-  const key = `${bad}|${c?.kind ?? ''}|${skipped.join(',')}`;
+  const key = `${bad}|${inheritedBadNamesAt(index).join('+')}|${c?.kind ?? ''}|${skipped.join(',')}`;
   if (row.dataset.filters === key) return;
   row.dataset.filters = key;
   const raw = !!c && c.kind === 'other' && skipped.length > 0;
@@ -1341,8 +1383,9 @@ function figureFacts() {
   const badRows = currentBadCount();
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked` });
   if (badRows && $<HTMLSelectElement>('montage').value === 'average') facts.push({ label: 'Average reference', value: 'bad channels included' });
+  const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
-  if (specLabel) facts.push({ label: 'Spectrogram', value: specLabel });
+  if (specLabel) facts.push({ label: 'Spectrogram', value: `${specLabel}${Number.isInteger(specIndex) && isBadAt(specIndex) ? ' (bad)' : ''}` });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
   else {
@@ -1485,6 +1528,14 @@ function renderAxes() {
 }
 
 /* ---------------- spectrogram ---------------- */
+function updateSpecChannelBadMarks() {
+  const sel = $<HTMLSelectElement>('spec-channel');
+  for (const o of sel.options) {
+    const c = S.channels[Number(o.value)];
+    if (c) o.textContent = `${shown(c.label)}${isBadAt(Number(o.value)) ? ' (bad)' : ''}`;
+  }
+}
+
 function fillSpecChannels() {
   const sel = $<HTMLSelectElement>('spec-channel');
   const prev = sel.value;
@@ -1495,6 +1546,7 @@ function fillSpecChannels() {
     o.textContent = shown(c.label);
     sel.append(o);
   });
+  updateSpecChannelBadMarks();
   const firstEeg = S.channels.findIndex((c) => c.kind === 'eeg' && c.sampleRate >= 64);
   sel.value = prev && Number(prev) < S.channels.length ? prev : String(Math.max(0, firstEeg));
   fillPowerChannels(firstEeg);
@@ -1572,7 +1624,7 @@ function fillPowerChannels(firstEeg: number) {
     o.selected = prev.has(Number(o.value));
     any ||= o.selected;
   }
-  if (!any && sel.options.length && (!hadOptions || prev.size > 0)) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
+  if (!any && sel.options.length && !hadOptions) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
   const usable = S.channels.filter((c) => c.kind !== 'other' && isEegLike(c)).length;
   const empty = $('power-empty');
@@ -2070,6 +2122,7 @@ function clampStart(t: number) {
 }
 
 function goTo(t: number) {
+  hideRowTools();
   S.start = clampStart(t);
   drawChart();
   requestWindow();
@@ -2463,12 +2516,11 @@ tracesWrap.addEventListener(
 );
 tracesWrap.addEventListener('scroll', () => {
   rowScrollActiveUntil = performance.now() + 250;
-  syncLabelScroll();
+  followRowScroll(tracesWrap, labels);
 });
 labels.addEventListener('scroll', () => {
   rowScrollActiveUntil = performance.now() + 250;
-  if (tracesWrap.scrollTop !== labels.scrollTop) tracesWrap.scrollTop = labels.scrollTop;
-  positionRowTools();
+  followRowScroll(labels, tracesWrap);
 });
 
 document.addEventListener('keydown', (e) => {

@@ -81,7 +81,6 @@
               <button class="btn btn-icon" type="button" id="gain-up" aria-label="Raise gain"><svg class="ic" aria-hidden="true"><use href="#i-plus" /></svg></button>
             </div>
             <select id="sensitivity" aria-label="Sensitivity in microvolts per millimetre"><option value="" selected>Fit</option><option value="3">3 µV/mm</option><option value="5">5 µV/mm</option><option value="7">7 µV/mm</option><option value="10">10 µV/mm</option><option value="15">15 µV/mm</option><option value="20">20 µV/mm</option><option value="30">30 µV/mm</option><option value="50">50 µV/mm</option></select>
-            <button class="btn row-reset" type="button" id="reset-rows" hidden>Reset row scales</button>
           </div>
         </div>
         <label class="field"><span>Window</span>
@@ -113,11 +112,12 @@
       </section>
 
       <section class="viewer" id="viewer" hidden aria-label="Recording">
-        <div class="labels" id="labels" role="group" aria-label="Channels"></div>
+        <div class="labels" id="labels" role="group" aria-label="Channels" tabindex="-1"></div>
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
         </div>
         <div class="busy" id="busy" hidden>Reading</div>
+        <div class="sr-only" id="row-live" role="status" aria-live="polite"></div>
         <aside class="panel" id="panel" aria-label="Recording details">
           <div class="tabs" role="tablist">
             <button role="tab" type="button" id="tab-ann" aria-selected="true" aria-controls="pane-ann">Annotations <span class="count" id="ann-count">0</span></button>
@@ -164,6 +164,7 @@
             <div class="power-results" id="power-results"></div>
           </div>
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
+            <button class="btn row-reset" type="button" id="reset-rows" hidden>Reset row scales</button>
             <dl class="facts" id="facts"></dl>
             <div id="notes"></div>
             <p class="note" id="average-bad-note" hidden></p>

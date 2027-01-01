@@ -293,30 +293,40 @@ nominal or measured at capture, which remains true after print scaling.
 Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
 or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
 filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value. Mouse
-drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label
-is a continuous form of the same multiplier, clamped from 1/16 to 64. With a finger the row label keeps normal
-scrolling and never drag-scales; a tap shows the smaller, larger and bad buttons. Reset row scales removes every
-per-row multiplier at once; the shared gain still applies. Because the page otherwise keeps no view state after a
-reload, these multipliers are session-only and are not written to storage or uploaded.
+drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label,
+after a 7 px dead zone so a click wobble stays a click, is a continuous form of the same multiplier clamped from 1/16
+to 64. With a finger the row label keeps normal scrolling and never drag-scales; a tap shows the smaller, larger and
+bad buttons. Reset row scales is in the File panel, where opening it never changes the top bar or trace height; it
+removes every per-row multiplier at once while the shared gain still applies. Scale changes are announced in a polite
+live region. Because the page otherwise keeps no view state after a reload, these multipliers are session-only and are
+not written to storage or uploaded.
 
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
-and minus change that row's scale, and B marks it bad or clears the mark. After a scale or bad-mark action, focus
-stays on the same row. When focus moves by keyboard, or the list receives focus by Tab, the trace scroll position moves
-only enough for the focused row to be fully visible. A mouse click on a label does not move that scroll position.
+and minus change that row's scale, and B marks it bad or clears the mark. A key pressed with Ctrl, Cmd or Alt is left
+to the browser, so page zoom and browser shortcuts still work. After a scale or bad-mark action, focus stays on the
+same row. When focus moves by keyboard, or the list receives focus by Tab, the trace scroll position moves only enough
+for the focused row to be fully visible. A mouse click on a label does not move that scroll position. Re-rendering the
+rows does not move the scroll position back to the focused row.
 
 The row buttons follow their row while the list scrolls and stay inside the trace field, never over the top bar or the
 strip below. Escape hides them without moving focus and stops that key event there; the next arrow, plus, minus, B or
-pointer shows them again. When a row was focused only by a mouse click, the buttons also hide after the pointer leaves.
-When focus came by keyboard, they remain while that row keeps focus even if the pointer leaves.
+pointer shows them again. Turning to another page also hides them. When a row was focused only by a mouse click, the
+buttons also hide after the pointer leaves. When focus came by keyboard or touch, they remain while that row keeps
+focus even if the pointer leaves. The trace and label scroll positions are synchronized in both directions, and the
+scroll event caused by the synchronization write itself is ignored so an old position is never written back.
 
 Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label, its trace is
 drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
 bad. The mark is session-only for the open file. A mark made on a single-electrode row belongs to that electrode:
 in every montage, a row is bad when its own derivation mark is set or when its plus or minus signal is a marked
-electrode. A bipolar pair can also be marked as a pair. When a pair is bad through an electrode, its bad button names
-that electrode and clearing removes the electrode mark; if the pair has more than one reason, one clear action
-removes every reason on that row. Row counts in panels and exported facts count the displayed rows that are bad for
-either reason. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says so.
+electrode. Electrode identity is used only for EEG-like voltage-rate signals, so a non-EEG probe that happens to share
+an electrode name remains its own signal. A bipolar pair can also be marked as a pair. Every inherited row's tooltip
+says which electrode it is bad through. When a row is bad through an electrode, its bad button names that electrode
+and clearing removes the electrode mark; the clear is spoken in the live region and shown as a toast. If the row has
+more than one reason, one clear action removes every reason on that row. Row counts in panels and exported facts count
+the displayed rows that are bad for either reason. The spectrogram picker and exported fact name a bad selected
+spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
+so; when a selected Power channel becomes bad it is not replaced by an automatic selection.
 An average-reference montage is not rebuilt: bad channels stay in the average because the mark is view state, not an
 edit of the recording. When the average reference is in use, the File panel and exported facts say that bad channels
 are included. This disclosure is the safer choice for a viewer whose values must continue to mean the montage named
