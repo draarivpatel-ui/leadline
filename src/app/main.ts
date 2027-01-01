@@ -1553,21 +1553,27 @@ function hiddenScaleBarTexts() {
   const rows = [...labels.querySelectorAll<HTMLElement>('.row-label')];
   const wrapRect = tracesWrap.getBoundingClientRect();
   const fieldH = tracesWrap.clientHeight;
+  const inField = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return r.top - wrapRect.top >= -0.5 && r.bottom - wrapRect.top <= fieldH + 0.5;
+  };
   const needed = new Map<string, string>();
   const printed = new Set<string>();
   rows.forEach((row, i) => {
     const c = S.channels[i];
     if (!c) return;
     const rowRect = row.getBoundingClientRect();
-    const y = rowRect.top - wrapRect.top;
-    if (y > fieldH || rowRect.bottom - wrapRect.top < 0) return;
+    if (rowRect.top - wrapRect.top >= fieldH || rowRect.bottom - wrapRect.top <= 0) return;
     const rowGain = channelGainAt(i);
     const shownScale = displayedBarScale(S.scales[i] || 1, S.gain, rowGain);
     const scale = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
     const key = `${unitKey(c.unit)}|${shownScale}`;
     if (rowGain === 1) needed.set(key, scale);
     const val = row.querySelector<HTMLElement>('.val')!;
-    if (row.classList.contains('tall') || (S.cursorX === null && !val.hidden && val.textContent === scale)) printed.add(key);
+    const tall = row.classList.contains('tall');
+    const shown = tall || (S.cursorX === null && !val.hidden && val.textContent === scale);
+    // The field cuts a row at its edge, so a number only counts when all of it is in view.
+    if (shown && inField(tall ? row.querySelector<HTMLElement>('.scale')! : val)) printed.add(key);
   });
   return [...new Set([...needed].filter(([key]) => !printed.has(key)).map(([, scale]) => scale))];
 }

@@ -292,7 +292,7 @@ nominal or measured at capture, which remains true after print scaling.
 
 Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
 or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
-filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value when it fits and the cursor is away. Mouse
+filters, paging or the measured scale. The row label shows the resulting scale bar value when it fits and the cursor is away; the exported picture always names it. Mouse
 drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label,
 after a 7 px dead zone so a click wobble stays a click, is a continuous form of the same multiplier clamped from 1/16
 to 64. With a finger the row label keeps normal scrolling and never drag-scales; a tap shows the smaller, larger and
