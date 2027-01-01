@@ -1246,7 +1246,7 @@ function renderLabels() {
     name.title = `${c.label}, ${fmtRate(c.sampleRate)}${c.unit ? `, ${unitOf(c.unit)}` : ''}`;
     const bar = document.createElement('span');
     bar.className = 'scalebar';
-    bar.style.height = `${Math.max(6, Math.round(rowH / 2))}px`;
+    bar.style.height = `${Math.max(6, rowH / 2)}px`;
     const scale = document.createElement('span');
     scale.className = 'scale';
     const val = document.createElement('span');
@@ -1550,23 +1550,26 @@ function badRowList() {
 }
 
 function hiddenScaleBarTexts() {
-  if (S.cursorX !== null) return [];
   const rows = [...labels.querySelectorAll<HTMLElement>('.row-label')];
-  const runs = new Map<string, { scale: string; visible: boolean; shared: boolean }>();
+  const wrapRect = tracesWrap.getBoundingClientRect();
+  const fieldH = tracesWrap.clientHeight;
+  const needed = new Map<string, string>();
+  const printed = new Set<string>();
   rows.forEach((row, i) => {
     const c = S.channels[i];
     if (!c) return;
+    const rowRect = row.getBoundingClientRect();
+    const y = rowRect.top - wrapRect.top;
+    if (y > fieldH || rowRect.bottom - wrapRect.top < 0) return;
     const rowGain = channelGainAt(i);
     const shownScale = displayedBarScale(S.scales[i] || 1, S.gain, rowGain);
     const scale = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
     const key = `${unitKey(c.unit)}|${shownScale}`;
-    const run = runs.get(key) ?? { scale, visible: false, shared: false };
-    runs.set(key, run);
-    run.shared ||= rowGain === 1;
+    if (rowGain === 1) needed.set(key, scale);
     const val = row.querySelector<HTMLElement>('.val')!;
-    if (row.classList.contains('tall') || (!val.hidden && val.textContent === scale)) run.visible = true;
+    if (row.classList.contains('tall') || (S.cursorX === null && !val.hidden && val.textContent === scale)) printed.add(key);
   });
-  return [...new Set([...runs.values()].filter((run) => run.shared && !run.visible).map((run) => run.scale))];
+  return [...new Set([...needed].filter(([key]) => !printed.has(key)).map(([, scale]) => scale))];
 }
 
 function figureFacts() {
@@ -2653,8 +2656,10 @@ for (const key of ['a', 'b'] as const) {
   }
 }
 $('power-channels').addEventListener('change', () => {
+  if (S.powerStatus === 'Choose at least one channel.' && selectedPowerChannels().length) S.powerStatus = '';
   invalidatePower();
   updatePowerEmpty();
+  renderPower();
 });
 $('power-run').addEventListener('click', () => void runPower());
 $('power-cancel').addEventListener('click', stopPower);

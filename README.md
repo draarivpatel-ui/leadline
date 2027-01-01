@@ -21,7 +21,7 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   in the same device-pixel-ratio context. The + and - gain steps remain; the page and saved picture then name the
   effective sensitivity. A tall wave then runs over the rows beside it, as on paper, and is not cut. Rows with ECG or EKG as a word anywhere or as a numbered lead at the start, and rows whose
   units are missing, unknown or non-voltage, keep automatic fitting; the readout and saved picture count them.
-- One row can be made larger or smaller on its own, with its resulting scale shown beside its name, or marked bad.
+- One row can be made larger or smaller on its own, with its resulting scale shown beside its name when it fits and the cursor is away, or marked bad.
   Bad rows stay in place, are drawn more quietly and are left out of Power comparisons; the panel says so. A mark on
   one electrode also marks the bipolar pairs using it. These choices last for the open page only. One action resets
   every row scale while the shared gain keeps working.
@@ -81,7 +81,7 @@ The marks you see are in it, so read them before you share the picture.
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
 Focus the traces before using `+` and `-` for gain. The channel list is one tab stop: Arrow Up and Arrow Down move
 between rows and keep the focused row in view, `+` and `-` change the focused row, and `B` marks it bad or clears
-the mark; those editing keys first bring the row back into view. `Escape` hides the row buttons; an arrow, scale key, `B` or the pointer shows them again. A mouse can drag a row
+the mark; those editing keys first bring the row back into view. `Escape` hides the row buttons; Up, Down, a scale key, `B` or entering a row with the pointer shows them again. A mouse can drag a row
 label up or down to make that row smaller or larger. In the channel list and trace field, Ctrl, Cmd and Alt key combinations stay with the browser. With
 a finger the label scrolls normally, a tap shows the row buttons, and the buttons travel with their row.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.

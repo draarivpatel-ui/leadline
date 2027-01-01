@@ -292,7 +292,7 @@ nominal or measured at capture, which remains true after print scaling.
 
 Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
 or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
-filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value. Mouse
+filters, paging or the measured scale. The row label and exported picture show the resulting scale bar value when it fits and the cursor is away. Mouse
 drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label,
 after a 7 px dead zone so a click wobble stays a click, is a continuous form of the same multiplier clamped from 1/16
 to 64. With a finger the row label keeps normal scrolling and never drag-scales; a tap shows the smaller, larger and
@@ -321,8 +321,8 @@ mouse click on a label does not move that scroll position. Re-rendering the rows
 to the focused row.
 
 The row buttons follow their row while the list scrolls and stay inside the trace field, never over the top bar or the
-strip below. Escape hides them without moving focus and stops that key event there; the next arrow, plus, minus, B or
-pointer shows them again. Turning to another page also hides them. When a row was focused only by a mouse click, the
+strip below. Escape hides them without moving focus and stops that key event there; Up, Down, a scale key, B or
+entering a row with the pointer shows them again. Turning to another page also hides them. When a row was focused only by a mouse click, the
 buttons also hide after the pointer leaves. When focus came by keyboard or touch, they remain while that row keeps
 focus even if the pointer leaves. The trace and label scroll positions are synchronized in both directions. Each side
 keeps only its newest unconsumed synchronization write; the next scroll event always takes that pending value away,
@@ -371,7 +371,7 @@ segments. Gap-touching Welch segments count at gaps. Settling-touching segments 
 gap-free run share one filter-settling count; one touching both counts once, at the gap. Forward gaps split those
 runs; backward onset overlaps do not, matching the filter. Gap and settling seconds, exact unchanged runs of at
 least about a second, and samples at a digital limit are disclosed. When the 120 s margin cap can cut settling,
-the quality line says so. The picker is limited to usable EEG and EOG voltage channels; an empty picker says
+the quality line says so. The picker is limited to usable EEG and EOG voltage channels; a picker with no usable inputs says
 "This file has no EEG or EOG channel this comparison can use." The montage and display filters apply to both
 stretches and are named. Rows marked bad are not offered in the picker, and the panel says how many are left out.
 Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
