@@ -910,7 +910,7 @@ function hideRowTools() {
 function queueHideRowTools() {
   window.clearTimeout(rowToolsHideTimer);
   rowToolsHideTimer = window.setTimeout(() => {
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const activeRow = active?.closest('.row-label') ?? null;
     const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
@@ -962,7 +962,7 @@ rowTools.addEventListener('pointerleave', () => {
 rowTools.addEventListener('focusout', queueHideRowTools);
 
 function renderLabels() {
-  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const activeRow = active?.closest('.row-label') ?? null;
   const rowsBefore = channelRowElements();
   const focusedIndex = activeRow ? rowsBefore.indexOf(activeRow as HTMLElement) : -1;
