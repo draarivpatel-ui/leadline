@@ -940,6 +940,7 @@ function layout() {
   const textScale = Number.isFinite(rootSize) && rootSize > 0 ? rootSize / 16 : 1;
   labels.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-enlarged', textScale > 1.01);
+  document.body.classList.toggle('text-facts-stack', textScale > 1.5);
   const n = Math.max(1, S.channels.length);
   const avail = tracesWrap.clientHeight;
   const natural = Math.floor(avail / n);

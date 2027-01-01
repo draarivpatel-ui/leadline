@@ -362,8 +362,8 @@ input {
 }
 
 .scale-box {
-  flex: 1 1 11.25rem;
-  min-width: 9.375rem;
+  flex: 1 1 180px;
+  min-width: 150px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -909,7 +909,6 @@ body.text-enlarged .panel-close {
 }
 
 body.text-enlarged .gain-controls {
-  flex-wrap: wrap;
   max-width: 100%;
 }
 
@@ -917,19 +916,25 @@ body.text-enlarged .field select {
   max-width: 100%;
 }
 
-body.text-enlarged .bar {
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 8px;
+@media (max-width: 1180px) {
+  body.text-enlarged .gain-controls {
+    flex-wrap: wrap;
+  }
+
+  body.text-enlarged .bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  body.text-enlarged .controls {
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 6px;
+  }
 }
 
-body.text-enlarged .controls {
-  gap: 4px;
-  margin-left: 2px;
-  padding-left: 6px;
-}
-
-@media (min-width: 761px), (max-width: 360px) {
+@media (max-width: 360px) {
   body.text-enlarged .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 0;
@@ -938,6 +943,22 @@ body.text-enlarged .controls {
   body.text-enlarged .facts dd {
     margin-bottom: 8px;
   }
+}
+
+@media (min-width: 761px) {
+  body.text-enlarged.text-facts-stack .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  body.text-enlarged.text-facts-stack .facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+body.text-enlarged .chart {
+  padding-top: 0;
+  padding-bottom: 4px;
 }
 
 .pane {
@@ -1405,18 +1426,6 @@ body.text-enlarged .controls {
   .controls {
     flex-shrink: 100;
   }
-  body.text-enlarged .local {
-    max-width: none;
-  }
-  body.text-enlarged .controls {
-    order: 5;
-    width: 100%;
-    flex-basis: 100%;
-    margin: 4px 0 0;
-    padding: 10px 0 2px;
-    border-left: 0;
-    border-top: 1px solid var(--land-rule);
-  }
   .field:has(> #montage) {
     flex: 0 1 auto;
     min-width: 7.5rem;
@@ -1424,6 +1433,33 @@ body.text-enlarged .controls {
   #montage {
     width: 100%;
     text-overflow: ellipsis;
+  }
+}
+
+@media (min-width: 1181px) and (max-width: 48em) {
+  body.text-enlarged .bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  body.text-enlarged .gain-controls {
+    flex-wrap: wrap;
+  }
+
+  body.text-enlarged .local {
+    max-width: none;
+  }
+
+  body.text-enlarged .controls {
+    order: 5;
+    width: 100%;
+    flex-basis: 100%;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 10px 0 2px;
+    border-left: 0;
+    border-top: 1px solid var(--land-rule);
   }
 }
 

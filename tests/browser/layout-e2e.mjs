@@ -358,6 +358,47 @@ try {
     await reflowContext.close();
   }
 
+  // Trace height must never fall below the base at ordinary enlarged browser text sizes.
+  // The floors are same-runner Chromium measurements of base 9ea9121 with the motor sample.
+  const baseTraceHeights = [
+    { width: 1280, height: 800, font: 20, floor: 506 },
+    { width: 1280, height: 800, font: 24, floor: 500 },
+    { width: 1440, height: 900, font: 20, floor: 514.5 },
+    { width: 1440, height: 900, font: 24, floor: 594 },
+    { width: 1920, height: 1080, font: 20, floor: 825.75 },
+  ];
+  for (const box of baseTraceHeights) {
+    const heightContext = await browser.newContext({ viewport: { width: box.width, height: box.height }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const heightPage = await heightContext.newPage();
+    const heightCdp = await heightContext.newCDPSession(heightPage);
+    await heightPage.goto('http://127.0.0.1:5193/');
+    await heightPage.click('.start-samples [data-sample="motor"]');
+    await ready(heightPage);
+    await heightCdp.send('Page.setFontSizes', { fontSizes: { standard: box.font, fixed: box.font } });
+    await heightPage.waitForTimeout(100);
+    await settle(heightPage);
+    const readHeight = () => heightPage.evaluate(() => {
+      const traces = document.getElementById('traces-wrap').getBoundingClientRect();
+      return {
+        font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        tracesH: traces.height,
+        barH: document.querySelector('.bar').getBoundingClientRect().height,
+        chartH: document.querySelector('.chart').getBoundingClientRect().height,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const openHeight = await readHeight();
+    await heightPage.evaluate(() => document.getElementById('panel-close').click());
+    await settle(heightPage);
+    const closedHeight = await readHeight();
+    check(
+      `${box.width} px trace height at ${box.font / 16 * 100} percent browser text keeps the base floor`,
+      Math.abs(openHeight.font - box.font) <= 0.5 && openHeight.tracesH >= box.floor - 0.5 && closedHeight.tracesH >= box.floor - 0.5 && openHeight.overflow <= 0 && closedHeight.overflow <= 0,
+      JSON.stringify({ ...box, openHeight, closedHeight }),
+    );
+    await heightContext.close();
+  }
+
   // At 200 percent text the left column adapts: names and amplitude values stay apart,
   // and a shortened name still has its full text in the label title.
   for (const width of [1440, 390]) {
