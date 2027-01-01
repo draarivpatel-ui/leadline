@@ -1421,8 +1421,8 @@ body.has-file .before-file {
     --labels-w: 6.5rem;
   }
   .row-label:not(.tall).compact {
-    column-gap: 2px;
-    padding: 0 2px 0 3px;
+    column-gap: 0.125rem;
+    padding: 0 0.125rem 0 0.1875rem;
   }
   .bar {
     gap: 6px;
