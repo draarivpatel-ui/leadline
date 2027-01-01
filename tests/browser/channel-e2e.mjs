@@ -171,7 +171,7 @@ try {
   const secondScale = afterKeys.scales[1];
   check(
     'the exported picture shows the per-row scales, the bad tag and the facts',
-    exportProbe.texts.includes(firstScale) && exportProbe.texts.includes(secondScale) && exportProbe.texts.includes('bad') && exportProbe.facts.includes('Row scales') && exportProbe.facts.includes('Bad channels'),
+    exportProbe.texts.includes(firstScale) && exportProbe.texts.includes(secondScale) && exportProbe.texts.some((text) => text.split(/\s+/).includes('bad')) && exportProbe.facts.includes('Row scales') && exportProbe.facts.includes('Bad channels'),
     JSON.stringify({ firstScale, secondScale, facts: exportProbe.facts, hits: exportProbe.texts.filter((text) => text.includes('bad') || text === firstScale || text === secondScale) }),
   );
 

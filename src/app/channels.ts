@@ -35,6 +35,9 @@ export function meaningfulChannelGain(gain: number): number {
  * Identity of one derivation for view-only marks. The reference is left out so the same electrode keeps its
  * adjustment between As recorded and Average reference; bipolar rows have their own labels.
  */
-export function derivationKey(d: { label: string; unit: string; sampleRate: number; plus: number }): string {
-  return [d.plus, d.label, d.unit, d.sampleRate].map((v) => String(v).replaceAll('\\', '\\\\').replaceAll('\n', '\\n')).join('\n');
+export function derivationKey(d: { label: string; unit: string; sampleRate: number; plus: number; minus?: number | 'average' | null }): string {
+  // Referential and average rows of one signal share a key. A bipolar row is one pair, so its label stays in the key:
+  // several pairs can have the same active electrode.
+  const pair = typeof d.minus === 'number' ? d.label : '';
+  return [d.plus, pair, d.unit, d.sampleRate].map((v) => String(v).replaceAll('\\', '\\\\').replaceAll('\n', '\\n')).join('\n');
 }

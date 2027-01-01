@@ -682,7 +682,7 @@ function updatePowerBadNote() {
   const n = usablePowerBadCount();
   const el = $('power-bad-note');
   el.hidden = n === 0;
-  el.textContent = n === 1 ? 'One bad channel is left out of Power comparisons.' : `${n} bad channels are left out of Power comparisons.`;
+  el.textContent = n === 0 ? '' : n === 1 ? 'One bad channel is left out of Power comparisons.' : `${n} bad channels are left out of Power comparisons.`;
 }
 
 function updateAverageBadNote() {
@@ -957,7 +957,7 @@ function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channel
   if (row.dataset.channelState === key) return;
   row.dataset.channelState = key;
   row.classList.toggle('bad', bad);
-  row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad,' : ''}, scale bar ${scaleText}`);
+  row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad' : ''}, scale bar ${scaleText}`);
   row.setAttribute('aria-description', 'Arrow Up or plus makes this channel larger. Arrow Down or minus makes it smaller. B marks it bad or clears the mark.');
   const button = row.querySelector<HTMLButtonElement>('.row-bad');
   if (button) {

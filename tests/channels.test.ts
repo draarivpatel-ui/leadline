@@ -38,9 +38,10 @@ describe('per-channel scale arithmetic', () => {
   });
 
   it('keeps derivation keys stable across reference changes but distinct across bipolar rows', () => {
-    const base = { label: 'C3', unit: 'uV', sampleRate: 100, plus: 2 };
+    const base = { label: 'C3', unit: 'uV', sampleRate: 100, plus: 2, minus: null as number | 'average' | null };
     expect(derivationKey(base)).toBe(derivationKey({ ...base }));
-    expect(derivationKey(base)).not.toBe(derivationKey({ ...base, label: 'C3-P3' }));
+    expect(derivationKey(base)).toBe(derivationKey({ ...base, label: 'C3-Avg', minus: 'average' }));
+    expect(derivationKey(base)).not.toBe(derivationKey({ ...base, label: 'C3-P3', minus: 3 }));
     expect(derivationKey(base)).not.toBe(derivationKey({ ...base, plus: 3 }));
   });
 });
