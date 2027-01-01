@@ -1500,6 +1500,10 @@ body.text-enlarged .gain-controls {
     scroll-margin-bottom: 62vh;
   }
 
+  body:has(.viewer:not(.panel-hidden)) .panel :is(a[href], button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 0;
+  }
+
   body:has(.viewer:not(.panel-hidden)) .chart {
     padding-bottom: calc(62vh + 8px);
     margin-bottom: -62vh;
