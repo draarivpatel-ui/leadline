@@ -940,8 +940,10 @@ try {
         nameFull: name.scrollWidth,
         value: value.textContent,
         valueWidth: value.clientWidth,
+        valueFull: value.scrollWidth,
         tag: tag.textContent,
         tagWidth: tag.clientWidth,
+        tagFull: tag.scrollWidth,
         barRight: bar.right - rr.left,
         rowWidth: row.clientWidth,
         scale: q('.scale').textContent,
@@ -952,7 +954,7 @@ try {
     const factRow = `#${index + 1} ${dense.name}`;
     check(
       `phone ${size} percent dense row keeps name, value, bad tag and bar in the picture`,
-      dense.nameWidth + 1 >= dense.nameFull && dense.valueWidth > 0 && dense.tag === 'bad' && dense.tagWidth > 0 && dense.barRight <= dense.rowWidth + 1 && dense.facts.includes('Row scales changed') && dense.facts.includes(factRow) && dense.facts.includes(dense.scale) && texts.includes(dense.name),
+      dense.nameWidth + 1 >= dense.nameFull && dense.valueWidth + 1 >= dense.valueFull && dense.tag.includes('bad') && dense.tagWidth + 1 >= dense.tagFull && dense.barRight <= dense.rowWidth + 1 && dense.facts.includes('Row scales changed') && dense.facts.includes(factRow) && dense.facts.includes(dense.scale) && texts.includes(dense.name),
       JSON.stringify({ dense, factRow, namePrinted: texts.includes(dense.name) }),
     );
   }

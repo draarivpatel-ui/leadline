@@ -665,8 +665,8 @@ body.has-file .before-file {
 }
 
 .row-label:not(.tall).compact {
-  column-gap: 3px;
-  padding: 0 3px 0 5px;
+  column-gap: 2px;
+  padding: 0 2px 0 3px;
 }
 
 /* Rows drawn without some or all of the chosen filters: a small tag, and the name in the sloped cut. */
