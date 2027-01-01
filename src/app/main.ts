@@ -91,7 +91,7 @@ const S: State = {
   info: null,
   channels: [],
   start: 0,
-  span: window.matchMedia('(max-width: 47.5em)').matches ? 10 : 30,
+  span: window.matchMedia('(max-width: 760px)').matches ? 10 : 30,
   gain: 1,
   sensitivity: null,
   speed: null,
@@ -2716,7 +2716,7 @@ function setPanel(open: boolean) {
 }
 $('panel-close').addEventListener('click', () => setPanel(false));
 $('panel-open').addEventListener('click', () => setPanel(viewer.classList.contains('panel-hidden')));
-if (window.matchMedia('(max-width: 47.5em)').matches) setPanel(false);
+if (window.matchMedia('(max-width: 760px)').matches) setPanel(false);
 
 for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-power', 'pane-power'], ['tab-file', 'pane-file']] as const) {
   $(tab).addEventListener('click', () => {

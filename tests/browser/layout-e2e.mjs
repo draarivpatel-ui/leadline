@@ -294,10 +294,10 @@ try {
     await motorContext.close();
   }
 
-  // Browser text at 200 percent must keep every top-bar control and the whole File tab reachable.
+  // Browser text at 200 percent keeps laptop panels beside the traces, controls uncut, and tabs reachable.
   // This uses Chromium's own default font size, not a root style written by the page.
-  for (const width of [390, 1024]) {
-    const reflowContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 768 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  for (const width of [1440, 1024]) {
+    const reflowContext = await browser.newContext({ viewport: { width, height: width === 1440 ? 900 : 768 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const reflowPage = await reflowContext.newPage();
     const cdp = await reflowContext.newCDPSession(reflowPage);
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
@@ -308,6 +308,7 @@ try {
     if (await toggle.isVisible() && (await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
     const panelOpen = reflowPage.locator('#panel-open');
     if (await panelOpen.isVisible() && (await panelOpen.getAttribute('aria-pressed')) !== 'true') await panelOpen.click();
+    await reflowPage.click('#tab-file');
     await settle(reflowPage);
     const reflow = await reflowPage.evaluate(() => {
       const visible = (el) => {
@@ -317,8 +318,12 @@ try {
       };
       const tabs = document.querySelector('.tabs');
       const file = document.getElementById('tab-file');
+      const panel = document.getElementById('panel');
+      const traces = document.getElementById('traces-wrap');
       const tr = tabs.getBoundingClientRect();
       const fr = file.getBoundingClientRect();
+      const pr = panel.getBoundingClientRect();
+      const rr = traces.getBoundingClientRect();
       const clippedControls = [...document.querySelectorAll('#controls select, #controls input')].filter(visible).flatMap((el) => {
         const cs = getComputedStyle(el);
         const fontSize = Number.parseFloat(cs.fontSize) || 16;
@@ -329,14 +334,18 @@ try {
       return {
         font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
         overflow: document.documentElement.scrollWidth - window.innerWidth,
+        panelPosition: getComputedStyle(panel).position,
+        traceBesidePanel: rr.right <= pr.left + 1,
+        activeTab: document.querySelector('[role="tab"][aria-selected="true"]')?.id,
         tabOverflow: tabs.scrollWidth - tabs.clientWidth,
         fileInside: fr.left >= tr.left - 1 && fr.right <= tr.right + 1 && fr.right <= window.innerWidth + 1,
         clippedControls,
       };
     });
     check(
-      `${width} px clinical at 200 percent browser text keeps controls and the File tab whole`,
-      reflow.font > 30 && reflow.overflow <= 0 && reflow.tabOverflow <= 1 && reflow.fileInside && reflow.clippedControls.length === 0,
+      `${width} px clinical at 200 percent browser text keeps traces beside a usable panel`,
+      reflow.font > 30 && reflow.overflow <= 0 && reflow.panelPosition === 'static' && reflow.traceBesidePanel &&
+        reflow.activeTab === 'tab-file' && reflow.tabOverflow <= 1 && reflow.fileInside && reflow.clippedControls.length === 0,
       JSON.stringify(reflow),
     );
     await reflowContext.close();
