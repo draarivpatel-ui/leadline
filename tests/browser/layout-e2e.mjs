@@ -195,8 +195,8 @@ try {
     await menuContext.close();
   }
 
-  // Enlarged text may wrap, but only in one direction as space changes. Find the
-  // widest-row transition coarsely, then cross it one pixel at a time.
+  // Enlarged laptop controls use the full width on their own row. They may wrap,
+  // but only in one direction as space changes and never back into the page width.
   const context = await browser.newContext({ viewport: { width: 1500, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
   const page = await context.newPage();
   await page.goto('http://127.0.0.1:5193/');
@@ -261,8 +261,8 @@ try {
     const transitions = seen.slice(1).filter((row, i) => row.rows !== seen[i].rows).length;
     const reversals = seen.slice(1).filter((row, i) => row.rows > seen[i].rows).length;
     check(
-      '200 percent text wrapping is necessary and stable across 200 one-pixel resizes',
-      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow > 0 && fittingOverflow <= 1,
+      '200 percent text wrapping is stable and inside the page across 200 one-pixel resizes',
+      flicker === 0 && transitions <= 1 && reversals === 0 && crowdedOverflow <= 1 && fittingOverflow <= 1,
       JSON.stringify({ transition, start, flicker, transitions, reversals, crowdedOverflow, fittingOverflow, first: seen[0], last: seen.at(-1) }),
     );
   }
