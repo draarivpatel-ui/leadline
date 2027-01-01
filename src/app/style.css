@@ -664,11 +664,6 @@ body.has-file .before-file {
   grid-template-areas: 'name val tag bar';
 }
 
-.row-label:not(.tall).compact {
-  column-gap: 2px;
-  padding: 0 2px 0 3px;
-}
-
 /* Rows drawn without some or all of the chosen filters: a small tag, and the name in the sloped cut. */
 .row-label .tag {
   grid-area: tag;
@@ -1424,6 +1419,10 @@ body.has-file .before-file {
 @media (max-width: 760px) {
   :root {
     --labels-w: 6.5rem;
+  }
+  .row-label:not(.tall).compact {
+    column-gap: 2px;
+    padding: 0 2px 0 3px;
   }
   .bar {
     gap: 6px;
