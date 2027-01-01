@@ -249,8 +249,8 @@ try {
   }
   await context.close();
 
-  // The first whole-recording clock label stays centred on the first tick, as it was on e9b616f.
-  for (const [width, expectedX] of [[390, 77.95], [1440, 114.02]]) {
+  // The first whole-recording clock label stays centred on the first tick; the phone x follows the wider readable label margin.
+  for (const [width, expectedX] of [[390, 93.95], [1440, 114.02]]) {
     const motorContext = await browser.newContext({ viewport: { width, height: width === 390 ? 844 : 900 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const motor = await motorContext.newPage();
     await motor.goto('http://127.0.0.1:5193/');
@@ -263,7 +263,7 @@ try {
       return { text: first?.textContent ?? '', x: box?.x ?? -1, overflow: document.documentElement.scrollWidth - window.innerWidth };
     });
     check(
-      `${width} px motor first clock label keeps its release x`,
+      `${width} px motor first clock label keeps its expected x`,
       firstClock.text.startsWith('16:15') && Math.abs(firstClock.x - expectedX) <= 0.5 && firstClock.overflow <= 0,
       JSON.stringify(firstClock),
     );

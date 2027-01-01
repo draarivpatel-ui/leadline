@@ -354,6 +354,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   $('chart').hidden = false;
   $('chart').classList.toggle('no-stages', !S.hyp);
   document.title = `${info.fileName} · Leadline`;
+  powerCanAutoSelect = true;
   fillSpecChannels();
   renderFacts();
   renderAnnotations();
@@ -1079,6 +1080,134 @@ rowTools.addEventListener('pointerleave', () => {
 });
 rowTools.addEventListener('focusout', queueHideRowTools);
 
+function rowFromEvent(e: Event): HTMLElement | null {
+  const target = e.target;
+  return target instanceof Element ? (target.closest('.row-label') as HTMLElement | null) : null;
+}
+
+function relatedRowFromEvent(e: FocusEvent | PointerEvent): HTMLElement | null {
+  const target = e.relatedTarget;
+  return target instanceof Element ? (target.closest('.row-label') as HTMLElement | null) : null;
+}
+
+function rowIndex(row: HTMLElement): number {
+  return Number(row.dataset.index ?? -1);
+}
+
+labels.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse') return;
+  const row = rowFromEvent(e);
+  if (!row || relatedRowFromEvent(e) === row) return;
+  const i = rowIndex(row);
+  // Scrolling or resizing can move rows under a stationary pointer. Only a changed pointer position is a
+  // pointing action; the unchanged one is not, whether the controls are open or already hidden.
+  const stationary = !!lastChannelPoint && Math.abs(lastChannelPoint.x - e.clientX) < 0.5 && Math.abs(lastChannelPoint.y - e.clientY) < 0.5;
+  lastChannelPoint = { x: e.clientX, y: e.clientY };
+  pointedChannelRow = i;
+  if (stationary) return;
+  if (rowToolsOpen && i !== rowToolsIndex && performance.now() < rowScrollActiveUntil) return;
+  showRowTools(i);
+});
+labels.addEventListener('pointerout', (e) => {
+  const row = rowFromEvent(e);
+  if (!row || relatedRowFromEvent(e) === row) return;
+  const i = rowIndex(row);
+  if (pointedChannelRow === i) pointedChannelRow = null;
+  queueHideRowTools();
+});
+labels.addEventListener('focusin', (e) => {
+  const row = rowFromEvent(e);
+  if (!row) return;
+  const i = rowIndex(row);
+  setActiveChannelRow(i);
+  if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
+  if (!restoringChannelFocus) showRowTools(i);
+});
+labels.addEventListener('focusout', (e) => {
+  const row = rowFromEvent(e);
+  if (!row || relatedRowFromEvent(e) === row) return;
+  queueHideRowTools();
+});
+
+labels.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const row = rowFromEvent(e);
+  if (!row) return;
+  const i = rowIndex(row);
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
+    setActiveChannelRow(next, true);
+    showRowTools(next);
+  } else if (e.key === '+' || e.key === '=') {
+    ensureChannelRowVisible(i);
+    stepChannelScale(i, true);
+    showRowTools(i);
+  } else if (e.key === '-' || e.key === '_') {
+    ensureChannelRowVisible(i);
+    stepChannelScale(i, false);
+    showRowTools(i);
+  } else if (e.key === 'b' || e.key === 'B') {
+    ensureChannelRowVisible(i);
+    setChannelBad(i, !isBadAt(i));
+    showRowTools(i);
+  } else if (e.key === 'Escape') {
+    hideRowTools();
+  } else {
+    return;
+  }
+  e.preventDefault();
+  e.stopPropagation();
+});
+
+labels.addEventListener('pointerdown', (e) => {
+  if (!S.info || e.button !== 0) return;
+  const row = rowFromEvent(e);
+  if (!row) return;
+  const i = rowIndex(row);
+  if (e.pointerType !== 'mouse') {
+    // A finger is only a tap after it lifts without moving. Until then its movement belongs to scrolling.
+    touchTap = { pointerId: e.pointerId, index: i, x: e.clientX, y: e.clientY, moved: false };
+    return;
+  }
+  setActiveChannelRow(i);
+  suppressChannelFocusScroll = true;
+  row.focus({ preventScroll: true });
+  suppressChannelFocusScroll = false;
+  showRowTools(i);
+  scaleDrag = { pointerId: e.pointerId, index: i, y: e.clientY, gain: channelGainAt(i), moved: false };
+  row.setPointerCapture(e.pointerId);
+});
+labels.addEventListener('pointermove', (e) => {
+  if (touchTap?.pointerId === e.pointerId && Math.hypot(e.clientX - touchTap.x, e.clientY - touchTap.y) > 8) touchTap.moved = true;
+  if (scaleDrag?.pointerId !== e.pointerId) return;
+  const delta = e.clientY - scaleDrag.y;
+  if (!scaleDrag.moved && Math.abs(delta) < 7) return;
+  scaleDrag.moved = true;
+  setChannelGain(scaleDrag.index, dragChannelGain(scaleDrag.gain, delta));
+  e.preventDefault();
+});
+const endScaleDrag = (e: PointerEvent) => {
+  if (scaleDrag?.pointerId === e.pointerId) {
+    const finished = scaleDrag;
+    scaleDrag = null;
+    if (e.type === 'pointerup' && finished.moved) announceScale(finished.index);
+  }
+  if (touchTap?.pointerId === e.pointerId) {
+    const tap = touchTap;
+    touchTap = null;
+    if (e.type === 'pointerup' && !tap.moved) {
+      setActiveChannelRow(tap.index);
+      suppressChannelFocusScroll = true;
+      channelRowElements()[tap.index]?.focus({ preventScroll: true });
+      suppressChannelFocusScroll = false;
+      showRowTools(tap.index);
+    }
+  }
+};
+labels.addEventListener('pointerup', endScaleDrag);
+labels.addEventListener('pointercancel', endScaleDrag);
+labels.addEventListener('lostpointercapture', endScaleDrag);
+
 function renderLabels() {
   const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const activeRow = active?.closest('.row-label') ?? null;
@@ -1091,12 +1220,14 @@ function renderLabels() {
   labelRows.innerHTML = '';
   labelRows.style.height = `${S.channels.length * rowH}px`;
   const starts = groupStarts();
+  const fragment = document.createDocumentFragment();
   S.channels.forEach((c, i) => {
     const el = document.createElement('div');
     el.className = `row-label${starts.has(i) ? ' group-start' : ''}${rowH >= 40 ? ' tall' : ''}`;
     el.style.top = `${i * rowH}px`;
     el.style.height = `${rowH}px`;
     el.tabIndex = i === activeChannelRow ? 0 : -1;
+    el.dataset.index = String(i);
     el.setAttribute('role', 'group');
     const name = document.createElement('span');
     name.className = 'name';
@@ -1113,103 +1244,11 @@ function renderLabels() {
     tag.className = 'tag';
     for (const part of [name, tag, bar, scale, val]) part.setAttribute('aria-hidden', 'true');
 
-    el.addEventListener('pointerenter', (e) => {
-      if (e.pointerType !== 'mouse') return;
-      // Scrolling or resizing can move rows under a stationary pointer. Only a changed pointer position is a
-      // pointing action; the unchanged one is not, whether the controls are open or already hidden.
-      const stationary = !!lastChannelPoint && Math.abs(lastChannelPoint.x - e.clientX) < 0.5 && Math.abs(lastChannelPoint.y - e.clientY) < 0.5;
-      lastChannelPoint = { x: e.clientX, y: e.clientY };
-      pointedChannelRow = i;
-      if (stationary) return;
-      if (rowToolsOpen && i !== rowToolsIndex && performance.now() < rowScrollActiveUntil) return;
-      showRowTools(i);
-    });
-    el.addEventListener('pointerleave', () => {
-      if (pointedChannelRow === i) pointedChannelRow = null;
-      queueHideRowTools();
-    });
-    el.addEventListener('focus', () => {
-      setActiveChannelRow(i);
-      if (!suppressChannelFocusScroll) ensureChannelRowVisible(i);
-      if (!restoringChannelFocus) showRowTools(i);
-    });
-    el.addEventListener('blur', queueHideRowTools);
-
-    el.addEventListener('keydown', (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-        const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
-        setActiveChannelRow(next, true);
-        showRowTools(next);
-      } else if (e.key === '+' || e.key === '=') {
-        ensureChannelRowVisible(i);
-        stepChannelScale(i, true);
-        showRowTools(i);
-      } else if (e.key === '-' || e.key === '_') {
-        ensureChannelRowVisible(i);
-        stepChannelScale(i, false);
-        showRowTools(i);
-      } else if (e.key === 'b' || e.key === 'B') {
-        ensureChannelRowVisible(i);
-        setChannelBad(i, !isBadAt(i));
-        showRowTools(i);
-      } else if (e.key === 'Escape') {
-        hideRowTools();
-      } else {
-        return;
-      }
-      e.preventDefault();
-      e.stopPropagation();
-    });
-    el.addEventListener('pointerdown', (e) => {
-      if (!S.info || e.button !== 0) return;
-      if (e.pointerType !== 'mouse') {
-        // A finger is only a tap after it lifts without moving. Until then its movement belongs to scrolling.
-        touchTap = { pointerId: e.pointerId, index: i, x: e.clientX, y: e.clientY, moved: false };
-        return;
-      }
-      setActiveChannelRow(i);
-      suppressChannelFocusScroll = true;
-      el.focus({ preventScroll: true });
-      suppressChannelFocusScroll = false;
-      showRowTools(i);
-      scaleDrag = { pointerId: e.pointerId, index: i, y: e.clientY, gain: channelGainAt(i), moved: false };
-      el.setPointerCapture(e.pointerId);
-    });
-    el.addEventListener('pointermove', (e) => {
-      if (touchTap?.pointerId === e.pointerId && Math.hypot(e.clientX - touchTap.x, e.clientY - touchTap.y) > 8) touchTap.moved = true;
-      if (scaleDrag?.pointerId !== e.pointerId) return;
-      const delta = e.clientY - scaleDrag.y;
-      if (!scaleDrag.moved && Math.abs(delta) < 7) return;
-      scaleDrag.moved = true;
-      setChannelGain(scaleDrag.index, dragChannelGain(scaleDrag.gain, delta));
-      e.preventDefault();
-    });
-    const endScaleDrag = (e: PointerEvent) => {
-      if (scaleDrag?.pointerId === e.pointerId) {
-        const finished = scaleDrag;
-        scaleDrag = null;
-        if (e.type === 'pointerup' && finished.moved) announceScale(finished.index);
-      }
-      if (touchTap?.pointerId === e.pointerId) {
-        const tap = touchTap;
-        touchTap = null;
-        if (e.type === 'pointerup' && !tap.moved) {
-          setActiveChannelRow(tap.index);
-          suppressChannelFocusScroll = true;
-          channelRowElements()[tap.index]?.focus({ preventScroll: true });
-          suppressChannelFocusScroll = false;
-          showRowTools(tap.index);
-        }
-      }
-    };
-    el.addEventListener('pointerup', endScaleDrag);
-    el.addEventListener('pointercancel', endScaleDrag);
-    el.addEventListener('lostpointercapture', endScaleDrag);
 
     el.append(name, tag, bar, scale, val);
-    labelRows.append(el);
+    fragment.append(el);
   });
+  labelRows.append(fragment);
   if (focusedIndex >= 0) {
     suppressChannelFocusScroll = true;
     restoringChannelFocus = true;
@@ -1300,13 +1339,14 @@ function updateLabelValues() {
 function updateRowA11y(row: HTMLElement, index: number, c: WindowResult['channels'][number], scaleText: string) {
   const bad = isBadAt(index);
   const gain = channelGainAt(index);
-  const action = badActionLabel(index, c.label);
-  const key = `${bad}|${inheritedBadNamesAt(index).join('+')}|${action}|${gain}|${scaleText}|${c.label}`;
+  const inherited = bad ? inheritedBadNamesAt(index).join('+') : '';
+  const button = rowToolsIndex === index ? rowTools.querySelector<HTMLButtonElement>('.row-bad') : null;
+  const action = button ? badActionLabel(index, c.label) : '';
+  const key = `${bad}|${inherited}|${action}|${gain}|${scaleText}|${c.label}`;
   if (row.dataset.channelState === key) return;
   row.dataset.channelState = key;
   row.classList.toggle('bad', bad);
   row.setAttribute('aria-label', `${shown(c.label)}${bad ? ', marked bad' : ''}, scale bar ${scaleText}`);
-  const button = rowToolsIndex === index ? rowTools.querySelector<HTMLButtonElement>('.row-bad') : null;
   if (button) {
     button.setAttribute('aria-pressed', String(bad));
     button.setAttribute('aria-label', action);
@@ -1319,7 +1359,8 @@ function markFilters(row: HTMLElement, c: WindowResult['channels'][number] | und
   const skipped = c?.skippedFilters ?? [];
   const bad = isBadAt(index);
   // Runs on every draw (cursor moves too): touch the DOM only when this row's state changes.
-  const key = `${bad}|${inheritedBadNamesAt(index).join('+')}|${c?.kind ?? ''}|${skipped.join(',')}`;
+  const inherited = bad ? inheritedBadNamesAt(index).join('+') : '';
+  const key = `${bad}|${inherited}|${c?.kind ?? ''}|${skipped.join(',')}`;
   if (row.dataset.filters === key) return;
   row.dataset.filters = key;
   const raw = !!c && c.kind === 'other' && skipped.length > 0;
@@ -1603,12 +1644,20 @@ function renderAxes() {
 }
 
 /* ---------------- spectrogram ---------------- */
+let specBadMarksShown = false;
 function updateSpecChannelBadMarks() {
+  if (!S.badChannels.size && !S.badElectrodes.size && !specBadMarksShown) return;
   const sel = $<HTMLSelectElement>('spec-channel');
+  let shownBad = false;
   for (const o of sel.options) {
     const c = S.channels[Number(o.value)];
-    if (c) o.textContent = `${shown(c.label)}${isBadAt(Number(o.value)) ? ' (bad)' : ''}`;
+    if (!c) continue;
+    const bad = isBadAt(Number(o.value));
+    const text = `${shown(c.label)}${bad ? ' (bad)' : ''}`;
+    if (o.textContent !== text) o.textContent = text;
+    shownBad ||= bad;
   }
+  specBadMarksShown = shownBad;
 }
 
 function fillSpecChannels() {
@@ -1621,6 +1670,7 @@ function fillSpecChannels() {
     o.textContent = shown(c.label);
     sel.append(o);
   });
+  specBadMarksShown = false;
   updateSpecChannelBadMarks();
   const firstEeg = S.channels.findIndex((c) => c.kind === 'eeg' && c.sampleRate >= 64);
   sel.value = prev && Number(prev) < S.channels.length ? prev : String(Math.max(0, firstEeg));
@@ -1681,9 +1731,11 @@ async function loadSpectrogram() {
 /* ---------------- A and B stretch power ---------------- */
 let powerTicket = 0;
 
+let powerCanAutoSelect = true;
 function fillPowerChannels(firstEeg: number) {
   const sel = $<HTMLSelectElement>('power-channels');
-  const hadOptions = sel.options.length > 0;
+  const mayAutoSelect = powerCanAutoSelect;
+  powerCanAutoSelect = false;
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
   S.channels.forEach((c, i) => {
@@ -1699,7 +1751,7 @@ function fillPowerChannels(firstEeg: number) {
     o.selected = prev.has(Number(o.value));
     any ||= o.selected;
   }
-  if (!any && sel.options.length && !hadOptions) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
+  if (!any && sel.options.length && mayAutoSelect) ([...sel.options].find((o) => Number(o.value) === firstEeg) ?? sel.options[0]).selected = true;
   sel.size = Math.min(8, Math.max(2, sel.options.length));
   const usable = S.channels.filter((c) => c.kind !== 'other' && isEegLike(c)).length;
   const empty = $('power-empty');
