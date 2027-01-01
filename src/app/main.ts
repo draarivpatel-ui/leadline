@@ -1551,7 +1551,7 @@ function rowDetailList(details: string[]) {
 function hiddenScaleBarTexts() {
   if (S.cursorX !== null) return [];
   const rows = [...labels.querySelectorAll<HTMLElement>('.row-label')];
-  const runs: { key: string; scale: string; visible: boolean; shared: boolean }[] = [];
+  const runs = new Map<string, { scale: string; visible: boolean; shared: boolean }>();
   rows.forEach((row, i) => {
     const c = S.channels[i];
     if (!c) return;
@@ -1559,16 +1559,13 @@ function hiddenScaleBarTexts() {
     const shownScale = displayedBarScale(S.scales[i] || 1, S.gain, rowGain);
     const scale = `${fmtScale(shownScale)} ${unitOf(c.unit)}`.trim();
     const key = `${unitKey(c.unit)}|${shownScale}`;
-    let run = runs[runs.length - 1];
-    if (!run || run.key !== key) {
-      run = { key, scale, visible: false, shared: false };
-      runs.push(run);
-    }
+    const run = runs.get(key) ?? { scale, visible: false, shared: false };
+    runs.set(key, run);
     run.shared ||= rowGain === 1;
     const val = row.querySelector<HTMLElement>('.val')!;
     if (row.classList.contains('tall') || (!val.hidden && val.textContent === scale)) run.visible = true;
   });
-  return [...new Set(runs.filter((run) => run.shared && !run.visible).map((run) => run.scale))];
+  return [...new Set([...runs.values()].filter((run) => run.shared && !run.visible).map((run) => run.scale))];
 }
 
 function figureFacts() {

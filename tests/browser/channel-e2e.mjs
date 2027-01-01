@@ -53,8 +53,12 @@ function channelEdf(count = 4, records = 60, labelFor = null) {
     { label: labelFor?.(2) ?? 'C3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 2 },
     { label: labelFor?.(3) ?? 'SpO2', unit: '%', spr: 10, pmin: 0, pmax: 100, phase: 3, slow: true },
   ];
+  if (labelFor) {
+    for (const signal of first.slice(0, 3)) signal.spr = 200;
+    first[3] = { label: labelFor(3), unit: 'uV', spr: 200, pmin: -100, pmax: 100, phase: 3 };
+  }
   const signals = [...first];
-  for (let index = signals.length; index < count; index++) signals.push({ label: labelFor?.(index) ?? `A${index + 1}`, unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: index });
+  for (let index = signals.length; index < count; index++) signals.push({ label: labelFor?.(index) ?? `A${index + 1}`, unit: 'uV', spr: labelFor ? 200 : 100, pmin: -100, pmax: 100, phase: index });
   signals.length = count;
   const n = signals.length;
   const head =
