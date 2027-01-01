@@ -296,7 +296,7 @@ async function runCombo(combo) {
   await inspectState(page, combo, 'refused', wantsCapture(combo, 'refused'));
 
   const openStarted = Date.now();
-  await page.click('.start-samples [data-sample="sleep"]');
+  await page.click('.start-samples [data-sample="motor"]');
   await ready(page);
   page.timings.sampleOpenMs = Date.now() - openStarted;
   const specStarted = Date.now();
