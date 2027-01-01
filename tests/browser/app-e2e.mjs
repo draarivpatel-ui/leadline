@@ -47,19 +47,19 @@ function silent(n, rate, records, time = '22.00.00') {
     all('EEG Cz', 16) + all('', 80) + all('uV', 8) + all(-100, 8) + all(100, 8) + all(-32768, 8) + all(32767, 8) + all('', 80) + all(rate, 8) + all('', 32);
 }
 
-/** A one minute EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
-function manyAnnotations(n, extra = []) {
+/** An EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
+function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0 } = {}) {
   const f = (v, w) => String(v).padEnd(w, ' ');
-  const per = n / 60;
-  const spr = [10, 1500];
+  const per = n / seconds;
+  const spr = [rate, 1500];
   const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
   const head =
-    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(60, 8) + f(1, 8) + f(2, 4) +
+    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(seconds, 8) + f(1, 8) + f(2, 4) +
     two((i) => ['EEG Cz', 'EDF Annotations'][i], 16) + two(() => '', 80) + two((i) => ['uV', ''][i], 8) + two(() => -100, 8) + two(() => 100, 8) +
     two(() => -32768, 8) + two(() => 32767, 8) + two(() => '', 80) + two((i) => spr[i], 8) + two(() => '', 32);
   const records = [Buffer.from(head, 'latin1')];
-  for (let r = 0; r < 60; r++) {
-    let tal = `+${r}\x14\x14\0`;
+  for (let r = 0; r < seconds; r++) {
+    let tal = `+${ppm ? (r * (1 + ppm / 1e6)).toFixed(6) : r}\x14\x14\0`;
     for (let k = 0; k < per; k++) tal += `+${(r + k / per).toFixed(3)}\x14event ${r * per + k}\x14\0`;
     if (r === 0) for (const [onset, duration, text] of extra) tal += `+${onset}${duration ? `\x15${duration}` : ''}\x14${text}\x14\0`;
     const record = Buffer.alloc(2 * (spr[0] + spr[1]));
@@ -672,6 +672,38 @@ try {
   const small = await manyList();
   check('a shorter list has no page buttons and starts at its first mark', small.startsWith('60,event 0,event 59,') && small.split(',')[6] === 'true' && !(await many.isVisible('#ann-pager')), small);
   await many.close();
+
+  // At 3 ppm a mark written at 60 s lands just before 60 s on the signal clock.
+  for (const ppm of [3, 1000]) {
+    const clock = await newPage({ width: 1440, height: 900 });
+    const buffer = manyAnnotations(0, [[60, 30, 'Clock check']], { seconds: 120, rate: 256, ppm });
+    await clock.setInputFiles('#file-input', { name: 'clock.edf', mimeType: 'application/octet-stream', buffer });
+    await ready(clock);
+    await clock.click('#tab-ann');
+    await clock.click('#ann-list button');
+    await ready(clock);
+    await settle(clock);
+    const result = await clock.evaluate(() => {
+      const api = window.__leadline;
+      const b = document.querySelector('#ann-list button');
+      const mark = api.state.annotations[0];
+      return {
+        label: b.querySelector('time').textContent, duration: b.querySelector('.dur').textContent,
+        onset: Number(b.dataset.onset), span: Number(b.dataset.duration), current: b.getAttribute('aria-current'),
+        drawn: mark.onset, length: mark.duration, target: api.state.win.start + api.state.win.duration * 0.1,
+        notes: document.getElementById('notes').textContent, facts: api.makeFigure().figureFacts,
+      };
+    });
+    check(`${ppm} ppm: the mark list shows the written clock and duration`,
+      result.label === '00:01:00' && result.duration === '30 s', JSON.stringify(result));
+    check(`${ppm} ppm: the jump and highlight follow the mark on the signal`,
+      result.drawn < 60 && result.onset === result.drawn && result.span === result.length &&
+      Math.abs(result.target - result.drawn) < 1e-9 && result.current === 'true');
+    check(`${ppm} ppm: only a drift warning adds a clock fact to the picture`,
+      ppm === 3 ? !result.facts.includes('Clock') && !result.notes.includes('drift')
+        : result.notes.includes('119 ms') && /Clock [^·]*119 ms/.test(result.facts), result.facts);
+    await clock.close();
+  }
 
   // A mark counts as current while any of it is on the traces.
   const marks = await newPage({ width: 1440, height: 900 });

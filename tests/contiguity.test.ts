@@ -63,6 +63,17 @@ describe('record durations rounded by the 8-character field', () => {
     }
   });
 
+  it('uses the same half-sample warning threshold across a pause', async () => {
+    for (const shift of [0.00001, 1 / 512, 0.003]) {
+      const starts = [0, 1 + shift / 2, 7 + shift / 2, 8 + shift];
+      const tals = annotationSignal(starts.map((t) => `+${t}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', records: 4, signals: [eegSignal(256), tals] }));
+      expect(rec.segments).toHaveLength(2);
+      if (shift <= 1 / 512) expect(rec.warnings).toEqual([]);
+      else expect(rec.warnings.join(' ')).toContain('3 ms');
+    }
+  });
+
   it('a real gap of one record is still a gap', async () => {
     const bytes = edfPlus('0.033333', 90);
     // Move record 50 and later one record later: rewrite their onsets in place (same width).

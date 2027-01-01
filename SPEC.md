@@ -89,9 +89,9 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
   UTF-8. Unused bytes are 0x00.
 - The first annotation of the first TAL of the first annotation signal in every record is empty; its onset is
   that record's start time (section 2.2.4). Further texts in that TAL are real annotations.
-- EDF+C: record times are taken from the time-keeping TALs. A `+C` file whose TALs are not contiguous opens with
-  a warning and the recorded times are used. EDF+D: every record must have a time-keeping TAL, else
-  `NO_TIMEKEEPING`. Records that go back in time are `BAD_TAL`.
+- EDF+ and BDF+ record starts come from the time-keeping TALs. A `+C` file opens with a warning if there are
+  pauses or if a missing time is filled in by assuming contiguous records. In a `+D` file every record must have
+  a time-keeping TAL, else `NO_TIMEKEEPING`.
 - Malformed TALs never throw: the TAL is skipped and a warning is added (a broken annotation should not hide the
   signals). A TAL that runs to the end of its record without 0x00 is reported the same way, and still read when its last
   byte is 0x14, because its texts are then complete. It sets no record time.
@@ -102,11 +102,23 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
 
 ### Time grid and gaps
 
-Each signal is read on a uniform grid of its own sample rate, anchored on the sample times of the first record
-touched by a window. Records are placed at `round((recordOnset - gridStart) * fs)`; in EDF+D files with onsets
-that are not on the grid this moves a record by less than half a sample. Two records are contiguous when the next
-onset is within half a sample of the fastest signal (at least 1e-7 s) of the previous record's end: the
-8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`). Samples in a gap are NaN.
+The 8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`).
+At each boundary, compare the next written start with the previous written start plus the header duration.
+A difference within half a sample of the fastest signal (at least 1e-7 s) counts as contiguous, except that a
+pause of a full sample always counts as a gap. Larger overlaps are `BAD_TAL`. Longer pauses keep their written length.
+
+The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause.
+Within a run, records follow one another at the header rate. Each signal uses the sample grid of the run at the
+window start, even when a filter reads an earlier margin. Only run starts are rounded to this grid, by at most
+half a sample of that signal. Subsequent records advance by their exact sample count. Gap samples are NaN.
+
+Marks and sleep stages move with the signals. After aligning any separate file, map each endpoint by its offset
+from the written record start. Between the last sample of the fastest channel and the next contiguous start,
+interpolate the clock correction linearly. Across pauses the correction stays constant. The list shows the written
+times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
+the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
+The difference can grow with each pause because the next run carries forward the preceding clock correction.
+Pages of 30 seconds still snap to multiples of 30 seconds, so their edges can miss the shifted sleep stage boundaries.
 
 ### BioSemi Status triggers
 
@@ -126,8 +138,8 @@ bits. A mark is made at the first sample whose non-zero low-bit value differs fr
 That includes one-sample values and direct changes from one non-zero value to another. A return to zero ends the old
 value but is not itself a mark.
 
-The time is `record onset + sample index / Status sample rate` on the Status channel's own grid. This is the exact
-time of the first recorded sample with the value; no inference is made between samples. BioSemi states that the
+The time is `run start + sample index within the run / Status sample rate` on the signal clock. The trigger
+already has the time of the first sample with that value and needs no further clock correction. BioSemi states that the
 Status channel is sampled together with the electrode channels, so a native file normally has the same rate. A
 converted file can have another rate, and its own rate is still the only defensible grid.
 
@@ -310,8 +322,9 @@ The README (Tested against) has the exact commands and counts. Summary:
 - MNE-Python: physical values times the unit scale agree to 1e-9 relative on all highest-rate channels (BioSemi
   Status excluded).
 - BioSemi Status triggers: synthetic continuous, mixed-rate and discontinuous files and one small real BDF are
-  compared with MNE `find_events` and pyEDFlib native samples. Continuous-file times and values agree. MNE
-  concatenates the discontinuous file, so its post-gap time is early; Leadline's recorded-onset time is correct.
+  compared with MNE `find_events` and pyEDFlib native samples. The test files have no clock drift. Continuous-file
+  times and values agree. MNE concatenates the discontinuous file, so its post-gap time is early. Leadline keeps
+  the measured pause.
   The asynchronous scan is measured on a synthetic 500 MB BDF: time to the first picture is compared with the
   synchronous scan and with a build without trigger decoding, and paging and a filter change are measured while
   the scan is under way.

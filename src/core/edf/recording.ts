@@ -79,6 +79,8 @@ const WINDOW_READS = 256;
  */
 export const GRID_TOLERANCE = 1e-6;
 
+export const CLOCK_WARNING = 'The record times in this file drift.';
+
 /**
  * A small mismatch need not be a pause. The 8-character duration field cannot hold every duration
  * exactly (1/30 s is written "0.033333"). Check adjacent starts, never the drift since the file began.
@@ -487,10 +489,9 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, fastest: number,
   if (!header.discontinuous && dur > 0 && segments.length > 1) {
     warnings.push(`The file is marked continuous (${header.variant}) but ${segments.length - 1} record boundaries are not contiguous. The recorded pauses are shown.`);
   }
-  // Across a gap the other run can already be half a sample off the window grid.
-  if (fastest && (drift * fastest > 0.5 || (segments.length > 1 && drift * fastest > GRID_TOLERANCE))) {
+  if (fastest && drift * fastest > 0.5) {
     const amount = drift >= 1 ? `${Number(drift.toPrecision(4))} s` : `${Number((drift * 1000).toPrecision(4))} ms`;
-    warnings.push(`Signal and mark times differ from the file clock by up to about ${amount}.`);
+    warnings.push(`${CLOCK_WARNING} Traces and marks follow the sample rate in the header. The page clock can be off by up to about ${amount}.`);
   }
   return segments;
 }

@@ -4,6 +4,7 @@
  * for a superseded request is dropped.
  */
 import { createEngineClient, heartScaleLabel, isEegLike, isSleepRecording, stageOf, unitKey, type AnnotationItem, type BandPowerResult, type Derivation, type Hypnogram, type RecordingInfo, type SpectrogramTile, type WindowResult } from '../core/index';
+import { CLOCK_WARNING } from '../core/edf/recording';
 import type { RequestCount } from '../core/protocol';
 import { addAnnotations } from './annotations';
 import { MEASUREMENT_KEY, fixedSensitivityScale, measurementMatches, microvoltsPerUnit, parseMeasurement, parseMeasurementLength, pxPerMm, speedWindowSeconds, type MmMeasurement } from './clinical';
@@ -877,6 +878,8 @@ function settingFacts(duration: number, speed: number | null) {
 function figureFacts() {
   refreshWindowFact();
   const facts = [...S.winFacts];
+  const clock = S.info?.warnings.find((w) => w.startsWith(CLOCK_WARNING));
+  if (clock) facts.push({ label: 'Clock', value: clock });
   if (S.sensitivity) {
     facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${fittedRowsText()}` });
     if (S.gain !== 1) facts.push({ label: 'Gain', value: gainText() });
@@ -1518,12 +1521,13 @@ function renderAnnotations(page = 0) {
     b.dataset.onset = String(a.onset);
     b.dataset.duration = String(a.duration ?? 0);
     const t = document.createElement('time');
-    t.textContent = a.trigger === undefined ? clockAt(a.onset) : clockAtTrigger(a.onset);
+    t.textContent = a.trigger === undefined ? clockAt(a.writtenOnset ?? a.onset) : clockAtTrigger(a.onset);
     const tx = document.createElement('span');
     tx.className = 'text';
     tx.textContent = a.text;
     const detail: string[] = [];
-    if (a.duration) detail.push(fmtDuration(a.duration));
+    const duration = a.writtenDuration ?? a.duration;
+    if (duration) detail.push(fmtDuration(duration));
     if (a.trigger !== undefined) detail.push('from the BioSemi Status channel');
     else if (a.source !== 'recording') detail.push(`from ${a.source}`);
     if (detail.length) {
