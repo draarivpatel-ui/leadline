@@ -138,8 +138,17 @@ try {
   );
 
   // In an average-reference montage the bad mark stays a view mark: the reference is not silently rebuilt.
-  await page.selectOption('#montage', 'average');
-  await page.evaluate(() => window.__leadline.whenIdle());
+  const switchMontage = async (value, rows) => {
+    const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+    await page.selectOption('#montage', value);
+    await page.waitForFunction(
+      ([g, n]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n,
+      [generation, rows],
+      { timeout: 20000 },
+    );
+    await settle(page);
+  };
+  await switchMontage('average', 3);
   const averageUse = await page.evaluate(() => ({
     hidden: document.getElementById('average-bad-note').hidden,
     text: document.getElementById('average-bad-note').textContent,
@@ -149,8 +158,7 @@ try {
     !averageUse.hidden && averageUse.text === 'The bad channel stays in the average reference.',
     JSON.stringify(averageUse),
   );
-  await page.selectOption('#montage', 'referential');
-  await page.evaluate(() => window.__leadline.whenIdle());
+  await switchMontage('referential', 4);
 
   // The exported picture uses the same row labels and trace scene as the screen.
   const exportProbe = await page.evaluate(() => {
