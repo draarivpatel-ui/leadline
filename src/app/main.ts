@@ -1622,20 +1622,9 @@ function goTo(t: number) {
   requestWindow();
 }
 
-/**
- * With the 30 s epoch grid, whole-page moves and jumps land on written epochs; fine scrolling does not snap.
- * When the clock correction moves those epochs, their signal times come with the file information.
- */
+/** With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap. */
 function snapped(t: number) {
-  if (S.grid !== 30 || S.span % 30 !== 0) return t;
-  const points = S.info?.pagePoints;
-  if (!points || points.length === 0) return Math.round(t / 30) * 30;
-  let best = points[0];
-  for (const point of points) {
-    if (Math.abs(point - t) < Math.abs(best - t)) best = point;
-    else if (Math.abs(point - t) === Math.abs(best - t) && point > best) best = point;
-  }
-  return best;
+  return S.grid === 30 && S.span % 30 === 0 ? Math.round(t / 30) * 30 : t;
 }
 
 function page(dir: number, fraction = 1) {

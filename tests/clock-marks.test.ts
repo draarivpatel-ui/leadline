@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Engine } from '../src/core/engine';
 import { EdfRecording } from '../src/core/edf/recording';
 import { annotationSignal, eegSignal, synthSource } from './synth';
@@ -217,46 +217,29 @@ describe('marks on the signal clock', () => {
     });
   }
 
-  it('exposes written page points on the signal clock only when the correction moves them', async () => {
-    const count = 120;
-    const build = (ppm: number) => {
-      const starts = Array.from({ length: count }, (_, r) => Number((r * (1 + ppm / 1e6)).toFixed(6)));
-      return synthSource({
-        reserved: 'EDF+C', records: count,
-        signals: [eegSignal(16), annotationSignal(starts.map((t) => mark(t, '')))],
-      });
-    };
-    const movedSource = build(50);
-    const rec = await EdfRecording.open(movedSource);
-    const e = await Engine.open(movedSource);
-    const points = e.info().pagePoints;
-    expect(points).not.toBeNull();
-    const writtenEnd = Number((119 * 1.00005).toFixed(6)) + 1;
-    expect(points).toHaveLength(Math.floor(writtenEnd / 30) + 2);
-    for (let k = 0; k < points!.length; k++) expect(points![k]).toBeCloseTo(rec.signalTime(k * 30), 9);
-    expect(Math.abs(points![1] - 30)).toBeGreaterThan(1e-6);
-
-    const plain = await Engine.open(build(0));
-    expect(plain.info().pagePoints).toBeNull();
-  });
-
-  it('keeps written page points in order across a pause', async () => {
-    const count = 120;
-    const starts = Array.from({ length: count }, (_, r) => {
-      const pause = r >= 60 ? 0.1 : 0;
-      return Number((r * 0.99995 + pause).toFixed(6));
-    });
+  it('keeps file information small and quick across a huge pause after clock drift', async () => {
     const source = synthSource({
-      reserved: 'EDF+D', records: count,
-      signals: [eegSignal(16), annotationSignal(starts.map((t) => mark(t, '')))],
+      reserved: 'EDF+D', records: 3,
+      signals: [eegSignal(16), annotationSignal([0, 1.00005, 4294967295].map((t) => mark(t, '')))],
     });
-    const rec = await EdfRecording.open(source);
+    expect(source.size).toBe(1044);
     const e = await Engine.open(source);
-    expect(rec.segments.length).toBeGreaterThan(1);
-    const points = e.info().pagePoints;
-    expect(points).not.toBeNull();
-    for (let k = 0; k < points!.length; k++) expect(points![k]).toBeCloseTo(rec.signalTime(k * 30), 9);
-    for (let k = 1; k < points!.length; k++) expect(points![k]).toBeGreaterThanOrEqual(points![k - 1] - 1e-9);
+    // Stop a regression before it can allocate 143 million entries in the test runner.
+    const convert = EdfRecording.prototype.signalTime;
+    let calls = 0;
+    const spy = vi.spyOn(EdfRecording.prototype, 'signalTime').mockImplementation(function (this: EdfRecording, t) {
+      if (++calls > 1000) throw new Error('File information enumerated the pause');
+      return convert.call(this, t);
+    });
+    try {
+      const start = performance.now();
+      const info = e.info();
+      expect(performance.now() - start).toBeLessThan(1000);
+      expect(info.segments).toHaveLength(2);
+      expect(info.duration).toBeCloseTo(4294967296, 3);
+      expect(JSON.stringify(info).length).toBeLessThan(4096);
+    } finally {
+      spy.mockRestore();
+    }
   });
-
 });

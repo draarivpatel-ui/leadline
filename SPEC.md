@@ -126,10 +126,8 @@ interpolate the clock correction linearly. Across a pause, interpolate it from t
 of the next, so marks never run backwards when the correction is taken back. The list shows the written
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
-Whole pages and jumps on the 30 s grid snap to multiples of 30 seconds of the written time. When the clock
-correction moves any of those times by more than 1e-6 s, the file information carries each written grid point
-mapped with the same clock correction as the marks, and snapping uses the nearest mapped point. Sleep stages do not
-choose page points.
+With the 30 s grid and a window of whole 30 s intervals, page turns and overview jumps snap to multiples of 30 s of signal time.
+When the file clock drifts, a sleep stage can begin a little inside a page.
 
 ### BioSemi Status triggers
 

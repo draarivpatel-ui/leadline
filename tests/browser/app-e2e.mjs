@@ -48,22 +48,19 @@ function silent(n, rate, records, time = '22.00.00') {
 }
 
 /** An EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
-function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0, talRate = 1500, recordDuration = 1 } = {}) {
+function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0, talRate = 1500 } = {}) {
   const f = (v, w) => String(v).padEnd(w, ' ');
   const per = n / seconds;
-  const recordCount = Math.round(seconds / recordDuration);
   const spr = [rate, talRate];
   const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
   const head =
-    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(recordCount, 8) + f(recordDuration, 8) + f(2, 4) +
+    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(seconds, 8) + f(1, 8) + f(2, 4) +
     two((i) => ['EEG Cz', 'EDF Annotations'][i], 16) + two(() => '', 80) + two((i) => ['uV', ''][i], 8) + two(() => -100, 8) + two(() => 100, 8) +
     two(() => -32768, 8) + two(() => 32767, 8) + two(() => '', 80) + two((i) => spr[i], 8) + two(() => '', 32);
   const records = [Buffer.from(head, 'latin1')];
-  for (let r = 0; r < recordCount; r++) {
-    const base = r * recordDuration;
-    const written = base * (1 + ppm / 1e6);
-    let tal = `+${written.toFixed(6)}\x14\x14\0`;
-    for (let k = 0; k < per; k++) tal += `+${(base + k / per).toFixed(3)}\x14event ${Math.round(r * recordDuration * per + k)}\x14\0`;
+  for (let r = 0; r < seconds; r++) {
+    let tal = `+${ppm ? (r * (1 + ppm / 1e6)).toFixed(6) : r}\x14\x14\0`;
+    for (let k = 0; k < per; k++) tal += `+${(r + k / per).toFixed(3)}\x14event ${r * per + k}\x14\0`;
     if (r === 0) for (const [onset, duration, text] of extra) tal += `+${onset}${duration ? `\x15${duration}` : ''}\x14${text}\x14\0`;
     const record = Buffer.alloc(2 * (spr[0] + spr[1]));
     record.write(tal, 2 * spr[0], 'latin1');
@@ -727,274 +724,34 @@ try {
     await clock.close();
   }
 
-  // Page turns use the written 30 s grid, carried to the signal clock independently of the stages.
-  const writtenClock = ({ seconds, ppm = 0, rate = 10, recordDuration = 1 }) => {
-    const count = Math.round(seconds / recordDuration);
-    const onsets = Array.from({ length: count }, (_, r) => Number((r * recordDuration * (1 + ppm / 1e6)).toFixed(6)));
-    const samplePeriod = recordDuration / rate;
-    const recordAt = (t) => {
-      if (t <= onsets[0]) return 0;
-      let lo = 0;
-      let hi = onsets.length - 1;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (onsets[mid] <= t) lo = mid;
-        else hi = mid - 1;
-      }
-      return lo;
-    };
-    const signalTime = (t) => {
-      const r = recordAt(t);
-      const start = r * recordDuration;
-      const written = onsets[r];
-      const rounding = 2 * Number.EPSILON * Math.abs(t);
-      if (t - written <= rounding && t >= written) return start;
-      const last = written + recordDuration - samplePeriod;
-      if (r + 1 < count && t > last) {
-        const next = onsets[r + 1];
-        if (next - t <= rounding) return (r + 1) * recordDuration;
-        if (next !== written + recordDuration) return start + recordDuration - samplePeriod * ((next - t) / (next - last));
-      }
-      return t + (start - written);
-    };
-    const writtenEnd = onsets[onsets.length - 1] + recordDuration;
-    let moved = false;
-    for (const onset of onsets) {
-      if (Math.abs(signalTime(onset) - onset) > 1e-6) {
-        moved = true;
-        break;
-      }
-    }
-    if (!moved) moved = Math.abs(signalTime(writtenEnd) - writtenEnd) > 1e-6;
-    let pagePoints = null;
-    if (moved) {
-      pagePoints = [];
-      const lastK = Math.floor(writtenEnd / 30) + 1;
-      for (let k = 0; k <= lastK; k++) pagePoints.push(signalTime(k * 30));
-    }
-    const nearest = (points, t) => {
-      let best = points[0];
-      for (const point of points) {
-        if (Math.abs(point - t) < Math.abs(best - t)) best = point;
-        else if (Math.abs(point - t) === Math.abs(best - t) && point > best) best = point;
-      }
-      return best;
-    };
-    const snap = (t, span, grid) => {
-      if (!grid || span % 30 !== 0) return t;
-      return pagePoints ? nearest(pagePoints, t) : Math.round(t / 30) * 30;
-    };
-    const clamp = (t, span) => Math.max(0, Math.min(seconds - span, t));
-    const turn = (start, dir, span, grid) => clamp(snap(start + dir * span, span, grid), span);
-    return { onsets, signalTime, pagePoints, snap, clamp, turn };
-  };
-
-  const stageRows = (first, step, end, duration = step) => {
-    const rows = [];
-    for (let onset = first; onset < end; onset += step) rows.push([onset, duration, `Sleep stage ${rows.length % 2 ? 'N2' : 'W'}`]);
-    return rows;
-  };
-
-  const driveWrittenPaging = async (paging, seconds, spans, label, clock, grid) => {
-    for (const span of spans) {
-      await paging.selectOption('#span', String(span));
-      await ready(paging);
-      await settle(paging);
-      await paging.evaluate(() => window.__leadline.goTo(0));
-      await settle(paging);
-      const maxStart = seconds - span;
-      const bad = [];
-      const starts = [0];
-      let model = 0;
-      const press = async (key, dir) => {
-        model = clock.turn(model, dir, span, grid);
-        await paging.focus('#traces-wrap');
-        await paging.keyboard.press(key);
-        await ready(paging);
-        await settle(paging);
-        const after = await paging.evaluate(() => window.__leadline.state.start);
-        if (Math.abs(after - model) > 1e-6) bad.push({ key, after, expected: model });
-        starts.push(after);
-      };
-      for (let i = 0; i < 100 && (await paging.evaluate(() => window.__leadline.state.start)) < maxStart - 1e-7; i++) await press('PageDown', 1);
-      for (let i = 0; i < 100 && (await paging.evaluate(() => window.__leadline.state.start)) > 1e-7; i++) await press('PageUp', -1);
-      check(
-        `${label}, ${span} s span: pages follow the written grid on the signal clock`,
-        bad.length === 0 && starts[0] === 0,
-        JSON.stringify({ bad: bad.slice(0, 3), turns: starts.length - 1, firstPoints: clock.pagePoints?.slice(0, 6) }),
-      );
-    }
-  };
-
-  const pagingCases = [
-    {
-      label: '50 ppm late, stages from 12 s', ppm: 50, rate: 16,
-      stages: stageRows(12, 30, 600),
-    },
-    {
-      label: '50 ppm early, stages from 12 s', ppm: -50, rate: 16,
-      stages: stageRows(12, 30, 600),
-    },
-    {
-      label: '50 ppm late, partly scored', ppm: 50, rate: 16,
-      stages: stageRows(120, 30, 360),
-    },
-    {
-      label: 'records of 0.1 s without drift, stages from 7.4 s', ppm: 0, rate: 1, recordDuration: 0.1,
-      stages: stageRows(7.4, 30, 600),
-    },
-  ];
-
-  for (const item of pagingCases) {
-    const seconds = 600;
-    const recordDuration = item.recordDuration ?? 1;
+  // The 120 s signal fills four pages even when the written clock drifts.
+  for (const ppm of [50, 0]) {
     const paging = await newPage({ width: 1440, height: 900 });
-    await paging.setInputFiles('#file-input', {
-      name: 'written-paging.edf', mimeType: 'application/octet-stream',
-      buffer: manyAnnotations(0, item.stages, { seconds, rate: item.rate, ppm: item.ppm, recordDuration }),
-    });
+    const marks = [[12, 30, 'Sleep stage W'], [42, 30, 'Sleep stage N2'], [17.999, 0, 'Near halfway']];
+    await paging.setInputFiles('#file-input', { name: 'paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, marks, { seconds: 120, rate: 16, ppm }) });
     await ready(paging);
-    const clock = writtenClock({ seconds, ppm: item.ppm, rate: item.rate, recordDuration });
-    await driveWrittenPaging(paging, seconds, [30, 60, 300], item.label, clock, item.stages.length > 0);
-
-    await paging.check('#ann-stages');
-    await settle(paging);
-    for (const span of [30, 60, 300]) {
-      await paging.selectOption('#span', String(span));
+    const start = () => paging.evaluate(() => window.__leadline.state.start);
+    const turn = async (key) => {
+      await paging.focus('#traces-wrap');
+      await paging.keyboard.press(key);
       await ready(paging);
-      await settle(paging);
-      const writtenOnset = item.stages.find((row) => row[0] >= 300)?.[0] ?? item.stages[Math.floor(item.stages.length / 2)][0];
-      const signalOnset = clock.signalTime(writtenOnset);
-      const clicked = await paging.evaluate((want) => {
-        const buttons = [...document.querySelectorAll('#ann-list button')];
-        let best = null;
-        for (const b of buttons) {
-          const onset = Number(b.dataset.onset);
-          if (best === null || Math.abs(onset - want) < Math.abs(Number(best.dataset.onset) - want)) best = b;
-        }
-        if (!best) return null;
-        best.click();
-        return { onset: Number(best.dataset.onset), start: window.__leadline.state.start };
-      }, signalOnset);
-      await settle(paging);
-      let model = clock.clamp(signalOnset - span * 0.1, span);
-      const bad = [];
-      if (!clicked || Math.abs(clicked.start - model) > 1e-6) bad.push({ key: 'click', after: clicked?.start, expected: model });
-      for (const [key, dir] of [['PageDown', 1], ['PageUp', -1]]) {
-        model = clock.turn(model, dir, span, true);
-        await paging.focus('#traces-wrap');
-        await paging.keyboard.press(key);
-        await ready(paging);
-        await settle(paging);
-        const after = await paging.evaluate(() => window.__leadline.state.start);
-        if (Math.abs(after - model) > 1e-6) bad.push({ key, after, expected: model });
-      }
-      check(
-        `${item.label}, ${span} s span: paging after a stage-list click follows the written grid`,
-        bad.length === 0,
-        JSON.stringify({ clicked, bad, model }),
-      );
-    }
-    await paging.close();
-  }
+      return start();
+    };
+    const starts = [await start()];
+    for (const key of ['PageDown', 'PageDown', 'PageDown', 'PageUp', 'PageUp', 'PageUp']) starts.push(await turn(key));
+    const end = await paging.evaluate(() => window.__leadline.state.info.duration - window.__leadline.state.span);
+    check(`${ppm} ppm: 30 s pages reach the end and return to zero`,
+      starts.join(',') === '0,30,60,90,60,30,0' && end === 90, JSON.stringify({ starts, end }));
 
-  // Other stage arrangements do not change the written grid; a file without stages keeps exact pages.
-  const smokeCases = [
-    { label: 'stages of 20 s', ppm: 50, rate: 16, stages: stageRows(5, 20, 600, 20), grid: true },
-    { label: 'a stage of 4294967295 s', ppm: 50, rate: 16, stages: [[0, 4294967295, 'Sleep stage N2']], grid: true },
-    { label: 'no stages', ppm: 50, rate: 16, stages: [], grid: false },
-  ];
-  for (const item of smokeCases) {
-    const seconds = 600;
-    const paging = await newPage({ width: 1440, height: 900 });
-    await paging.setInputFiles('#file-input', {
-      name: 'paging-shape.edf', mimeType: 'application/octet-stream',
-      buffer: manyAnnotations(0, item.stages, { seconds, rate: item.rate, ppm: item.ppm }),
-    });
+    await paging.click('#tab-ann');
+    await paging.click('#ann-list button:has-text("Near halfway")');
     await ready(paging);
-    const clock = writtenClock({ seconds, ppm: item.ppm, rate: item.rate });
-    for (const span of [30, 60, 300]) {
-      await paging.selectOption('#span', String(span));
-      await ready(paging);
-      await settle(paging);
-      await paging.evaluate(() => window.__leadline.goTo(0));
-      await settle(paging);
-      let model = 0;
-      const bad = [];
-      for (const [key, dir] of [['PageDown', 1], ['PageDown', 1], ['PageUp', -1], ['PageUp', -1]]) {
-        model = clock.turn(model, dir, span, item.grid);
-        await paging.focus('#traces-wrap');
-        await paging.keyboard.press(key);
-        await ready(paging);
-        await settle(paging);
-        const after = await paging.evaluate(() => window.__leadline.state.start);
-        if (Math.abs(after - model) > 1e-6) bad.push({ key, after, expected: model });
-      }
-      check(
-        `${item.label}, ${span} s span: stage shape does not decide paging`,
-        bad.length === 0,
-        JSON.stringify({ bad, model, points: clock.pagePoints?.slice(0, 4) }),
-      );
-    }
+    const clicked = await start();
+    const next = await turn('PageDown');
+    check(`${ppm} ppm: Next after the 17.999 s mark starts at 30 s`,
+      clicked > 14.99 && clicked < 15 && next === 30, JSON.stringify({ clicked, next }));
     await paging.close();
-  }
-
-  // Overview clicks and drags snap to the same written page points, never to stage starts.
-  {
-    const seconds = 600;
-    const ppm = 50;
-    const overview = await newPage({ width: 1440, height: 900 });
-    await overview.setInputFiles('#file-input', {
-      name: 'overview-written-paging.edf', mimeType: 'application/octet-stream',
-      buffer: manyAnnotations(0, stageRows(120, 30, 360), { seconds, rate: 16, ppm }),
-    });
-    await ready(overview);
-    const clock = writtenClock({ seconds, ppm, rate: 16 });
-    const bad = [];
-    for (const span of [30, 60, 300]) {
-      await overview.selectOption('#span', String(span));
-      await ready(overview);
-      await settle(overview);
-      for (const part of [0.32, 0.56, 0.88]) {
-        await overview.evaluate((start) => window.__leadline.goTo(start), part < 0.5 ? seconds - span : 0);
-        await settle(overview);
-        const box = await overview.evaluate(() => {
-          const r = document.getElementById('depth').getBoundingClientRect();
-          return { left: r.left, top: r.top, width: r.width, height: r.height };
-        });
-        const x = box.left + box.width * part;
-        const y = box.top + box.height / 2;
-        const raw = part * seconds - span / 2;
-        const expected = clock.clamp(clock.snap(raw, span, true), span);
-        await overview.mouse.click(x, y);
-        await ready(overview);
-        await settle(overview);
-        const after = await overview.evaluate(() => window.__leadline.state.start);
-        if (Math.abs(after - expected) > 1e-6) bad.push({ action: `click ${part} at ${span}`, after, expected });
-      }
-      await overview.evaluate((start) => window.__leadline.goTo(start), seconds - span);
-      await settle(overview);
-      const box = await overview.evaluate(() => {
-        const r = document.getElementById('depth').getBoundingClientRect();
-        return { left: r.left, top: r.top, width: r.width, height: r.height };
-      });
-      const y = box.top + box.height / 2;
-      await overview.mouse.move(box.left + box.width * 0.1, y);
-      await overview.mouse.down();
-      await overview.mouse.move(box.left + box.width * 0.31, y);
-      await overview.mouse.up();
-      await ready(overview);
-      await settle(overview);
-      const dragAfter = await overview.evaluate(() => window.__leadline.state.start);
-      const dragExpected = clock.clamp(clock.snap(0.31 * seconds - span / 2, span, true), span);
-      if (Math.abs(dragAfter - dragExpected) > 1e-6) bad.push({ action: `drag at ${span}`, after: dragAfter, expected: dragExpected });
-    }
-    check(
-      'overview clicks and drags use written page points on the signal clock',
-      bad.length === 0,
-      JSON.stringify({ bad }),
-    );
-    await overview.close();
   }
 
   // A mark counts as current while any of it is on the traces.
