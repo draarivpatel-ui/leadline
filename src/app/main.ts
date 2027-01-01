@@ -1651,25 +1651,25 @@ function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
 /**
  * With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap.
  * Moved stages give their starts and 30 s points inside long stages. An overview click uses one only within 15 s.
- * A whole-page turn uses the farthest point between 1 percent of a page and 0.3 s beyond a full turn; otherwise it moves exactly one page.
+ * From a page point a whole-page turn uses the farthest point at least half a page away and at most 0.3 s beyond
+ * a full turn. From anywhere else it uses the point nearest the full turn when that point is within 15 s.
  */
 function snapped(t: number, dir = 0) {
   if (S.grid !== 30 || S.span % 30 !== 0) return t;
   const points = movedPagePoints();
+  if (!points) return Math.round(t / 30) * 30;
   if (!dir) {
-    if (!points) return Math.round(t / 30) * 30;
     const nearest = nearestIn(points, t);
     return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
   }
-  const near = S.start + dir * S.span * 0.01;
-  const far = S.start + dir * (S.span + 0.3 + 1e-9);
-  if (!points) {
-    const eps = 1e-9;
-    const point = dir > 0 ? Math.floor((far + eps) / 30) * 30 : Math.ceil((far - eps) / 30) * 30;
-    const inside = dir > 0 ? point >= near - eps : point <= near + eps;
-    return inside ? point : t;
+  const onPoint = points.some((point) => Math.abs(point - S.start) <= 1e-6);
+  if (onPoint) {
+    const near = S.start + dir * S.span / 2;
+    const far = S.start + dir * (S.span + 0.3 + 1e-9);
+    return nearestIn(points, far, Math.min(near, far), Math.max(near, far)) ?? t;
   }
-  return nearestIn(points, far, Math.min(near, far), Math.max(near, far)) ?? t;
+  const nearest = nearestIn(points, t);
+  return nearest !== null && Math.abs(nearest - t) <= 15 ? nearest : t;
 }
 
 function page(dir: number, fraction = 1) {

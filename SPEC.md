@@ -126,11 +126,12 @@ interpolate the clock correction linearly. Across a pause, interpolate it from t
 of the next, so marks never run backwards when the correction is taken back. The list shows the written
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
-While the stages are on their written times, page points are multiples of 30 seconds. When the stages have moved
+Page points are multiples of 30 seconds while the stages are on their written times; when the stages have moved
 with the clock, they are the moved stage starts and each 30 seconds inside a longer stage, omitting a last piece
-shorter than 15 seconds and every point beyond the end of the recording. A whole-page turn uses the farthest page
-point between 1 percent of a page and 0.3 seconds beyond a full turn in that direction, and otherwise moves exactly
-one page. A click or drag on the overview uses a moved stage point only when it is at most 15 seconds away.
+shorter than 15 seconds and every point beyond the end of the recording. A whole-page turn that starts on a page
+point uses the farthest page point at least half a page away and at most 0.3 seconds beyond a full turn, otherwise
+exactly one page; away from a page point it uses the point nearest the full turn when that point is at most 15 seconds
+away. A click or drag on the overview uses a moved stage point only when it is at most 15 seconds away.
 
 ### BioSemi Status triggers
 
