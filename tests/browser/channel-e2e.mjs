@@ -43,17 +43,19 @@ async function newPage(viewport, scale = 1, touch = false) {
   return page;
 }
 
-/** A one-minute plain EDF with three EEG rows and one slow oximetry row. */
-function channelEdf() {
+/** A plain EDF. The default is one minute with three EEG rows and one slow oximetry row; the wide form adds BioSemi rows. */
+function channelEdf(count = 4, records = 60) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
-  const signals = [
+  const first = [
     { label: 'Fp1', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 0 },
     { label: 'F3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 1 },
     { label: 'C3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 2 },
     { label: 'SpO2', unit: '%', spr: 10, pmin: 0, pmax: 100, phase: 3, slow: true },
   ];
+  const signals = [...first];
+  for (let index = signals.length; index < count; index++) signals.push({ label: `A${index + 1}`, unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: index });
+  signals.length = count;
   const n = signals.length;
-  const records = 60;
   const head =
     f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2022.00.00' + f(256 * (n + 1), 8) + f('', 44) + f(records, 8) + f(1, 8) + f(n, 4) +
     signals.map((s) => f(s.label, 16)).join('') +
@@ -88,6 +90,17 @@ async function openGenerated(page) {
   await page.waitForFunction(() => window.__leadline.state.spec !== null || !document.getElementById('spec-empty').hidden, null, { timeout: 60000 });
   await settle(page);
 }
+
+async function openGenerated64(page) {
+  await page.setInputFiles('#file-input', { name: 'channels64.edf', mimeType: 'application/octet-stream', buffer: channelEdf(64, 5) });
+  await ready(page);
+  await settle(page);
+}
+
+const toolsState = (page) => page.locator('#viewer > .row-tools').evaluate((el) => ({
+  visibility: getComputedStyle(el).visibility,
+  rect: (() => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; })(),
+}));
 
 const rowState = (page) => page.evaluate(() => {
   const rows = [...document.querySelectorAll('#labels .row-label')];
@@ -294,6 +307,180 @@ try {
   check('desktop channel checks had no page errors', page.errors.length === 0, page.errors.join(' | '));
   await page.close();
 
+  // Sixty-four rows make keyboard focus visibility testable: arrows walk to the last row and back without losing it.
+  const focusPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated64(focusPage);
+  const rows64 = focusPage.locator('#labels .row-label');
+  check('the 64 channel file opens with 64 rows', await rows64.count() === 64, `count ${await rows64.count()}`);
+
+  // Tab into the list while it is scrolled away: focus must bring the active row back into view.
+  await focusPage.locator('#grid').focus();
+  await focusPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = 320;
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  await focusPage.keyboard.press('Tab');
+  await settle(focusPage);
+  const afterTab = await focusPage.evaluate(() => {
+    const rows = [...document.querySelectorAll('#labels .row-label')];
+    const wrap = document.getElementById('traces-wrap');
+    const row = rows[0].getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    return {
+      active: rows.findIndex((row) => row === document.activeElement),
+      scrollTop: wrap.scrollTop,
+      rowTop: row.top,
+      rowBottom: row.bottom,
+      areaTop: area.top,
+      areaBottom: area.bottom,
+    };
+  });
+  check(
+    'Tab focus scrolls the active channel fully into view',
+    afterTab.active === 0 && afterTab.rowTop >= afterTab.areaTop - 1 && afterTab.rowBottom <= afterTab.areaBottom + 1,
+    JSON.stringify(afterTab),
+  );
+
+  // A mouse click on a visible label must not move the list at all.
+  await focusPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = 260;
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  const clickIndex = await focusPage.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const rowH = document.querySelector('#labels .row-label').getBoundingClientRect().height;
+    return Math.max(0, Math.min(63, Math.floor((wrap.scrollTop + wrap.clientHeight * 0.75) / rowH)));
+  });
+  const beforeClickScroll = await focusPage.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  await rows64.nth(clickIndex).click();
+  await settle(focusPage);
+  const afterClickScroll = await focusPage.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  check('a mouse click does not scroll the channel list', afterClickScroll === beforeClickScroll, JSON.stringify({ clickIndex, beforeClickScroll, afterClickScroll }));
+
+  const focusState = () => focusPage.evaluate(() => {
+    const rows = [...document.querySelectorAll('#labels .row-label')];
+    const wrap = document.getElementById('traces-wrap');
+    const active = rows.findIndex((row) => row === document.activeElement);
+    const row = rows[active]?.getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    const tools = document.querySelector('#viewer > .row-tools');
+    const tr = tools?.getBoundingClientRect();
+    return {
+      active,
+      scrollTop: wrap.scrollTop,
+      row: row ? { top: row.top, bottom: row.bottom } : null,
+      area: { top: area.top, bottom: area.bottom },
+      tools: tools && tr ? { visible: getComputedStyle(tools).visibility !== 'hidden', top: tr.top, bottom: tr.bottom } : null,
+    };
+  });
+  const activeNow = (await focusState()).active;
+  for (let i = activeNow; i < 63; i++) await focusPage.keyboard.press('ArrowDown');
+  await settle(focusPage);
+  const at64 = await focusState();
+  check(
+    'Arrow Down keeps row 64 and its buttons fully in view',
+    at64.active === 63 && at64.row && at64.row.top >= at64.area.top - 1 && at64.row.bottom <= at64.area.bottom + 1 && at64.tools?.visible && at64.tools.top >= at64.area.top - 1 && at64.tools.bottom <= at64.area.bottom + 1 && at64.tools.bottom > at64.row.top && at64.tools.top < at64.row.bottom,
+    JSON.stringify(at64),
+  );
+  for (let i = 0; i < 63; i++) await focusPage.keyboard.press('ArrowUp');
+  await settle(focusPage);
+  const backAt1 = await focusState();
+  check(
+    'Arrow Up walks back to row 1 fully in view',
+    backAt1.active === 0 && backAt1.scrollTop <= 1 && backAt1.row && backAt1.row.top >= backAt1.area.top - 1 && backAt1.row.bottom <= backAt1.area.bottom + 1 && backAt1.tools?.visible,
+    JSON.stringify(backAt1),
+  );
+  await focusPage.close();
+
+  // Escape is a local hide for the row tools. Mouse-only focus lets them hide when the pointer leaves; keyboard focus keeps them.
+  const escapePage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(escapePage);
+  await escapePage.evaluate(() => {
+    window.__escapeSeen = 0;
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') window.__escapeSeen += 1; });
+  });
+  const rows = escapePage.locator('#labels .row-label');
+  await rows.nth(0).click();
+  await settle(escapePage);
+  const clickedVisible = (await toolsState(escapePage)).visibility;
+  await escapePage.mouse.move(800, 620);
+  await escapePage.waitForTimeout(150);
+  const afterMouseLeave = await escapePage.evaluate(() => ({
+    visibility: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    active: [...document.querySelectorAll('#labels .row-label')].findIndex((row) => row === document.activeElement),
+  }));
+  check(
+    'a mouse-only click lets the buttons hide when the pointer leaves',
+    clickedVisible === 'visible' && afterMouseLeave.visibility === 'hidden' && afterMouseLeave.active === 0,
+    JSON.stringify({ clickedVisible, afterMouseLeave }),
+  );
+
+  await escapePage.locator('#grid').focus();
+  await escapePage.keyboard.press('Tab');
+  await settle(escapePage);
+  await escapePage.mouse.move(800, 620);
+  await escapePage.waitForTimeout(150);
+  const keyboardHold = await escapePage.evaluate(() => ({
+    visibility: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    focusVisible: document.querySelector('#labels .row-label')?.matches(':focus-visible') ?? false,
+    active: [...document.querySelectorAll('#labels .row-label')].findIndex((row) => row === document.activeElement),
+  }));
+  check(
+    'keyboard focus keeps the buttons open when the pointer leaves',
+    keyboardHold.visibility === 'visible' && keyboardHold.focusVisible && keyboardHold.active === 0,
+    JSON.stringify(keyboardHold),
+  );
+
+  await rows.nth(0).click();
+  await settle(escapePage);
+  await escapePage.keyboard.press('Escape');
+  await settle(escapePage);
+  const afterEscape = await escapePage.evaluate(() => ({
+    visibility: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    active: [...document.querySelectorAll('#labels .row-label')].findIndex((row) => row === document.activeElement),
+    seen: window.__escapeSeen,
+  }));
+  check(
+    'Escape hides the buttons locally and focus stays on the row',
+    afterEscape.visibility === 'hidden' && afterEscape.active === 0 && afterEscape.seen === 0,
+    JSON.stringify(afterEscape),
+  );
+  await escapePage.keyboard.press('+');
+  await settle(escapePage);
+  const plusShows = await toolsState(escapePage);
+  check('plus shows the buttons again after Escape', plusShows.visibility === 'visible', JSON.stringify(plusShows));
+  await escapePage.keyboard.press('Escape');
+  await escapePage.keyboard.press('ArrowDown');
+  await settle(escapePage);
+  const arrowShows = await escapePage.evaluate(() => ({
+    visibility: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    active: [...document.querySelectorAll('#labels .row-label')].findIndex((row) => row === document.activeElement),
+  }));
+  check('an arrow shows the buttons again after Escape', arrowShows.visibility === 'visible' && arrowShows.active === 1, JSON.stringify(arrowShows));
+  await escapePage.keyboard.press('Escape');
+  await escapePage.keyboard.press('-');
+  await settle(escapePage);
+  const minusShows = await toolsState(escapePage);
+  check('minus shows the buttons again after Escape', minusShows.visibility === 'visible', JSON.stringify(minusShows));
+  await escapePage.keyboard.press('Escape');
+  await escapePage.keyboard.press('b');
+  await settle(escapePage);
+  const badShows = await escapePage.evaluate(() => ({
+    visibility: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    tags: [...document.querySelectorAll('#labels .row-label .tag')].map((el) => el.textContent),
+  }));
+  check('B shows the buttons again after Escape', badShows.visibility === 'visible' && badShows.tags[1].includes('bad'), JSON.stringify(badShows));
+  await escapePage.keyboard.press('Escape');
+  await escapePage.mouse.move(800, 620);
+  await rows.nth(1).hover();
+  await settle(escapePage);
+  const pointerShows = await toolsState(escapePage);
+  check('a pointer shows the buttons again after Escape', pointerShows.visibility === 'visible', JSON.stringify(pointerShows));
+  check('escape checks made no page errors', escapePage.errors.length === 0, escapePage.errors.join(' | '));
+  await escapePage.close();
+
   // A finger taps tools open but never drag-scales a row, and the label keeps normal touch scrolling.
   const touch = await newPage({ width: 390, height: 844 }, 1, true);
   await openGenerated(touch);
@@ -317,6 +504,48 @@ try {
     JSON.stringify({ gains: afterTouchDrag.gains, touchAction }),
   );
   await touch.close();
+
+  // On a phone the buttons follow their row while a finger scrolls, stay inside the trace area, and are pictured there.
+  const touch64 = await newPage({ width: 390, height: 844 }, 1, true);
+  await openGenerated64(touch64);
+  await touch64.locator('#labels .row-label').nth(20).tap();
+  await settle(touch64);
+  const beforeTouchScroll = await touch64.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const tools = document.querySelector('#viewer > .row-tools');
+    const tr = tools.getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    return { scrollTop: wrap.scrollTop, toolsTop: tr.top, toolsBottom: tr.bottom, areaTop: area.top, areaBottom: area.bottom, visible: getComputedStyle(tools).visibility };
+  });
+  const tcdp = await touch64.context().newCDPSession(touch64);
+  const sx = 260;
+  const sy = 590;
+  await tcdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: sx, y: sy, id: 7 }] });
+  for (let step = 1; step <= 8; step++) {
+    await tcdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: sx, y: sy - step * 20, id: 7 }] });
+  }
+  await tcdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await touch64.waitForTimeout(250);
+  await settle(touch64);
+  const afterTouchScroll = await touch64.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    const tools = document.querySelector('#viewer > .row-tools');
+    const rows = [...document.querySelectorAll('#labels .row-label')];
+    const row = rows[20].getBoundingClientRect();
+    const tr = tools.getBoundingClientRect();
+    const area = wrap.getBoundingClientRect();
+    return { scrollTop: wrap.scrollTop, toolsTop: tr.top, toolsBottom: tr.bottom, rowTop: row.top, rowBottom: row.bottom, areaTop: area.top, areaBottom: area.bottom, visible: getComputedStyle(tools).visibility };
+  });
+  const scrolled = afterTouchScroll.scrollTop - beforeTouchScroll.scrollTop;
+  const travelled = afterTouchScroll.toolsTop - beforeTouchScroll.toolsTop;
+  check(
+    'finger scrolling carries the buttons with their row inside the trace area',
+    beforeTouchScroll.visible === 'visible' && scrolled > 40 && Math.abs(travelled + scrolled) < 8 && afterTouchScroll.visible === 'visible' && afterTouchScroll.toolsTop >= afterTouchScroll.areaTop - 1 && afterTouchScroll.toolsBottom <= afterTouchScroll.areaBottom + 1 && afterTouchScroll.rowBottom > afterTouchScroll.areaTop && afterTouchScroll.rowTop < afterTouchScroll.areaBottom,
+    JSON.stringify({ beforeTouchScroll, afterTouchScroll, scrolled, travelled }),
+  );
+  await touch64.screenshot({ path: join(out, 'channel-phone-scrolled.png') });
+  check('scrolled touch checks made no page errors', touch64.errors.length === 0, touch64.errors.join(' | '));
+  await touch64.close();
 
   // At 390 px and 200 percent text the controls are whole, do not cover the channel words or numbers, and the page does not grow sideways.
   const phone = await newPage({ width: 390, height: 844 }, 2);
