@@ -125,8 +125,9 @@ of the next, so marks never run backwards when the correction is taken back. The
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
 Whole pages of 30 seconds snap to multiples of 30 seconds while the stages are on their written times. When the
-stages have moved with the clock, they snap to the nearest moved stage start. A forward or backward page turn still
-moves and never passes over undrawn signal when stage lengths are irregular.
+stages have moved with the clock, a whole-page turn snaps to the nearest moved stage start or 30-second point inside
+a long stage, omitting a last piece shorter than 15 seconds, when that point is at least half a page away and at most
+1 percent beyond a full turn, and otherwise moves exactly one page.
 
 ### BioSemi Status triggers
 

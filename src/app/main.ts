@@ -1622,13 +1622,20 @@ function goTo(t: number) {
   requestWindow();
 }
 
-/** Stage starts after a clock correction, or null when the stages are still on their written times. */
-function movedStageStarts() {
+/** Page points after a clock correction, or null when the stages are still on their written times. */
+function movedPagePoints() {
   if (!S.hyp) return null;
   const moved = S.annotations.some((a) => stageOf(a.text) !== null && a.writtenOnset !== undefined && a.writtenOnset !== a.onset);
   if (!moved) return null;
-  const starts = [...new Set(S.hyp.epochs.map((e) => e.onset).filter((t) => Number.isFinite(t)))].sort((a, b) => a - b);
-  return starts.length ? starts : null;
+  const found = new Set<number>();
+  for (const epoch of S.hyp.epochs) {
+    if (!Number.isFinite(epoch.onset)) continue;
+    found.add(epoch.onset);
+    const duration = Number.isFinite(epoch.duration) ? epoch.duration : 30;
+    for (let k = 1; duration - k * 30 >= 15 - 1e-9; k++) found.add(epoch.onset + k * 30);
+  }
+  const points = [...found].sort((a, b) => a - b);
+  return points.length ? points : null;
 }
 
 function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
@@ -1642,24 +1649,21 @@ function nearestIn(starts: number[], t: number, lo = -Infinity, hi = Infinity) {
 
 /**
  * With the 30 s epoch grid, whole-page moves and jumps land on scoring epochs; fine scrolling does not snap.
- * Moved stages give the epoch starts. A page turn also stays inside the distance it was asked to move, so it
- * neither sticks nor passes over undrawn signal when stage lengths are irregular.
+ * Moved stages give their starts and 30 s points inside long stages. A whole-page turn uses the nearest point
+ * when it is at least half a page away and at most 1 percent beyond a full turn; otherwise it moves exactly one page.
  */
 function snapped(t: number, dir = 0) {
   if (S.grid !== 30 || S.span % 30 !== 0) return t;
-  const starts = movedStageStarts();
-  if (!starts) return Math.round(t / 30) * 30;
-  const eps = 1e-9;
-  let lo = -Infinity;
-  let hi = Infinity;
-  if (dir > 0) {
-    lo = S.start + eps;
-    hi = S.start + S.span + eps;
-  } else if (dir < 0) {
-    lo = S.start - S.span - eps;
-    hi = S.start - eps;
+  const points = movedPagePoints();
+  if (!points) return Math.round(t / 30) * 30;
+  const nearest = nearestIn(points, t);
+  if (!dir) return nearest ?? t;
+  if (nearest !== null) {
+    const movement = dir * (nearest - S.start);
+    const eps = 1e-9;
+    if (movement >= S.span / 2 - eps && movement <= S.span * 1.01 + eps) return nearest;
   }
-  return nearestIn(starts, t, lo, hi) ?? (dir ? t : nearestIn(starts, t) ?? t);
+  return t;
 }
 
 function page(dir: number, fraction = 1) {

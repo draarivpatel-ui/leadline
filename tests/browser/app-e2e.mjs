@@ -724,44 +724,99 @@ try {
     await clock.close();
   }
 
-  // Moved sleep stages give the 30 s page starts. Without a clock correction the grid is exactly the old one.
-  for (const ppm of [0, 1000]) {
+  // Moved sleep stages give page points. Long stages also give points every 30 s inside them.
+  const pagePointsFor = (epochs) => {
+    const out = [];
+    for (const e of epochs) {
+      if (!Number.isFinite(e.onset)) continue;
+      out.push(e.onset);
+      const duration = Number.isFinite(e.duration) ? e.duration : 30;
+      for (let d = 30; d < duration - 1e-9; d += 30) {
+        if (duration - d >= 15 - 1e-9) out.push(e.onset + d);
+      }
+    }
+    return [...new Set(out)].sort((a, b) => a - b);
+  };
+  const nearestPoint = (points, target) => {
+    let best = null;
+    for (const point of points) if (best === null || Math.abs(point - target) < Math.abs(best - target)) best = point;
+    return best;
+  };
+  const expectedTurn = (points, start, dir, span, maxStart) => {
+    const target = start + dir * span;
+    const nearest = nearestPoint(points, target);
+    const eps = 1e-7;
+    let unclamped = target;
+    if (nearest !== null) {
+      const movement = dir * (nearest - start);
+      if (movement >= span / 2 - eps && movement <= span * 1.01 + eps) unclamped = nearest;
+    }
+    return { unclamped, clamped: Math.max(0, Math.min(maxStart, unclamped)) };
+  };
+  const drivePaging = async (paging, seconds, span, label) => {
+    await paging.selectOption('#span', String(span));
+    await ready(paging);
+    await settle(paging);
+    await paging.evaluate(() => window.__leadline.goTo(0));
+    await settle(paging);
+    const state = await paging.evaluate(() => ({
+      epochs: window.__leadline.state.hyp.epochs.map((e) => ({ onset: e.onset, duration: e.duration })),
+      grid: window.__leadline.state.grid,
+    }));
+    const points = pagePointsFor(state.epochs);
+    const maxStart = seconds - span;
+    const bad = [];
+    const starts = [0];
+    const turn = async (key, dir) => {
+      const before = await paging.evaluate(() => window.__leadline.state.start);
+      await paging.focus('#traces-wrap');
+      await paging.keyboard.press(key);
+      await ready(paging);
+      await settle(paging);
+      const after = await paging.evaluate(() => window.__leadline.state.start);
+      const wants = expectedTurn(points, before, dir, span, maxStart);
+      const expected = wants.clamped;
+      const movement = dir * (after - before);
+      const boundary = wants.unclamped !== wants.clamped;
+      const goodBoundary = boundary && after === expected && movement > 1e-7;
+      const goodNormal = !boundary && movement >= span / 2 - 1e-7 && movement <= span * 1.01 + 1e-7;
+      if (Math.abs(after - expected) > 1e-6 || !(goodBoundary || goodNormal)) {
+        bad.push({ key, before, after, expected, movement, boundary });
+      }
+      starts.push(after);
+      return after;
+    };
+    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) < maxStart - 1e-7; i++) await turn('PageDown', 1);
+    for (let i = 0; i < 40 && (await paging.evaluate(() => window.__leadline.state.start)) > 1e-7; i++) await turn('PageUp', -1);
+    check(
+      `${label}: page turns stay between half a page and one percent over, on page points when in reach`,
+      state.grid === 30 && bad.length === 0 && starts[0] === 0,
+      JSON.stringify({ bad: bad.slice(0, 3), turns: starts.length - 1, firstPoints: points.slice(0, 8) }),
+    );
+  };
+
+  for (const ppm of [0, 1000, -1000, 50, -50]) {
     const paging = await newPage({ width: 1440, height: 900 });
-    const stages = Array.from({ length: 6 }, (_, i) => [i * 30, 30, `Sleep stage ${i % 2 ? 'N2' : 'W'}`]);
+    const stages = Array.from({ length: 20 }, (_, i) => [i * 30, 30, `Sleep stage ${i % 2 ? 'N2' : 'W'}`]);
     await paging.setInputFiles('#file-input', {
       name: 'stage-paging.edf', mimeType: 'application/octet-stream',
-      buffer: manyAnnotations(0, stages, { seconds: 180, rate: 256, ppm }),
+      buffer: manyAnnotations(0, stages, { seconds: 600, rate: 256, ppm }),
     });
     await ready(paging);
-    await paging.focus('#traces-wrap');
-    const starts = [await paging.evaluate(() => window.__leadline.state.start)];
-    for (let i = 0; i < 3; i++) {
-      await paging.keyboard.press('PageDown');
-      await ready(paging);
-      starts.push(await paging.evaluate(() => window.__leadline.state.start));
-    }
-    for (let i = 0; i < 2; i++) {
-      await paging.keyboard.press('PageUp');
-      await ready(paging);
-      starts.push(await paging.evaluate(() => window.__leadline.state.start));
-    }
-    const snap = await paging.evaluate(() => ({
-      span: window.__leadline.state.span,
-      grid: window.__leadline.state.grid,
-      epochs: window.__leadline.state.hyp.epochs.map((e) => e.onset),
-    }));
-    const eps = 1e-7;
-    const forward = starts.slice(1, 4);
-    const backward = starts.slice(4);
-    const movesOn = forward.every((s, i) => s > starts[i] && s <= starts[i] + snap.span + eps) &&
-      backward.every((s, i) => s < starts[i + 3] && s >= starts[i + 3] - snap.span - eps);
-    const onStages = forward.every((s) => snap.epochs.some((e) => Math.abs(e - s) < eps)) &&
-      backward.every((s) => snap.epochs.some((e) => Math.abs(e - s) < eps));
-    check(
-      `${ppm} ppm: 30 s paging follows the sleep stage starts without sticking or skipping`,
-      snap.grid === 30 && movesOn && onStages && (ppm !== 0 || forward.every((s) => s % 30 === 0)),
-      JSON.stringify({ starts, epochs: snap.epochs }),
-    );
+    for (const span of ppm === 1000 ? [30, 60, 300] : [30]) await drivePaging(paging, 600, span, `${ppm} ppm, ${span} s span, 30 s stages`);
+    await paging.close();
+  }
+
+  {
+    const paging = await newPage({ width: 1440, height: 900 });
+    const stages = [[0.1, 3600, 'Sleep stage N2']];
+    for (let i = 0; i < 10; i++) stages.push([3600.1 + i * 30, 30, `Sleep stage ${i % 2 ? 'N2' : 'W'}`]);
+    await paging.setInputFiles('#file-input', {
+      name: 'long-stage-paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, stages, { seconds: 3900, rate: 16, ppm: 50 }),
+    });
+    await ready(paging);
+    await drivePaging(paging, 3900, 300, '50 ppm, 300 s span, one 3600 s stage');
     await paging.close();
   }
 
