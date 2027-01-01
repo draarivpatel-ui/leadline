@@ -301,7 +301,13 @@ reload, these multipliers are session-only and are not written to storage or upl
 
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
 and minus change that row's scale, and B marks it bad or clears the mark. After a scale or bad-mark action, focus
-stays on the same row.
+stays on the same row. When focus moves by keyboard, or the list receives focus by Tab, the trace scroll position moves
+only enough for the focused row to be fully visible. A mouse click on a label does not move that scroll position.
+
+The row buttons follow their row while the list scrolls and stay inside the trace field, never over the top bar or the
+strip below. Escape hides them without moving focus and stops that key event there; the next arrow, plus, minus, B or
+pointer shows them again. When a row was focused only by a mouse click, the buttons also hide after the pointer leaves.
+When focus came by keyboard, they remain while that row keeps focus even if the pointer leaves.
 
 Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label, its trace is
 drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
