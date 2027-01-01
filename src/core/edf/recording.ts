@@ -139,12 +139,13 @@ export class EdfRecording {
         const count = Math.min(perRead, n - r0);
         for (let k = 0; k < count; k++) {
           let onset: number | null = null;
-          annSignals.forEach((s, si) => {
+          for (let si = 0; si < annSignals.length; si++) {
+            const s = annSignals[si];
             const res = parseTals(bytes.subarray(k * size + s.byteOffset - from, k * size + ends[si] - from), si === 0);
             if (si === 0) onset = res.recordOnset;
             for (const a of res.annotations) annotations.push(a);
             for (const p of res.problems) problemSet.add(p);
-          });
+          }
           if (onset === null) {
             missing++;
             onsets[r0 + k] = r0 + k === 0 ? 0 : onsets[r0 + k - 1] + header.recordDuration;
@@ -329,7 +330,7 @@ export class EdfRecording {
       const runStart = (run: number) => Math.round((this.segments[run].start - anchor) * fs) - startIdx;
       for (let run = firstRun + 1; run < this.segments.length && this.segments[run].firstRecord <= last; run++) {
         const k0 = runStart(run);
-        if (k0 > 0 && k0 < len) breaks.push(k0);
+        if (k0 > 0 && k0 < len && this.segments[run].start > this.segments[run - 1].end) breaks.push(k0);
       }
       return { s, t0: gridT0, sampleRate: fs, data: new Float32Array(len).fill(Number.NaN), breaks, runStart };
     });
@@ -429,6 +430,8 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, warnings: string
   const segments: Segment[] = [];
   const eps = contiguityTolerance(header);
   const fastest = fastestRate(header);
+  // The 100 ns tolerance floor must not swallow a whole sample at very high rates.
+  const pauseLimit = Math.min(eps, (1 - GRID_TOLERANCE) / fastest);
   let first = 0;
   let start = onsets[0];
   let drift = 0;
@@ -438,8 +441,7 @@ function buildSegments(onsets: Float64Array, header: EdfHeader, warnings: string
       throw new EdfError('BAD_TAL', `Data record ${r + 1} starts before the previous record ends; records must follow in time.`);
     }
     const gap = onsets[r] - previousEnd;
-    // The 100 ns tolerance floor must not swallow a whole sample at very high rates.
-    if (gap > eps || gap * fastest >= 1 - GRID_TOLERANCE) {
+    if (gap > pauseLimit) {
       const end = fastest ? start + (r - first) * dur : previousEnd;
       segments.push({ firstRecord: first, endRecord: r, start, end });
       start = onsets[r] + (end - previousEnd);
