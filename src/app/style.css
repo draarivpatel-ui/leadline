@@ -56,7 +56,7 @@
 
   --bar-h: 56px;
   --labels-w: 8.5rem;
-  --panel-w: 280px;
+  --panel-w: 17.5rem;
   --radius: 6px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
@@ -211,7 +211,7 @@ input {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 300px;
+  min-width: 18.75rem;
   padding: 6px;
   background: var(--water);
   border: 1px solid var(--land-rule);
@@ -273,7 +273,8 @@ input {
 }
 
 .field select {
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
+  max-width: 100%;
   padding: 0 26px 0 8px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -302,11 +303,11 @@ input {
 .stepper {
   display: flex;
   align-items: center;
-  height: 30px;
+  min-height: 30px;
 }
 
 .stepper .btn {
-  height: 30px;
+  min-height: 30px;
   width: 30px;
 }
 
@@ -319,7 +320,7 @@ input {
 }
 
 .stepper output {
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   min-width: 48px;
   display: grid;
   place-items: center;
@@ -331,7 +332,9 @@ input {
 
 .gain-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
   gap: 6px;
 }
 
@@ -362,8 +365,8 @@ input {
 }
 
 .scale-box {
-  flex: 1 1 180px;
-  min-width: 150px;
+  flex: 1 1 11.25rem;
+  min-width: 9.375rem;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -385,7 +388,7 @@ input {
 }
 
 .measure-dialog {
-  width: min(430px, calc(100vw - 32px));
+  width: min(26.875rem, calc(100vw - 32px));
   padding: 0;
   border: 1px solid var(--grid-strong);
   border-radius: 10px;
@@ -427,7 +430,7 @@ input {
 
 .measure-field input {
   width: 9rem;
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   padding: 0 8px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -509,7 +512,7 @@ body.has-file .before-file {
 }
 
 .start-inner {
-  width: min(620px, 100%);
+  width: min(38.75rem, 100%);
   margin: 0 auto;
   padding: 36px 36px 30px;
   background: var(--water);
@@ -884,6 +887,15 @@ body.has-file .before-file {
   background: none;
 }
 
+body.text-enlarged .tabs {
+  flex-wrap: wrap;
+}
+
+body.text-enlarged .tabs [role='tab'],
+body.text-enlarged .panel-close {
+  flex: none;
+}
+
 .pane {
   min-width: 0;
   overflow: auto;
@@ -1060,7 +1072,7 @@ body.has-file .before-file {
   display: block;
   min-width: 0;
   width: 100%;
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   padding: 0 6px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -1154,7 +1166,7 @@ body.has-file .before-file {
 
 .power-table {
   width: 100%;
-  min-width: 236px;
+  min-width: 14.75rem;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: 0.72rem;
@@ -1345,13 +1357,13 @@ body.has-file .before-file {
 /* On a laptop the single row is tight. The montage list, the widest control,
    gives way first, then the proof notice wraps. In a wide window the row has
    room, and nothing gives way. */
-@media (min-width: 1181px) {
+@media (min-width: 73.8125em) {
   .controls {
     flex-shrink: 100;
   }
   .field:has(> #montage) {
     flex: 0 1 auto;
-    min-width: 120px;
+    min-width: 7.5rem;
   }
   #montage {
     width: 100%;
@@ -1359,7 +1371,7 @@ body.has-file .before-file {
   }
 }
 
-@media (min-width: 1181px) and (max-width: 1400px) {
+@media (min-width: 73.8125em) and (max-width: 87.5em) {
   .bar {
     gap: 6px;
     padding: 8px;
@@ -1373,9 +1385,9 @@ body.has-file .before-file {
 
 /* The single laptop row keeps every control visible. The montage gives way a
    little more, and the privacy proof keeps its meaning in fewer words. */
-@media (min-width: 1181px) and (max-width: 1400px) {
+@media (min-width: 73.8125em) and (max-width: 87.5em) {
   .field:has(> #montage) {
-    min-width: 96px;
+    min-width: 6rem;
   }
   .local {
     max-width: 14ch;
@@ -1391,7 +1403,7 @@ body.has-file .before-file {
   }
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 73.75em) {
   .bar {
     flex-wrap: wrap;
   }
@@ -1411,12 +1423,16 @@ body.has-file .before-file {
   .controls.open {
     display: flex;
   }
+  .controls .field {
+    max-width: 100%;
+    min-width: 0;
+  }
   :root {
-    --panel-w: 248px;
+    --panel-w: 15.5rem;
   }
 }
 
-@media (max-width: 760px) {
+@media (max-width: 47.5em) {
   :root {
     --labels-w: 6.5rem;
   }
@@ -1466,10 +1482,14 @@ body.has-file .before-file {
     position: fixed;
     inset: auto 0 0 0;
     height: 60vh;
-    z-index: 5;
+    z-index: 6;
     border-left: 0;
     border-top: 1px solid var(--land-rule);
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
+  }
+
+  body:has(.viewer:not(.panel-hidden)) .chart {
+    visibility: hidden;
   }
   .row-label {
     padding: 0 6px 0 8px;
@@ -1525,7 +1545,7 @@ body.has-file .before-file {
     min-height: 24px;
   }
   .menu-list {
-    min-width: min(300px, calc(100vw - 24px));
+    min-width: min(18.75rem, calc(100vw - 24px));
   }
 }
 

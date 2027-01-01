@@ -176,6 +176,25 @@ try {
     await context.close();
   }
 
+  {
+    const menuContext = await browser.newContext({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const menuPage = await menuContext.newPage();
+    await menuPage.goto('http://127.0.0.1:5193/', { waitUntil: 'domcontentloaded' });
+    await menuPage.locator('#samples-btn').click();
+    const menu = await menuPage.evaluate(() => {
+      const el = document.querySelector('#samples-menu .menu-list');
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left,
+        right: r.right,
+        inner: window.innerWidth,
+        scroll: document.documentElement.scrollWidth,
+      };
+    });
+    check('320 px sample menu stays inside the page', menu.left >= -0.5 && menu.right <= menu.inner + 0.5 && menu.scroll <= menu.inner + 1, JSON.stringify(menu));
+    await menuContext.close();
+  }
+
   // Enlarged text may wrap, but only in one direction as space changes. Find the
   // widest-row transition coarsely, then cross it one pixel at a time.
   const context = await browser.newContext({ viewport: { width: 1500, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });

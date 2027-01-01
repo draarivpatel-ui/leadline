@@ -91,7 +91,7 @@ const S: State = {
   info: null,
   channels: [],
   start: 0,
-  span: window.matchMedia('(max-width: 760px)').matches ? 10 : 30,
+  span: window.matchMedia('(max-width: 47.5em)').matches ? 10 : 30,
   gain: 1,
   sensitivity: null,
   speed: null,
@@ -944,6 +944,7 @@ function layout() {
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
   rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
   labels.classList.toggle('text-enlarged', textScale > 1.01);
+  document.body.classList.toggle('text-enlarged', textScale > 1.01);
   renderLabels();
   draw();
 }
@@ -2452,15 +2453,32 @@ function showError(msg: string | null, action?: Action) {
 /* ---------------- menu ---------------- */
 const samplesBtn = $('samples-btn');
 const menuList = document.querySelector<HTMLElement>('#samples-menu .menu-list')!;
+function placeMenu() {
+  if (menuList.hidden) return;
+  menuList.style.left = '';
+  const rect = menuList.getBoundingClientRect();
+  const margin = 12;
+  let wantedLeft = rect.left;
+  const right = window.innerWidth - margin;
+  if (rect.right > right) wantedLeft -= rect.right - right;
+  if (wantedLeft < margin) wantedLeft = margin;
+  const shift = wantedLeft - rect.left;
+  if (Math.abs(shift) > 0.5) menuList.style.left = `${shift}px`;
+}
+
 function closeMenu() {
   menuList.hidden = true;
+  menuList.style.left = '';
   samplesBtn.setAttribute('aria-expanded', 'false');
 }
 samplesBtn.addEventListener('click', () => {
   const open = menuList.hidden;
   menuList.hidden = !open;
   samplesBtn.setAttribute('aria-expanded', String(open));
-  if (open) menuList.querySelector<HTMLButtonElement>('button')?.focus();
+  if (open) {
+    placeMenu();
+    menuList.querySelector<HTMLButtonElement>('button')?.focus();
+  }
 });
 document.addEventListener('click', (e) => {
   if (!(e.target as HTMLElement).closest('#samples-menu')) closeMenu();
@@ -2698,7 +2716,7 @@ function setPanel(open: boolean) {
 }
 $('panel-close').addEventListener('click', () => setPanel(false));
 $('panel-open').addEventListener('click', () => setPanel(viewer.classList.contains('panel-hidden')));
-if (window.matchMedia('(max-width: 760px)').matches) setPanel(false);
+if (window.matchMedia('(max-width: 47.5em)').matches) setPanel(false);
 
 for (const [tab, pane] of [['tab-ann', 'pane-ann'], ['tab-power', 'pane-power'], ['tab-file', 'pane-file']] as const) {
   $(tab).addEventListener('click', () => {
@@ -2852,6 +2870,7 @@ function updateControlWrap() {
   const controls = $('controls');
   const crowded = controls.scrollWidth > controls.clientWidth + 1 || barEl.scrollWidth > barEl.clientWidth + 1;
   barEl.classList.toggle('text-crowded', crowded);
+  placeMenu();
 }
 if ('ResizeObserver' in window) {
   const controlSizes = new ResizeObserver(updateControlWrap);
