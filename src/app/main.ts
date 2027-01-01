@@ -2364,7 +2364,6 @@ $('settings-toggle').addEventListener('click', () => {
   requestAnimationFrame(onResize);
 });
 
-const viewer = $('viewer');
 function setPanel(open: boolean) {
   viewer.classList.toggle('panel-hidden', !open);
   $('panel-open').setAttribute('aria-pressed', String(open));
