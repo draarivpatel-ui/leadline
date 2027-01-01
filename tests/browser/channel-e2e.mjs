@@ -267,7 +267,7 @@ try {
   const electrodeAction = await page.locator('#viewer > .row-tools .row-bad').getAttribute('aria-label');
   check(
     'the pair bad button names the electrode it will clear',
-    electrodeAction?.includes('F3') && electrodeAction?.includes('electrode'),
+    electrodeAction === 'Clear the bad mark from electrode F3',
     JSON.stringify({ electrodeAction }),
   );
   await page.keyboard.press('b');
@@ -319,7 +319,7 @@ try {
   });
   check(
     'the exported picture shows the per-row scales, the bad tag and the facts',
-    exportProbe.texts.includes(exportState.scales[0]) && exportProbe.texts.includes(exportState.scales[1]) && exportProbe.texts.some((text) => text.split(/\s+/).includes('bad')) && exportProbe.facts.includes('Row scales') && exportProbe.facts.includes('Bad channels 1 marked'),
+    exportProbe.texts.includes(exportState.scales[0]) && exportProbe.texts.includes(exportState.scales[1]) && exportProbe.texts.some((text) => text.split(/\s+/).includes('bad')) && exportProbe.facts.includes('Row scales') && exportProbe.facts.includes('Row scales changed') && exportProbe.facts.includes('#2 F3') && exportProbe.facts.includes('Bad channels 1 marked'),
     JSON.stringify({ scales: exportState.scales, facts: exportProbe.facts, hits: exportProbe.texts.filter((text) => text.includes('bad') || exportState.scales.includes(text)) }),
   );
 
@@ -418,6 +418,35 @@ try {
   const scaleLive = await polishPage.locator('#row-live').textContent().catch(() => null);
   check('changing a row scale is announced in a live region', typeof scaleLive === 'string' && scaleLive.includes('F3') && scaleLive.includes('scale'), JSON.stringify({ scaleLive }));
 
+  const replacePage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(replacePage);
+  await replacePage.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await replacePage.keyboard.press('+');
+  await openGenerated(replacePage);
+  await replacePage.waitForTimeout(350);
+  const replacedLive = await replacePage.locator('#row-live').textContent().catch(() => null);
+  check('a new file drops a waiting row announcement and empties it', replacedLive === '', JSON.stringify({ replacedLive }));
+  await replacePage.close();
+
+  // When every usable Power channel was bad, clearing one does not select it without a user choice.
+  const allBadPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(allBadPage);
+  for (const index of [0, 1, 2]) {
+    await allBadPage.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
+    await allBadPage.keyboard.press('b');
+  }
+  await settle(allBadPage);
+  const allBad = await rowState(allBadPage);
+  await allBadPage.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+  await allBadPage.keyboard.press('b');
+  await settle(allBadPage);
+  const oneRestored = await rowState(allBadPage);
+  check(
+    'clearing one of several bad rows does not select it in Power',
+    allBad.powerOptions.length === 0 && oneRestored.powerOptions.join() === 'F3' && oneRestored.powerSelected.length === 0,
+    JSON.stringify({ allBadOptions: allBad.powerOptions, restored: oneRestored.powerOptions, selected: oneRestored.powerSelected }),
+  );
+  await allBadPage.close();
   await polishPage.selectOption('#sensitivity', '7');
   await settle(polishPage);
   await polishPage.keyboard.press('+');
@@ -466,6 +495,38 @@ try {
     JSON.stringify(wobble),
   );
   await wobblePage.close();
+
+  // Reset ends a mouse drag that is still captured, so the next held-pointer movement cannot restore the multiplier.
+  const resetDragPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(resetDragPage);
+  await resetDragPage.click('#tab-file');
+  await resetDragPage.locator('#labels .row-label').nth(2).evaluate((el) => el.focus());
+  await resetDragPage.keyboard.press('+');
+  await settle(resetDragPage);
+  const resetRowBox = await resetDragPage.locator('#labels .row-label').nth(2).boundingBox();
+  const rx = resetRowBox.x + 17;
+  const ry = resetRowBox.y + resetRowBox.height / 2;
+  await resetDragPage.mouse.move(rx, ry);
+  await resetDragPage.mouse.down();
+  await resetDragPage.mouse.move(rx, ry - 24, { steps: 3 });
+  const dragBeforeReset = await resetDragPage.evaluate(() => [...window.__leadline.state.channelGain.values()]);
+  let resetFocused = '';
+  for (let i = 0; i < 14; i++) {
+    await resetDragPage.keyboard.press('Tab');
+    resetFocused = await resetDragPage.evaluate(() => document.activeElement.id || document.activeElement.className);
+    if (resetFocused === 'reset-rows') break;
+  }
+  if (resetFocused === 'reset-rows') await resetDragPage.keyboard.press('Enter');
+  await resetDragPage.mouse.move(rx, ry - 25, { steps: 2 });
+  await resetDragPage.mouse.up();
+  await settle(resetDragPage);
+  const dragAfterReset = await resetDragPage.evaluate(() => [...window.__leadline.state.channelGain.values()]);
+  check(
+    'Reset row scales ends an active mouse drag',
+    resetFocused === 'reset-rows' && dragBeforeReset.length === 1 && dragAfterReset.length === 0,
+    JSON.stringify({ resetFocused, dragBeforeReset, dragAfterReset }),
+  );
+  await resetDragPage.close();
 
   // Sixty-four rows make keyboard focus visibility testable: arrows walk to the last row and back without losing it.
   const focusPage = await newPage({ width: 1440, height: 900 });
@@ -634,6 +695,62 @@ try {
   );
   await echoPage.close();
 
+  // A real wheel reversal across the column border is input, never an echo of an older synchronization write.
+  for (const reverse of [false, true]) {
+    const reversePage = await newPage({ width: 1440, height: 900 });
+    await openGenerated64(reversePage);
+    const first = reverse ? '#labels' : '#traces-wrap';
+    const second = reverse ? '#traces-wrap' : '#labels';
+    const positions = async () => reversePage.evaluate(() => {
+      const labels = document.getElementById('labels');
+      const wrap = document.getElementById('traces-wrap');
+      const row = document.querySelector('#labels .row-label');
+      const rowBox = row.getBoundingClientRect();
+      return { labels: labels.scrollTop, traces: wrap.scrollTop, displacement: wrap.getBoundingClientRect().top - rowBox.top };
+    });
+    const wheel = async (target, dy) => {
+      await reversePage.locator(target).hover();
+      await reversePage.mouse.wheel(0, dy);
+      await reversePage.waitForTimeout(82);
+      return positions();
+    };
+    const record = [await wheel(first, 90), await wheel(first, 90), await wheel(second, -90)];
+    await reversePage.waitForTimeout(700);
+    record.push(await positions());
+    const aligned = record.every((p) => Math.abs(p.labels - p.traces) < 1 && Math.abs(p.displacement - p.traces) < 2);
+    check(
+      `wheel reversal from ${first} keeps names and traces together`,
+      aligned && Math.abs(record.at(-1).traces - 90) < 2,
+      JSON.stringify(record),
+    );
+    await reversePage.close();
+  }
+
+  // A scale or bad-mark key first brings its focused row back into view.
+  const offscreenPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated64(offscreenPage);
+  await offscreenPage.locator('#labels .row-label').nth(0).click();
+  await offscreenPage.mouse.move(800, 200);
+  await offscreenPage.mouse.wheel(0, 180);
+  await offscreenPage.waitForTimeout(700);
+  const offscreenBefore = await offscreenPage.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  await offscreenPage.keyboard.press('b');
+  await offscreenPage.keyboard.press('=');
+  await settle(offscreenPage);
+  const offscreenAfter = await offscreenPage.evaluate(() => ({
+    labels: document.getElementById('labels').scrollTop,
+    traces: document.getElementById('traces-wrap').scrollTop,
+    tools: getComputedStyle(document.querySelector('#viewer > .row-tools')).visibility,
+    bad: window.__leadline.state.badElectrodes.size,
+    gains: window.__leadline.state.channelGain.size,
+  }));
+  check(
+    'a row edit key brings an off-screen row into view before changing it',
+    offscreenBefore >= 170 && offscreenAfter.labels < 2 && offscreenAfter.traces < 2 && offscreenAfter.tools === 'visible' && offscreenAfter.bad === 1 && offscreenAfter.gains === 1,
+    JSON.stringify({ offscreenBefore, offscreenAfter }),
+  );
+  await offscreenPage.close();
+
   // Escape is a local hide for the row tools. Mouse-only focus lets them hide when the pointer leaves; keyboard focus keeps them.
   const escapePage = await newPage({ width: 1440, height: 900 });
   await openGenerated(escapePage);
@@ -797,6 +914,49 @@ try {
   await touch64.screenshot({ path: join(out, 'channel-phone-scrolled.png') });
   check('scrolled touch checks made no page errors', touch64.errors.length === 0, touch64.errors.join(' | '));
   await touch64.close();
+
+  // Dense short rows keep the whole short name first, then the value, tag and bar, on screen and in the picture.
+  const densePhone = await newPage({ width: 390, height: 844 }, 1, true);
+  await openGenerated64(densePhone);
+  for (const size of [100, 200]) {
+    await densePhone.evaluate((size) => { document.documentElement.style.fontSize = size + '%'; }, size);
+    await settle(densePhone);
+    const index = size === 100 ? 2 : 4;
+    const row = densePhone.locator('#labels .row-label').nth(index);
+    await row.tap();
+    await densePhone.locator('#viewer > .row-tools .row-larger').tap();
+    await densePhone.locator('#viewer > .row-tools .row-bad').tap();
+    await settle(densePhone);
+    const dense = await row.evaluate((row) => {
+      const q = (selector) => row.querySelector(selector);
+      const name = q('.name');
+      const value = q('.val');
+      const tag = q('.tag');
+      const bar = q('.scalebar').getBoundingClientRect();
+      const rr = row.getBoundingClientRect();
+      return {
+        name: name.textContent,
+        nameWidth: name.clientWidth,
+        nameFull: name.scrollWidth,
+        value: value.textContent,
+        valueWidth: value.clientWidth,
+        tag: tag.textContent,
+        tagWidth: tag.clientWidth,
+        barRight: bar.right - rr.left,
+        rowWidth: row.clientWidth,
+        scale: q('.scale').textContent,
+        facts: window.__leadline.makeFigure().figureFacts,
+      };
+    });
+    const texts = await figureTexts(densePhone);
+    const factRow = `#${index + 1} ${dense.name}`;
+    check(
+      `phone ${size} percent dense row keeps name, value, bad tag and bar in the picture`,
+      dense.nameWidth + 1 >= dense.nameFull && dense.valueWidth > 0 && dense.tag === 'bad' && dense.tagWidth > 0 && dense.barRight <= dense.rowWidth + 1 && dense.facts.includes('Row scales changed') && dense.facts.includes(factRow) && dense.facts.includes(dense.scale) && texts.includes(dense.name),
+      JSON.stringify({ dense, factRow, namePrinted: texts.includes(dense.name) }),
+    );
+  }
+  await densePhone.close();
 
   // At 390 px and 200 percent text the controls are whole, do not cover the channel words or numbers, and the page does not grow sideways.
   const phone = await newPage({ width: 390, height: 844 }, 2);
