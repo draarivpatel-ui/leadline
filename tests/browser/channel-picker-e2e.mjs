@@ -201,10 +201,9 @@ async function runChromium() {
       hiddenFigure.includes('Channels 5 of 6 shown'),
       hiddenFigure,
     );
-    await page.screenshot({ path: join(out, 'channel-picker-hidden.png'), fullPage: false });
-
     // A row adjustment and bad mark belong to C3 after Fp1 disappears.
     await closePicker(page);
+    await page.screenshot({ path: join(out, 'channel-picker-hidden.png'), fullPage: false });
     await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
     await page.keyboard.press('-');
     await page.keyboard.press('b');
@@ -361,6 +360,7 @@ async function runChromium() {
     await openGenerated(large);
     await large.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
     await settle(large);
+    await large.click('#settings-toggle');
     await openPicker(large);
     const largeLayout = await dialogLayout(large);
     check(

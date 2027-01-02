@@ -350,14 +350,21 @@ input {
   padding: 0;
   border: 0;
   background: none;
-  font: 500 var(--t-xs) / 1 var(--face-chart);
+  font: 600 var(--t-xs) / 1 var(--face-chart);
   letter-spacing: 0.02em;
-  color: var(--ink-2);
+  color: var(--ink);
   cursor: pointer;
 }
 
-.channels-open:hover {
-  color: var(--ink);
+.channels-open::before {
+  content: '';
+  position: absolute;
+  inset: -13px -4px 0 -4px;
+}
+
+.channels-open:hover::before {
+  border-radius: 3px;
+  background: var(--depth-1);
 }
 
 .channels-open:focus-visible {
