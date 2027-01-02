@@ -819,7 +819,7 @@ function placeChannelOpener() {
   const head = document.querySelector<HTMLElement>('.chart-head');
   const bar = document.querySelector<HTMLElement>('.bar');
   const button = $<HTMLButtonElement>('channels-open');
-  if (!head || !bar || !head.clientWidth) return;
+  if (!head || !bar || !head.clientWidth || typeof head.insertBefore !== 'function') return;
   const pageOverflow = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
   head.classList.remove('channels-tight-select');
   button.style.display = 'none';
