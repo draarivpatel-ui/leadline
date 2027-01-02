@@ -80,8 +80,25 @@ async function openScenario(page, scenario) {
   await settle(page);
 }
 async function openPicker(page) {
-  await page.click('#channels-open');
+  const opener = page.locator('#channels-open');
+  if (!(await opener.isVisible())) {
+    await page.click('#settings-toggle');
+    await settle(page);
+  }
+  await opener.click();
   await page.waitForSelector('#channels-dialog[open]');
+  await settle(page);
+}
+async function closeSettingsIfOpenedForPicker(page) {
+  const open = await page.evaluate(() => {
+    const toggle = document.getElementById('settings-toggle');
+    const controls = document.getElementById('controls');
+    if (!toggle || !controls) return false;
+    return getComputedStyle(toggle).display !== 'none' && getComputedStyle(controls).display !== 'none';
+  });
+  if (!open) return;
+  await page.click('#settings-toggle');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('controls')).display === 'none');
   await settle(page);
 }
 async function closePicker(page) {
@@ -101,12 +118,14 @@ async function setHiddenMode(page, mode) {
   else await box.setChecked(true);
   await settle(page);
   await closePicker(page);
+  await closeSettingsIfOpenedForPicker(page);
 }
 async function showEveryRow(page) {
   await openPicker(page);
   await page.click('#channels-all');
   await settle(page);
   await closePicker(page);
+  await closeSettingsIfOpenedForPicker(page);
 }
 async function setPanelForWidth(page, width) {
   await page.evaluate((w) => {

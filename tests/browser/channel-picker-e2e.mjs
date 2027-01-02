@@ -167,9 +167,25 @@ function rowsAlign(state) {
 
 async function openPicker(page) {
   const opener = page.locator('#channels-open');
-  if (!(await opener.isVisible())) await page.click('#settings-toggle');
+  if (!(await opener.isVisible())) {
+    await page.click('#settings-toggle');
+    await settle(page);
+  }
   await opener.click();
   await page.waitForSelector('#channels-dialog[open]');
+  await settle(page);
+}
+
+async function closeSettingsIfOpenedForPicker(page) {
+  const open = await page.evaluate(() => {
+    const toggle = document.getElementById('settings-toggle');
+    const controls = document.getElementById('controls');
+    if (!toggle || !controls) return false;
+    return getComputedStyle(toggle).display !== 'none' && getComputedStyle(controls).display !== 'none';
+  });
+  if (!open) return;
+  await page.click('#settings-toggle');
+  await page.waitForFunction(() => getComputedStyle(document.getElementById('controls')).display === 'none');
   await settle(page);
 }
 
@@ -838,8 +854,10 @@ async function runLayoutChecks(browser) {
       await settle(page);
       const before = await sceneState(page);
       await setRows(page, [0], false);
+      await closeSettingsIfOpenedForPicker(page);
       const hidden = await sceneState(page);
       await setRows(page, [0], true);
+      await closeSettingsIfOpenedForPicker(page);
       // At 320 px with enlarged text even the base bottom bar needs two lines, so no single-line fit exists there;
       // the sweep answers the hard rule against the base build. Everywhere else the opener must fit without a new line.
       check(
