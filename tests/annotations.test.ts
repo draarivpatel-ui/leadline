@@ -29,3 +29,21 @@ it('says that a file replaces the one of the same name, and drops the note about
   expect(notes).toEqual([expect.stringMatching(/^score\.edf: 2 annotations added.* They replace those added before/)]);
   expect(message).toBe('Added the annotations of score.edf, in place of those added before from score.edf');
 });
+
+it('says why the signals of a marked annotation file were not read', async () => {
+  const engine = await Engine.open(synthSource({ signals: [eegSignal(4)], recordCount: 2 }));
+  const markedBytes = synthBytes({
+    reserved: 'EDF+C',
+    recordDuration: '5E-10',
+    signals: [eegSignal(1, [[0]]), annotationSignal(['+0.2\x14\x14x\x14\x00'])],
+    recordCount: 1,
+    records: 1,
+  });
+  const marked = new File([markedBytes.slice()], 'marked.edf');
+  const notes: string[] = [];
+  await addAnnotations(engine, [marked], notes);
+  expect(notes).toHaveLength(1);
+  expect(notes[0]).toContain('marked.edf: 1 annotations added');
+  expect(notes[0]).toContain('Its signals were not read: In EDF+ and BDF+ files this viewer reads at most 2000000 samples a second.');
+  expect(notes[0]).toContain('Signal 1 (EEG Cz) claims 2000000000 samples a second and is left out.');
+});

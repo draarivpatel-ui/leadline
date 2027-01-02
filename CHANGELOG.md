@@ -3,6 +3,7 @@
 ## Unreleased
 
 - When the scale line wraps or unfolds, channel rows are measured again against the height they really have before the next paint.
+- When annotations are added from a file whose signals are left out, the File panel note also says why those signals were not read.
 
 ## 0.2.0
 

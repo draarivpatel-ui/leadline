@@ -21,7 +21,8 @@ export async function addAnnotations(eeg: Pick<EngineClient, 'addAnnotationFile'
         replaced.push(f.name);
       }
       const instead = earlier >= 0 ? ' They replace those added before from a file of this name.' : '';
-      fileNotes.push(`${f.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).${only}${instead}`);
+      const unread = r.signalWarnings?.length ? ` Its signals were not read: ${r.signalWarnings.join(' ')}` : '';
+      fileNotes.push(`${f.name}: ${r.added} annotations added, aligned by start time (${formatOffset(r.offset)}).${only}${instead}${unread}`);
       added.push(f.name);
     } catch (e) {
       fileNotes.push(`${f.name} was not added: ${(e as Error).message}`);

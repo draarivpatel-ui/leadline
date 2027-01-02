@@ -109,7 +109,7 @@ describe('tiny files with extreme nominal rates', () => {
 
   it('imports the annotations of a file whose signal is marked', async () => {
     const host = await Engine.open(synthSource({ signals: [eegSignal(4, [[0, 1, 2, 3]])], recordCount: 1, records: 1 }));
-    await expect(host.addAnnotationFile(highRatePlusSource(false), 'scoring')).resolves.toEqual({ added: 1, offset: 0 });
+    await expect(host.addAnnotationFile(highRatePlusSource(false), 'scoring')).resolves.toEqual({ added: 1, offset: 0, signalWarnings: [highRateWarning] });
     expect(host.annotations().map((a) => [a.onset, a.text, a.source])).toEqual([[0.2, 'x', 'scoring']]);
   });
 
