@@ -319,9 +319,10 @@ current montage in order with a checkbox, a row number and the channel name. Whe
 it becomes a compact rows button. While rows are hidden that compact button shows a count such as `11/64`; its
 accessible name and title always use the full words. The spectrogram choice never gives up width for the button.
 If even the compact button would add a line or narrow that choice, it sits beside Montage in
-the display settings instead. The only exception is crowded browser text at 150 percent or more where neither bottom
-form fits and the visible settings would cost more height. There the cheaper bottom form may stay, adding at most
-30 px. At 100 percent text the button never adds one pixel. While the settings are closed and rows are hidden there,
+the display settings instead. When neither bottom form fits and the settings place would cost more height, the cheaper
+bottom form stays and that bar grows. This happens at some widths while the display settings are open, and with large
+browser text. At 100 percent text with the settings closed the button added no height at any width measured from 320
+to 1440 px. While the settings are closed and rows are hidden there,
 the settings button carries the short count without growing, and its accessible name says how many rows are shown.
 Once placed, hiding or showing rows does not change the height of either bar or the trace field. The list is made whole and scrolls. A
 filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
