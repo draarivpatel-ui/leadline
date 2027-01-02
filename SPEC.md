@@ -356,8 +356,7 @@ so; when a selected Power channel becomes bad it is not replaced by an automatic
 after every usable channel was bad leaves the picker empty until the user chooses it.
 In an average-reference montage, a bad mark changes only the mean behind the reference. The row is not removed and
 its position, scroll position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
-reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change.
-Fixed sensitivities and each row's own plus or minus gain stay. The File panel says that bad channels are left out, and says when one
+reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change; fixed sensitivities, each row's own plus or minus gain and the scroll position stay, and a mark in a view without an average changes no scale. The File panel says that bad channels are left out, and says when one
 good channel or none is left. Exported facts also say how many good channels remain.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
