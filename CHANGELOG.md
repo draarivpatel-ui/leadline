@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Press Channels and untick rows to hide them. Search by name or number, or show or hide all at once.
 - Only the drawing changes. The file, average reference, spectrogram, Power and marks stay the same.
