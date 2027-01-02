@@ -746,6 +746,7 @@ function rowElementForChannel(index: number): HTMLElement | null {
 }
 
 const channelOpenMeasure = document.createElement('canvas');
+const channelOpenTextWidths = new Map<string, number>();
 type ChannelOpenerMode = 'full' | 'compact';
 type ChannelOpenerPlace = 'bottom' | 'top';
 let channelOpenerMode: ChannelOpenerMode = 'full';
@@ -766,9 +767,17 @@ function fitChannelOpenWidth() {
   const style = getComputedStyle(button);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const compact = channelOpenerMode === 'compact';
-  const textWidth = compact
-    ? ctx.measureText(`${total}/${total}`).width
-    : Math.max(ctx.measureText('Channels').width, ctx.measureText(`${total} of ${total} shown`).width);
+  const key = `${ctx.font}|${compact}|${total}`;
+  let textWidth = channelOpenTextWidths.get(key);
+  if (textWidth === undefined) {
+    textWidth = compact ? 0 : ctx.measureText('Channels').width;
+    // Digit widths differ in the interface font. Measure the real counts, not only the total beside itself.
+    for (let shown = 0; shown <= total; shown++) {
+      const text = compact ? `${shown}/${total}` : `${shown} of ${total} shown`;
+      textWidth = Math.max(textWidth, ctx.measureText(text).width);
+    }
+    channelOpenTextWidths.set(key, textWidth);
+  }
   const width = Math.max(
     compact ? 30 : 0,
     Math.ceil(
