@@ -1,10 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
-- When the scale line wraps or unfolds, channel rows are measured again against the height they really have before the next paint.
-- When annotations are added from a file whose signals are left out, the File panel note also says why those signals were not read.
-- If a resize moves the focused Channels button into closed Display settings, keyboard focus moves to the Display settings button instead of falling to the page.
+- When the scale line wraps or unfolds, the channel rows fit the trace area again at once. Before, they could keep the old height, which left needless scrolling or a blank strip until the next page turn.
+- When annotations are added from a file whose signals were left out for their rate, the File panel note says why.
+- If a resize moves the focused Channels button into closed Display settings, keyboard focus moves to the Display settings button.
 
 ## 0.2.0
 
