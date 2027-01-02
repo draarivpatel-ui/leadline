@@ -751,6 +751,7 @@ type ChannelOpenerPlace = 'bottom' | 'top';
 let channelOpenerMode: ChannelOpenerMode = 'full';
 let channelOpenerPlace: ChannelOpenerPlace = 'bottom';
 let channelOpenerFits = true;
+let channelOpenerLast: Record<string, number | string | boolean | null> = {};
 
 /** Keep the opener as wide as its longest count so hiding rows never rearranges the bar. */
 function fitChannelOpenWidth() {
@@ -828,8 +829,9 @@ function placeChannelOpener() {
     bottomCompactH = trial('bottom', 'compact');
     channelOpenerFits = bottomCompactH <= baseHeadH + 0.5;
   }
+  let topH: number | null = null;
   if (!channelOpenerFits) {
-    const topH = trial('top', 'compact');
+    topH = trial('top', 'compact');
     const topFits = topH <= baseBarH + 0.5;
     if (topFits || topH - baseBarH <= bottomCompactH - baseHeadH) {
       place = 'top';
@@ -838,6 +840,7 @@ function placeChannelOpener() {
     channelOpenerFits = topFits;
   }
   setChannelOpenerState(place, mode);
+  channelOpenerLast = { baseHeadH, baseBarH, fullH, bottomCompactH, topH, place, mode, fits: channelOpenerFits };
 }
 
 function updateChannelCounts() {
@@ -3518,7 +3521,7 @@ document.fonts?.ready.then(() => {
   placeChannelOpener,
   pendingAverage: () => pendingAverageChannels !== null,
   traceMetrics: () => ({ rowH, rows: visibleChannelRows.length, scroll: tracesWrap.scrollTop, canvasHeight: tracesCanvas.getBoundingClientRect().height, traceWidth: tracesWrap.clientWidth, traceHeight: tracesWrap.clientHeight, chartHeadHeight: document.querySelector('.chart-head')?.getBoundingClientRect().height ?? 0 }),
-  channelOpener: () => ({ mode: channelOpenerMode, place: channelOpenerPlace, fits: channelOpenerFits, width: $<HTMLButtonElement>('channels-open').getBoundingClientRect().width, text: $('channels-count').textContent ?? '', title: $<HTMLButtonElement>('channels-open').title }),
+  channelOpener: () => ({ mode: channelOpenerMode, place: channelOpenerPlace, fits: channelOpenerFits, width: $<HTMLButtonElement>('channels-open').getBoundingClientRect().width, text: $('channels-count').textContent ?? '', title: $<HTMLButtonElement>('channels-open').title, last: channelOpenerLast }),
   get ready() {
     return !!S.win && served === wanted && !inflight && opening === 0;
   },
