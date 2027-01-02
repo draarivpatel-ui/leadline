@@ -8,7 +8,7 @@
 - Each montage remembers its own choice. Opening another file shows every row again.
 - The Channels button is smaller where room is tight, and at some widths it is under Display settings. At ordinary text size this happens with nothing chosen only at about 330 to 350 px, and with a sensitivity or paper speed chosen at several widths from about 810 to 1100 px. With Display settings open at some widths, or with large text, the button can make the bottom bar taller. While rows are hidden there, the closed settings button carries the short count.
 - The saved Average reference fact names up to three bad channels left out of the average and counts the rest, even when their rows are hidden.
-- Signals of EDF+ and BDF+ files that claim more than 2 million samples a second are now left out, with a warning. If no signal is left, the file is not opened and the page says why. The spectrogram no longer reserves working memory for a stretch it cannot analyse.
+- Signals of EDF+ and BDF+ files that claim more than 2 million samples a second are now left out, with a warning. If no signal is left, the file is not opened and the page says why. A rate exactly at that limit opens. The spectrogram no longer reserves working memory for a stretch it cannot analyse.
 - The start card names sleep and brain wave recordings. The file button lists the formats it opens and wraps with larger text.
 - Open and Samples are easier to tap on a phone without taking space from the traces.
 

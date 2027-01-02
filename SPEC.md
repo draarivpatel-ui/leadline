@@ -192,6 +192,10 @@ whole-second label.
 | `BAD_TAL` | records that go back in time |
 | `UNREADABLE` | the browser cannot read the chosen file, gets fewer bytes than asked for, or finds another start (first 128 KB, without the record count) than when it was opened |
 
+In EDF+ and BDF+ files a signal whose written sample count and decimal record duration give strictly more
+than 2 million samples a second is left out with a warning; exactly 2 million opens. If no ordinary signal
+and no annotation signal is left, the file is not opened.
+
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
 digital range wider than the sample width, digital max below digital min (a negative gain, unless the physical limits are reversed too), signals whose digital or physical limits are equal (they have no scale and
 are left out, as in the unused `-` channels of CHB-MIT), EDF+ recording field without `Startdate`, malformed TALs.

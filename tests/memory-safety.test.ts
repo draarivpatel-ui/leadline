@@ -113,19 +113,50 @@ describe('tiny files with extreme nominal rates', () => {
     expect(host.annotations().map((a) => [a.onset, a.text, a.source])).toEqual([[0.2, 'x', 'scoring']]);
   });
 
-  it('prints a rate just above the limit without rounding it onto the limit', async () => {
-    const rec = await EdfRecording.open(synthSource({
+  it('opens a signal exactly at the rate limit in plain EDF, EDF+ and BDF+', async () => {
+    const cases = [
+      { format: 'EDF', reserved: '', annotation: false },
+      { format: 'EDF', reserved: 'EDF+C', annotation: true },
+      { format: 'BDF', reserved: 'BDF+C', annotation: true },
+    ] as const;
+    for (const c of cases) {
+      const rec = await EdfRecording.open(synthSource({
+        format: c.format,
+        reserved: c.reserved,
+        recordDuration: '0.001001',
+        signals: [eegSignal(2002, [[]]), ...(c.annotation ? [annotationSignal(['+0.2\x14\x14x\x14\x00'], c.format === 'BDF')] : [])],
+        recordCount: 1,
+        records: 1,
+      }));
+      expect(rec.header.signals[0].unusable).toBeUndefined();
+      expect(rec.signals).toHaveLength(1);
+      expect(rec.warnings).toEqual([]);
+    }
+  });
+
+  it('opens 1,400,000 samples in 0.7 seconds and marks 2,003 in 0.001001 seconds', async () => {
+    const exact = await EdfRecording.open(synthSource({
       reserved: 'EDF+C',
       recordDuration: '0.7',
       signals: [eegSignal(1_400_000, [[]]), annotationSignal(['+0.2\x14\x14x\x14\x00'])],
       recordCount: 1,
       records: 1,
     }));
-    expect(rec.header.signals[0].sampleRate).toBe(2000000.0000000002);
-    expect(rec.header.signals[0].unusable).toBe(true);
-    expect(rec.warnings).toHaveLength(1);
-    expect(rec.warnings[0]).toContain('claims 2000000.0000000002 samples a second');
-    expect(rec.warnings[0]).not.toContain('claims 2000000 samples a second');
+    expect(exact.header.signals[0].unusable).toBeUndefined();
+    expect(exact.signals).toHaveLength(1);
+    expect(exact.warnings).toEqual([]);
+
+    const above = await EdfRecording.open(synthSource({
+      reserved: 'EDF+C',
+      recordDuration: '0.001001',
+      signals: [eegSignal(2003, [[]]), annotationSignal(['+0.2\x14\x14x\x14\x00'])],
+      recordCount: 1,
+      records: 1,
+    }));
+    expect(above.header.signals[0].unusable).toBe(true);
+    expect(above.signals).toEqual([]);
+    expect(above.warnings).toHaveLength(1);
+    expect(above.warnings[0]).toContain('and is left out');
   });
 
   it('writes one shortened warning when many signals are marked', async () => {

@@ -127,6 +127,37 @@ function int(value: string, field: string): number {
   return n;
 }
 
+/** The exact decimal in a header field as coefficient * 10^exponent. The field has already passed NUMBER. */
+function decimalParts(value: string) {
+  const negative = value.startsWith('-');
+  const body = value.replace(/^[+-]/, '');
+  const sci = body.search(/[eE]/);
+  const mantissa = sci >= 0 ? body.slice(0, sci) : body;
+  const exponentText = sci >= 0 ? body.slice(sci + 1) : '0';
+  const dot = mantissa.indexOf('.');
+  const fraction = dot >= 0 ? mantissa.length - dot - 1 : 0;
+  let coefficient = BigInt(mantissa.replace('.', ''));
+  if (negative) coefficient = -coefficient;
+  return { coefficient, exponent: Number(exponentText) - fraction };
+}
+
+/** The whole number in a header decimal field, still in the exact arithmetic of the written decimal. */
+function decimalInteger(value: string): bigint {
+  const { coefficient, exponent } = decimalParts(value);
+  if (exponent >= 0) return coefficient * 10n ** BigInt(exponent);
+  const divisor = 10n ** BigInt(-exponent);
+  return coefficient / divisor;
+}
+
+/** Compare samplesPerRecord / recordDuration with the cap in the decimal arithmetic of the header, not in a rounded quotient. */
+function aboveSampleRateLimit(samplesText: string, durationText: string): boolean {
+  const duration = decimalParts(durationText);
+  const samples = decimalInteger(samplesText);
+  const cap = BigInt(MAX_SAMPLE_RATE) * duration.coefficient;
+  if (duration.exponent >= 0) return samples > cap * 10n ** BigInt(duration.exponent);
+  return samples * 10n ** BigInt(-duration.exponent) > cap;
+}
+
 const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 function parseStart(dateField: string, timeField: string, warnings: string[], recording?: EdfPlusRecording): StartDateTime {
@@ -232,7 +263,8 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const headerBytes = int(text(fixed, 184, 8), 'number of bytes in header');
   const reservedField = text(fixed, 192, 44);
   const recordCountInHeader = int(text(fixed, 236, 8), 'number of data records');
-  const recordDuration = num(text(fixed, 244, 8), 'duration of a data record');
+  const recordDurationText = text(fixed, 244, 8);
+  const recordDuration = num(recordDurationText, 'duration of a data record');
   const ns = int(text(fixed, 252, 4), 'number of signals');
 
   if (ns < 1) throw new EdfError('NO_SIGNALS', 'The header says the file has no signals.');
@@ -290,7 +322,8 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     const label = field(base.label, 16, i);
     const isAnnotation = isPlus && label === annotationLabel;
     const at = `signal ${i + 1} (${label || 'no label'})`;
-    const samplesPerRecord = int(field(base.spr, 8, i), `samples per record of ${at}`);
+    const samplesText = field(base.spr, 8, i);
+    const samplesPerRecord = int(samplesText, `samples per record of ${at}`);
     let physicalMin = 0;
     let physicalMax = 1;
     let digitalMin = 0;
@@ -366,7 +399,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   // Only a plus file can have recording gaps in which a false nominal rate becomes a huge empty grid. Marking the
   // signal keeps the other signals and the annotations readable; plain EDF and BDF have no such gaps.
   if (isPlus) {
-    rateLimited = ordinary.filter((s) => s.sampleRate > MAX_SAMPLE_RATE);
+    rateLimited = ordinary.filter((s) => recordDuration > 0 && aboveSampleRateLimit(field(base.spr, 8, s.index), recordDurationText));
     for (const s of rateLimited) s.unusable = true;
     if (rateLimited.length > 0) {
       warnings.push(highRateWarning(rateLimited));
