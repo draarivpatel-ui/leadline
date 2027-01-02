@@ -611,6 +611,7 @@ async function runChromium() {
       { timeout: 10000 },
     );
     await ready(page);
+    await page.waitForFunction(() => window.__leadline.appliedMontage() === 'average' && window.__leadline.ready, null, { timeout: 20000 });
     const racePatches = await page.evaluate(() => window.__settingsPatches);
     check(
       'Chromium: a bad mark during the Average change sends the exclusions again',

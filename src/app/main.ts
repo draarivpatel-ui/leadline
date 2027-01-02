@@ -3562,6 +3562,7 @@ document.fonts?.ready.then(() => {
   layout,
   placeChannelOpener,
   pendingAverage: () => pendingAverageChannels !== null,
+  appliedMontage: () => appliedMontageId,
   traceMetrics: () => ({ rowH, rows: visibleChannelRows.length, scroll: tracesWrap.scrollTop, canvasHeight: tracesCanvas.getBoundingClientRect().height, traceWidth: tracesWrap.clientWidth, traceHeight: tracesWrap.clientHeight, chartHeadHeight: document.querySelector('.chart-head')?.getBoundingClientRect().height ?? 0 }),
   channelOpener: () => ({ mode: channelOpenerMode, place: channelOpenerPlace, fits: channelOpenerFits, width: $<HTMLButtonElement>('channels-open').getBoundingClientRect().width, text: $('channels-count').textContent ?? '', title: $<HTMLButtonElement>('channels-open').title, last: channelOpenerLast }),
   get ready() {
