@@ -629,9 +629,13 @@ async function runChromium() {
     await page.evaluate(() => {
       const eeg = window.__leadline.eeg;
       const original = eeg.readWindow.bind(eeg);
-      eeg.readWindow = (request) => new Promise((resolve, reject) => {
-        window.__releaseHeldWindow = () => original(request).then(resolve, reject);
-      });
+      eeg.readWindow = (request) => {
+        // Hold only the first window; later reads must flow again or every file opened after this test hangs.
+        eeg.readWindow = original;
+        return new Promise((resolve, reject) => {
+          window.__releaseHeldWindow = () => original(request).then(resolve, reject);
+        });
+      };
     });
     await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
     await page.keyboard.press('b');
