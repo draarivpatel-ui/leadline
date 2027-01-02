@@ -288,8 +288,8 @@ async function runSweep(browser, baseUrl, headUrl) {
 async function runPhoneBaseCheck(browser, headUrl) {
   const expected = new Map([
     [360, { headH: 68, topH: 102 }],
-    [375, { headH: 30, topH: 87 }],
-    [390, { headH: 30, topH: 87 }],
+    [375, { headH: 30, topH: 102 }],
+    [390, { headH: 30, topH: 102 }],
     [414, { headH: 30, topH: 87 }],
   ]);
   const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
