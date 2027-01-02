@@ -71,7 +71,11 @@ async function openGenerated(page, name = 'channels.edf', buffer = constantEdf()
   await page.setInputFiles('#file-input', { name, mimeType: 'application/octet-stream', buffer });
   await ready(page);
   const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
-  await page.selectOption('#hp', '0');
+  await page.evaluate(() => {
+    const hp = document.getElementById('hp');
+    hp.value = '0';
+    hp.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   await page.waitForFunction((g) => window.__leadline.state.settingsGen > g && window.__leadline.ready, generation, { timeout: 60000 });
   await settle(page);
 }

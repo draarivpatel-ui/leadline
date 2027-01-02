@@ -2820,7 +2820,10 @@ for (const id of ['hp', 'lp', 'notch'])
   });
 $('montage').addEventListener('change', applyMontage);
 $('channels-open').addEventListener('click', openChannelPicker);
-$('channels-dialog').addEventListener('close', () => $('channels-open').setAttribute('aria-expanded', 'false'));
+$('channels-dialog').addEventListener('close', () => {
+  $('channels-open').setAttribute('aria-expanded', 'false');
+  if (S.info) $('channels-open').focus({ preventScroll: true });
+});
 $('channels-filter').addEventListener('input', renderChannelChoices);
 $('channels-all').addEventListener('click', () => setAllChannels(true));
 $('channels-none').addEventListener('click', () => setAllChannels(false));
