@@ -328,9 +328,9 @@ cursor values, scale bars and exported labels are calculated between visible nei
 
 The choice belongs to the montage where it was made. A montage not touched shows every row; returning to a touched
 montage restores that montage's own set. Opening another file forgets every set and shows every row. The page says
-the count whenever one or more rows are hidden, and the saved picture carries the same fact. Row identity is the
-derivation key, not the drawn position, so a bad mark, a row's own scale and the keyboard row stay with their signal
-when rows above are hidden or shown. Duplicate names remain distinct by their row numbers.
+the count whenever one or more rows are hidden, and the saved picture carries the same fact. A visibility choice is
+remembered by its derivation and montage row number, so duplicate names remain distinct. A bad mark, a row's own
+scale and the keyboard row stay with their signal when rows above are hidden or shown.
 
 Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
 they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls

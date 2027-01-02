@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, proof/lead-pick-1]
+    branches: [main]
   pull_request:
     branches: [main]
 
@@ -47,10 +47,3 @@ jobs:
         run: npx playwright-core install --with-deps webkit
       - name: Channel picker checks on the built app
         run: node tests/browser/channel-picker-e2e.mjs
-      - name: Keep channel picker pictures
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lead-pick-pics-${{ github.sha }}
-          path: .scratch/channel-picker/*.png
-          if-no-files-found: ignore
