@@ -377,7 +377,7 @@ async function runChromium() {
 async function runWebKit() {
   const browser = await webkit.launch({ headless: true });
   try {
-    const page = await newPage(browser, { width: 900, height: 700 });
+    const page = await newPage(browser, { width: 1440, height: 900 });
     await openGenerated(page);
     await openPicker(page);
     await setChoice(page, 0, false);
