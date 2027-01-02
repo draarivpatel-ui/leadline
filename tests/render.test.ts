@@ -83,6 +83,34 @@ it('draws a sample that has a gap on both sides', () => {
   expect(traceStrokes(scene)).toEqual([[0, 20, 1, 20], [300, 30, 301, 30], [500, 18, 600, 16]]);
 });
 
+it('cuts a tall wave at its row, but not at a chosen sensitivity', () => {
+  const rects = (fixed: boolean[] | undefined, tight?: boolean[]) => {
+    const seen: number[][] = [];
+    const ctx = new Proxy({} as CanvasRenderingContext2D, {
+      get: (_, key) => (key === 'rect' ? (...box: number[]) => seen.push(box) : () => {}),
+      set: () => true,
+    });
+    const channel = { label: 'Fp1', unit: 'uV', sampleRate: 1, kind: 'eeg' as const, mode: 'raw' as const, t0: 0, dt: 1, columns: 700, data: Float32Array.of(5, 500), skippedFilters: [], noise: 0 };
+    drawTraces(ctx, { width: 700, rowH: 40, rows: 3, groupStarts: new Set() }, {
+      start: 0, duration: 7, scales: [10, 10, 10], offsets: [0, 0, 0], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
+      channels: [channel, channel, channel], fixed, tight,
+    }, {} as Palette);
+    return seen;
+  };
+  expect(rects(undefined)[1]).toEqual([0, 28, 700, 64]);
+  expect(rects([false, true, false])).toEqual([[0, -12, 700, 64], [0, 0, 700, 120], [0, 68, 700, 64]]);
+  expect(rects([true, true, false], [true, false, true])).toEqual([[0, 0, 700, 120], [0, 0, 700, 120], [0, 80, 700, 40]]);
+});
+
+it('draws every spelling of a voltage unit negative up, and other units positive up', () => {
+  const firstY = (unit: string) => traceStrokes({
+    start: 0, duration: 7, scales: [10], offsets: [0], gain: 1, grid: 0, annotations: [], cursorX: null, startMs: 0,
+    channels: [{ label: 'Fp1', unit, sampleRate: 1, kind: 'eeg', mode: 'raw', t0: 0, dt: 1, columns: 700, data: Float32Array.of(5, 5), skippedFilters: [], noise: 0 }],
+  })[0][1];
+  for (const unit of ['uV', 'µV', 'mV', 'uv', 'microvolt', 'microVolts', 'Volts ', 'microvol', 'Millivol']) expect(firstY(unit)).toBe(30);
+  for (const unit of ['%', 'DegC', '']) expect(firstY(unit)).toBe(10);
+});
+
 it('does not join slow samples across a recording gap that rounds to zero samples', async () => {
   const slow = { label: 'SpO2', unit: '%', spr: 1, dmin: 0, dmax: 100, pmin: 0, pmax: 100, records: [[95], [90], [96], [97]] };
   const stamps = annotationSignal(['+0\x14\x14\0', '+1\x14\x14\0', '+2.4\x14\x14\0', '+3.4\x14\x14\0']);

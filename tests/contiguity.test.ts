@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { EdfRecording } from '../src/core/edf/recording';
 import { bytesSource } from '../src/core/edf/source';
+import { annotationSignal, eegSignal, synthSource } from './synth';
 
 const field = (s: string, w: number) => s.padEnd(w, ' ').slice(0, w);
 
@@ -48,6 +49,16 @@ describe('record durations rounded by the 8-character field', () => {
         const values = Array.from(r.data).filter((v) => !Number.isNaN(v));
         expect(values.slice(0, 80), `${dur} at ${gridAt}`).toEqual(Array.from(plain.data).slice(0, 80));
       }
+    }
+  });
+
+  it('treats small record-start shifts as continuous without a message', async () => {
+    for (const step of [0.003, -0.003]) {
+      const records = Array.from({ length: 10 }, () => new Array(128).fill(0));
+      const tals = annotationSignal(Array.from({ length: 10 }, (_, r) => `+${(r * (1 + step)).toFixed(7)}\x14\x14\0`));
+      const rec = await EdfRecording.open(synthSource({ reserved: 'EDF+D', recordCount: 10, records: 10, recordDuration: 1, signals: [eegSignal(128, records), tals] }));
+      expect(rec.segments.length).toBe(1);
+      expect(rec.warnings).toEqual([]);
     }
   });
 

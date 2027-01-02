@@ -330,7 +330,7 @@ The chart is flat. Depth is conveyed by color (the depth tints) and by the land 
 
 ### Shadow Vocabulary
 - **Menu** (`box-shadow: 0 10px 28px rgba(24, 34, 46, 0.16), 0 2px 6px rgba(24, 34, 46, 0.08)`): the Samples menu.
-- **Card** (`box-shadow: 0 18px 50px rgba(24, 34, 46, 0.08)`): the start card.
+- **Card** (`box-shadow: 0 18px 50px rgba(24, 34, 46, 0.08)`): the start card; the screen measurement dialog uses the same lifted card language.
 - **Sheet** (`box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18)`): the details panel as a phone bottom sheet.
 
 ### Named Rules
@@ -359,6 +359,9 @@ Quiet chart furniture, firm in ink when it is the one action that matters.
 - **Disabled:** 50% opacity.
 - **Checkbox:** native, accented in ink.
 
+### Scale readout and measurement
+Sensitivity sits inside the Gain group in the display settings, so on narrow screens it folds away with the other display settings. On laptop widths the montage yields a little more and the privacy proof uses its shorter wording, keeping the base single-row breakpoint. The exact scale readout is quiet readout type in the chart head and appears only while a fixed sensitivity or paper speed is on: sensitivity when chosen, then the window seconds; a drawn window that matches the current width and measurement also names paper speed as nominal or measured. It is information, not a chip or a panel. Measure mm opens one small water card dialog with a square ink rule, one millimetre field and the normal buttons; it has no decorative icon, helper text or clinical claim.
+
 ### Navigation
 - **Tabs:** Sounding 600 in ink-2 on pale land; the selected tab turns ink with a 2px ink underline. A count sits beside the label in readout type.
 - **Paging:** arrow buttons either side of the Sounding clock; the depth profile is itself a slider (click, drag, arrow keys).
@@ -373,7 +376,7 @@ Quiet chart furniture, firm in ink when it is the one action that matters.
 The left margin is a fixed roster per channel row: name, unit scale and live cursor value, with the scale bar at the right edge. The name and value go to 600 ink while the cursor is over the traces. Behaviour is set by The One Row Size Rule.
 
 ### Trace Field (signature)
-Water ground. Traces are 1px ink with round joins, negative up for voltage channels and positive up otherwise, clipped at 1.6 half rows (one half row for slow non EEG channels). The time grid is the visible armature and a real toggle: 1 s steps (coarsened until lines are at least 12px apart, every fifth strong) or 30 s epochs (all strong, with 5, 10 or 15 s minor lines), or off. Annotation spans are a 20px magenta tint band at the top; onsets are magenta hairlines with a sloped 12px label on a water plate. The cursor is a dashed (3 on, 3 off) ink-2 line.
+Water ground. Traces are 1px ink with round joins, negative up for voltage channels and positive up otherwise, clipped at 1.6 half rows (one half row for slow non EEG channels). At a chosen sensitivity a wave is not clipped: it runs over the rows beside it, as on paper, and ends only at the edge of the chart. The time grid is the visible armature and a real toggle: 1 s steps (coarsened until lines are at least 12px apart, every fifth strong) or 30 s epochs (all strong, with 5, 10 or 15 s minor lines), or off. Annotation spans are a 20px magenta tint band at the top; onsets are magenta hairlines with a sloped 12px label on a water plate. The cursor is a dashed (3 on, 3 off) ink-2 line.
 
 ### Depth Profile (signature)
 Land ground; each epoch is a water column from the surface down to its stage depth, one depth tint per band (W, R, then stages 1 to 4 or N1 to N3 in the file's own scheme). Depth contours are 0.5px ink at 16% where water is deeper than the line. The seabed is a stepped 1.5px ink line, 3px through REM. Unscored epochs are pale land and claim no depth. Annotation ticks are 7px magenta lines at the floor. Without stages the row becomes an annotation lane on water with tinted spans and full-height magenta ticks. The viewport bracket rides on top.

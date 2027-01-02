@@ -525,6 +525,10 @@ export class Engine {
       settlingSeconds += filterSettlingSeconds(settling, c0, scanEnd);
       const q0 = Math.min(raw.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const q1 = Math.min(raw.length, Math.ceil((scanEnd - t0) * fs - GRID_TOLERANCE));
+      if (this.rec.segments.some((segment) => Math.abs(segment.start - c0) * fs <= 1 + GRID_TOLERANCE)) {
+        quality.flatValue = Number.NaN;
+        quality.flatRun = 0;
+      }
       scanQuality(quality, row, q0, q1);
       if (now() - since > STEP_MS) await pause();
     }
@@ -867,7 +871,14 @@ function newQuality(fs: number): QualityState {
 
 /** Adds one aligned piece of a stretch to the flat and clipping counts. Runs may continue across pieces. */
 function scanQuality(q: QualityState, row: DerivedRow, from: number, to: number): void {
+  let nextBreak = 0;
+  while (nextBreak < row.breaks.length && row.breaks[nextBreak] < from) nextBreak++;
   for (let k = from; k < to; k++) {
+    while (nextBreak < row.breaks.length && row.breaks[nextBreak] === k) {
+      q.flatValue = Number.NaN;
+      q.flatRun = 0;
+      nextBreak++;
+    }
     const v = row.raw[k];
     if (Number.isNaN(v)) {
       q.flatValue = Number.NaN;

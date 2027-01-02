@@ -14,8 +14,13 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
 
 - Opens EDF, EDF+ (continuous and discontinuous), BDF and BDF+, including annotation-only EDF+ files such as a
   separately scored hypnogram, which are aligned to the recording by their start times.
-- Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. 5 s to 5 min
-  windows, gain, a 1 s or 30 s epoch grid, drag or arrow keys to scroll.
+- Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. Duration windows run
+  from 5 s to 5 min; fixed-speed windows follow width. Gain, a 1 s or 30 s epoch grid, drag or arrow keys scroll.
+- Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
+  can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
+  in the same device-pixel-ratio context. The + and - gain steps remain; the page and saved picture then name the
+  effective sensitivity. A tall wave then runs over the rows beside it, as on paper, and is not cut. Rows with ECG or EKG as a word anywhere or as a numbered lead at the start, and rows whose
+  units are missing, unknown or non-voltage, keep automatic fitting; the readout and saved picture count them.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -25,7 +30,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   cable labels are recognised through case, spaces, a leading `EEG ` and common reference suffixes. The clear
   labels are `A3` to `A32`, `C7` and up, numbered `B`, `D`, `E`, `G` and `H` labels, and numbered `F` labels outside
   the true 10-10 `F` positions. Five clear labels, or four from `C7` up, are needed before the ambiguous `C1` to `C6`
-  are read as cable names, so a cap with a `C7` and a `C8` between electrode names and a `B1`, `D1`, `E1`, `E2` set of auxiliary channels do not trigger the rule. A file
+  are read as cable names, so neither a cap with a `C7` and a `C8` between electrode names nor a `B1`, `D1`, `E1`, `E2` set
+  of auxiliary channels triggers the rule on its own. A file
   containing nothing but `C1` to `C6` cannot be told from a true 10-10 file. Lettered cap files, including
   64-channel files such as `A1` to `B32`, receive no average reference; Leadline does not map those labels to
   positions.
@@ -63,7 +69,8 @@ Open a file with **Open** or drop it on the page. To add a hypnogram, select the
 `*-Hypnogram.edf` together.
 
 **Save picture** writes a PNG of the open view at twice the screen size: the traces with their scales and clock
-axis, the hypnogram, the spectrogram and the display settings. The file name and the patient fields stay out of it.
+axis, the hypnogram, the spectrogram and the display settings. Settled fixed scale wording says nominal or measured at
+capture, because printing or resizing the PNG changes its physical size. The file name and the patient fields stay out of it.
 The marks you see are in it, so read them before you share the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
@@ -117,11 +124,12 @@ sh scripts/golden/run.sh                       # reference values from pyEDFlib,
 npx vitest run                                 # all unit tests
 node tests/browser/run-harness.mjs             # 10 checks in Chrome
 npm run build && node tests/browser/app-e2e.mjs   # more than 80 checks on the built app
+node tests/browser/clinical-e2e.mjs               # pixel measurements of fixed sensitivity and paper speed
 ```
 
 The reference tools need Python 3.9 to 3.12: the pinned NumPy has no ready builds for newer versions.
 Without the downloaded files, `LEADLINE_ALLOW_MISSING_DATA=1 npx vitest run` runs the tests that need none of them.
-The last two commands need Google Chrome installed, and each includes a speed check that a slow machine can fail.
+The last three commands need Google Chrome installed. The built-app check includes performance checks that a slow machine can fail.
 
 Measured on an Apple silicon Mac: a 30 s window of 64 channels with all three filters takes about 13 ms in the
 engine and about 26 to 33 ms from request to drawn frame in Chrome.
@@ -134,7 +142,14 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - The BioSemi Status channel is decoded only when its layout is certainly BioSemi; otherwise it remains drawn as
   a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
+- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest channel,
+  or 1e-7 s if that is larger, gives no message and does not count as a gap. The limit is checked at each record.
+  Where records overlap, the later one is shown. Small shifts in one direction still add up along the file: where
+  late starts add up to a whole sample, one sample stays blank, and filters and band power stop and start again there.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
+- Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
+  change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device
+  pixel ratio. This is display scaling, not clinical measurement accuracy.
 
 ## Disclaimer
 

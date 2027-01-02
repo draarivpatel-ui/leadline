@@ -263,3 +263,67 @@ describe('rows with few samples a second', () => {
     expect(c.data.slice(5).every(Number.isNaN)).toBe(true);
   });
 });
+
+describe('duplicate electrode montages', () => {
+  const lead = (label: string, value: number, extra: Partial<{ unit: string; spr: number }> = {}) => ({
+    label,
+    unit: 'uV',
+    pmin: -100,
+    pmax: 100,
+    dmin: -100,
+    dmax: 100,
+    spr: extra.spr ?? 128,
+    records: [new Array(extra.spr ?? 128).fill(value)],
+    ...extra,
+  });
+
+  it('the fitting duplicate gives the same bipolar and average values as before', async () => {
+    const open = async (extra: boolean) => {
+      const signals = [lead('Fp1-LE', 7, { unit: 'microvol' }), lead('Fp1-REF', 40), lead('F7-REF', 5), lead('C3-REF', 15)];
+      if (extra) signals.push(lead('P3-REF', 60));
+      const e = await Engine.open(synthSource({ signals, recordCount: 1, records: 1 }));
+      e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 } });
+      return e;
+    };
+    for (const [extra, average] of [
+      [false, [20, -15, -5]],
+      [true, [10, -25, -15, 30]],
+    ] as const) {
+      const e = await open(extra);
+      e.setSettings({ montage: 'bipolar' });
+      const bipolar = (await e.readWindow({ start: 0, duration: 1, width: 128 })).channels;
+      expect(bipolar[0].label).toBe('Fp1-F7');
+      expect(bipolar[0].data[0]).toBeCloseTo(35, 6);
+      e.setSettings({ montage: 'average' });
+      const rows = (await e.readWindow({ start: 0, duration: 1, width: 128 })).channels;
+      expect(rows.map((c) => c.data[0])).toEqual(expect.arrayContaining(average.map((v) => expect.closeTo(v, 6))));
+      expect(rows.length).toBe(average.length);
+      expect(e.info().montages.find((m) => m.id === 'average')?.note).toContain('Fp1-LE');
+    }
+  });
+
+  it('the first old-style duplicate keeps the v0.1.10 second-amplifier values', async () => {
+    const signals = [
+      lead('Fp1-REF', 40, { spr: 64 }),
+      lead('F7-REF', 5, { spr: 256 }),
+      lead('C3-REF', 15, { spr: 256 }),
+      lead('P3-REF', 60, { spr: 256 }),
+      lead('Fp1-REF', 7, { spr: 256 }),
+    ];
+    const e = await Engine.open(synthSource({ signals, recordCount: 1, records: 1 }));
+    e.setSettings({ filters: { highpass: 0, lowpass: 0, notch: 0 }, montage: 'bipolar' });
+    const bipolar = (await e.readWindow({ start: 0, duration: 1, width: 128 })).channels;
+    expect(bipolar.length).toBe(1);
+    expect(bipolar[0].label).toBe('C3-P3');
+    expect(bipolar[0].data[0]).toBeCloseTo(-45, 6);
+    e.setSettings({ montage: 'average' });
+    const rows = (await e.readWindow({ start: 0, duration: 1, width: 128 })).channels;
+    expect(rows.map((c) => c.data[0])).toEqual(expect.arrayContaining([
+      expect.closeTo(-21.6667, 3),
+      expect.closeTo(-11.6667, 3),
+      expect.closeTo(33.3333, 3),
+    ]));
+    expect(rows.length).toBe(3);
+    expect(e.info().montages.find((m) => m.id === 'average')?.note).toContain('5 (Fp1-REF)');
+  });
+});

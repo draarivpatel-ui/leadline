@@ -164,6 +164,15 @@ function parseStart(dateField: string, timeField: string, warnings: string[], re
   return { year, month, day, hour, minute, second };
 }
 
+function float32Spacing(x: number): number {
+  const v = Math.abs(Math.fround(x));
+  if (!Number.isFinite(v) || v === 0) return 0;
+  if (v < 2 ** -126) return 2 ** -149;
+  const exponent = Math.floor(Math.log2(v));
+  const binade = v === 2 ** exponent ? exponent - 1 : exponent;
+  return 2 ** (binade - 23);
+}
+
 function subfields(raw: string, count: number): string[] {
   const parts = raw.split(' ').filter((p) => p.length > 0);
   const head = parts.slice(0, count - 1);
@@ -245,6 +254,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   const unscaled: { name: string; problem: string }[] = [];
   const reversed: string[] = [];
   const bothReversed: string[] = [];
+  const unrepresentable: string[] = [];
   let byteOffset = 0;
   for (let i = 0; i < ns; i++) {
     const label = field(base.label, 16, i);
@@ -274,6 +284,16 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
     if (samplesPerRecord < 0) throw new EdfError('BAD_SIGNAL', `${at} has a negative number of samples per record.`);
     const bitValue = isAnnotation || noScale ? 1 : (physicalMax - physicalMin) / (digitalMax - digitalMin);
     if (!isAnnotation && !Number.isFinite(bitValue)) throw new EdfError('BAD_FIELD', `The physical range of ${at} is too wide to convert.`);
+    const offset = isAnnotation || noScale ? 0 : physicalMax / bitValue - digitalMax;
+    if (!isAnnotation && !noScale) {
+      const atMin = bitValue * (offset + digitalMin);
+      const atMax = bitValue * (offset + digitalMax);
+      const largest = Math.max(Math.abs(atMin), Math.abs(atMax));
+      const spacing = float32Spacing(largest);
+      const beyond = !Number.isFinite(Math.fround(atMin)) || !Number.isFinite(Math.fround(atMax));
+      const underflow = largest > 0 && Math.fround(atMin) === 0 && Math.fround(atMax) === 0;
+      if (beyond || underflow || (Math.abs(bitValue) > 0 && spacing > 0 && Math.abs(bitValue) < spacing / 2)) unrepresentable.push(`${i + 1} (${label || 'no label'})`);
+    }
     signals.push({
       index: i,
       label,
@@ -290,7 +310,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
       ...(noScale ? { unusable: true } : {}),
       sampleRate: recordDuration > 0 ? samplesPerRecord / recordDuration : 0,
       bitValue,
-      offset: isAnnotation || noScale ? 0 : physicalMax / bitValue - digitalMax,
+      offset,
       byteOffset,
     });
     byteOffset += samplesPerRecord * bytesPerSample;
@@ -309,6 +329,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   // The two pairs of limits still give one straight line, so the values are clear: a gain below 0.
   if (reversed.length > 0) warnings.push(`The digital maximum is below the minimum for: ${reversed.join(', ')}. The values follow these limits, with a negative gain.`);
   if (bothReversed.length > 0) warnings.push(`The digital and the physical maximum are below their minimum for: ${bothReversed.join(', ')}. The values follow these limits.`);
+  if (unrepresentable.length > 0) warnings.push(`The calibration of these channels is outside the range or precision of the 32 bit values used for display: ${unrepresentable.join(', ')}.`);
 
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
   // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.

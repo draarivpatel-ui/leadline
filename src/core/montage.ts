@@ -55,14 +55,33 @@ const ALIAS: Record<string, string> = { T7: 'T3', T8: 'T4', P7: 'T5', P8: 'T6' }
  * disagree about which rows are EEG-like.
  */
 export function isEegLike(c: { unit: string; sampleRate: number }): boolean {
-  return /v$|volts?$/i.test(c.unit.trim()) && c.sampleRate >= 32;
+  return isVoltage(c.unit) && c.sampleRate >= 32;
+}
+
+/**
+ * Whether a unit is a voltage, also when it is written as a word such as microvolt. An EDF or BDF header has room for
+ * eight characters, so microvolt and millivolt arrive as "microvol" and "millivol".
+ */
+export function isVoltage(unit: string): boolean {
+  return /v$|volts?$|^(micro|milli)vol$/i.test(unit.trim());
+}
+
+/** A heart lead at the start of a label, after the same TUH "EEG " prefix stripping as filtering. Digits number the lead; letters make another word. */
+export function heartChannelLabel(label: string): boolean {
+  return /^(ECG|EKG)(?![A-Za-z])/i.test(label.trim().replace(/^EEG\s+/i, ''));
+}
+
+/** The scale-only heart exception: ECG or EKG as a word anywhere, plus the numbered-at-start leads filtering knows. */
+export function heartScaleLabel(label: string): boolean {
+  return /(?:^|[^A-Za-z0-9])(?:ECG|EKG)(?![A-Za-z0-9])/i.test(label.trim()) || heartChannelLabel(label);
 }
 
 /**
  * EDF+ standard-text signal types (edftexts.html 1.2) and common polysomnography labels that are not EEG. Matched
- * as a whole word at the start of the label, so electrode names such as "POz" or BioSemi "A1" never match.
+ * as a whole word at the start of the label, so electrode names such as "POz" or BioSemi "A1" never match. Heart
+ * leads use the exported filtering rule above. Display scaling has its own wider exception, so later heart words do not change filtering.
  */
-const NOT_EEG = /^(ECG|EKG|EMG|Resp|Temp|Event|SaO2|SpO2|Pleth|Light|Sound|Snore|Pos|Position|Flow|Airflow|Pres|Pressure|Thor|Thorax|Abdo|Abdomen|Chin|Leg|HR|Pulse|Status|Trigger|Marker|ERG|MEG|MCG|Body|Effort)(?![A-Za-z])/i;
+const NOT_EEG = /^(EMG|Resp|Temp|Event|SaO2|SpO2|Pleth|Light|Sound|Snore|Pos|Position|Flow|Airflow|Pres|Pressure|Thor|Thorax|Abdo|Abdomen|Chin|Leg|HR|Pulse|Status|Trigger|Marker|ERG|MEG|MCG|Body|Effort)(?![A-Za-z])/i;
 /** EOG by word, or the AASM eye electrodes E1 and E2 on an ear or mastoid reference ("E1-M2"). Bare E1 is EGI EEG. */
 const EOG = /^(EOG|LOC|ROC)(?![A-Za-z])/i;
 
@@ -74,7 +93,7 @@ function isEyeElectrode({ stem, reference }: ReturnType<typeof splitLabelReferen
 export function channelKind(label: string, unit: string, sampleRate: number): ChannelKind {
   if (!isEegLike({ unit, sampleRate })) return 'other';
   const l = label.trim().replace(/^EEG\s+/i, ''); // TUH-style "EEG EKG1-REF", "EEG LOC-REF"
-  if (NOT_EEG.test(l) || SLEEP_ONLY.test(l)) return 'other';
+  if (heartChannelLabel(label) || NOT_EEG.test(l) || SLEEP_ONLY.test(l)) return 'other';
   if (EOG.test(l) || isEyeElectrode(splitLabelReference(label))) return 'eog';
   return 'eeg';
 }
@@ -176,11 +195,25 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   const lettered = cableLabels.size >= 5 || [...cableLabels].filter((label) => label.startsWith('C')).length >= 4;
 
   // Scalp electrodes, each with the reference its label names. Only EEG-like signals take part.
-  const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
+  const candidates = new Map<string, { s: SignalHeader; spelling: string; reference: string }[]>();
   for (const s of ordinary) {
     const p = parseElectrode(s.label);
-    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s) && !byElectrode.has(p.electrode)) byElectrode.set(p.electrode, { s, spelling: p.spelling, reference: p.reference });
+    if (p && !(lettered && /^[A-H]\d+$/i.test(p.spelling)) && isEegLike(s)) {
+      const hit = { s, spelling: p.spelling, reference: p.reference };
+      candidates.set(p.electrode, [...(candidates.get(p.electrode) ?? []), hit]);
+    }
   }
+  const oldUnit = (unit: string) => /V$/i.test(unit.trim());
+  const byElectrode = new Map<string, { s: SignalHeader; spelling: string; reference: string }>();
+  const duplicateLeads: { s: SignalHeader }[] = [];
+  for (const [electrode, list] of candidates) {
+    const best = list.find((hit) => oldUnit(hit.s.unit)) ?? list[0];
+    byElectrode.set(electrode, best);
+    if (!EAR.test(electrode)) for (const hit of list) if (hit !== best) duplicateLeads.push(hit);
+  }
+  const duplicateNote = duplicateLeads.length
+    ? `${duplicateLeads.length === 1 ? 'One duplicate electrode lead is' : `${duplicateLeads.length} duplicate electrode leads are`} left out of derived montages: ${duplicateLeads.map((v) => `${v.s.index + 1} (${v.s.label || 'no label'})`).join(', ')}.`
+    : '';
   const references = [...new Set([...byElectrode.entries()].filter(([e]) => !EAR.test(e)).map(([, v]) => v.reference))].sort();
   const mixed = references.length > 1 ? `Mixed references (${references.join(', ')})` : '';
 
@@ -203,6 +236,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   if (bipolar.length === 0 && crossed === 0) bipolarNotes.push(`Needs 10-20 scalp electrodes recorded against a common reference.${cable}`);
   else if (bipolar.length < DOUBLE_BANANA.length) bipolarNotes.push(`${bipolar.length} of ${DOUBLE_BANANA.length} pairs have both electrodes on one reference.`);
   if (crossed) bipolarNotes.push(`${mixed}: ${crossed} ${crossed === 1 ? 'pair is' : 'pairs are'} left out because ${crossed === 1 ? 'its electrodes use' : 'their electrodes use'} different references.`);
+  if (duplicateNote) bipolarNotes.push(duplicateNote);
   const bipolarMontage: Montage = {
     id: 'bipolar',
     name: 'Bipolar (double banana)',
@@ -221,6 +255,11 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
   const best = [...groups.values()].sort((a, b) => b.length - a.length)[0] ?? [];
   const ok = best.length >= 3;
   const left = [...byElectrode.entries()].filter(([e]) => !EAR.test(e)).length - best.length;
+  const averageBase = !ok
+    ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
+    : mixed && left > 0
+      ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
+      : '';
   const average: Montage = {
     id: 'average',
     name: 'Average reference',
@@ -230,11 +269,7 @@ export function buildMontages(signals: SignalHeader[]): Montage[] {
           .sort((a, b) => a.s.index - b.s.index)
           .map((v) => ({ label: `${v.spelling}-Avg`, plus: v.s.index, minus: 'average' as const, unit: v.s.unit, sampleRate: v.s.sampleRate, kind: 'eeg' as const }))
       : [],
-    note: !ok
-      ? `Needs at least 3 scalp electrodes recorded against a common reference.${cable}${mixed ? ` ${mixed}.` : ''}`
-      : mixed && left > 0
-        ? `${mixed}: the average is built from the ${best.length} electrodes on ${best[0].reference === 'REF' ? 'the common reference' : best[0].reference}; ${left} other ${left === 1 ? 'electrode is' : 'electrodes are'} left out.`
-        : undefined,
+    note: [averageBase, duplicateNote].filter(Boolean).join(' ') || undefined,
   };
   return [referential, bipolarMontage, average];
 }

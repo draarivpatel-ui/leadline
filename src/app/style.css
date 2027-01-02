@@ -324,6 +324,111 @@ input {
   color: var(--ink);
 }
 
+.gain-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#sensitivity {
+  width: 7.2rem;
+}
+
+.proof-short {
+  display: none;
+}
+
+.scale-box {
+  flex: 1 1 180px;
+  min-width: 150px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.scale-line {
+  flex: 1 1 180px;
+  min-width: 0;
+  font: 400 var(--t-xs) / 1.25 var(--face-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+}
+
+.scale-measure {
+  height: 30px;
+  padding: 0 8px;
+  flex: none;
+}
+
+.measure-dialog {
+  width: min(430px, calc(100vw - 32px));
+  padding: 0;
+  border: 1px solid var(--grid-strong);
+  border-radius: 10px;
+  background: var(--water);
+  color: var(--ink);
+  box-shadow: 0 18px 50px rgba(24, 34, 46, 0.14);
+}
+
+.measure-dialog::backdrop {
+  background: rgba(24, 34, 46, 0.18);
+}
+
+.measure-dialog form {
+  display: grid;
+  gap: 16px;
+  padding: 28px;
+}
+
+.measure-dialog h2 {
+  margin: 0;
+  font: 600 var(--t-xl) / 1.15 var(--face-chart);
+}
+
+.measure-rule {
+  padding: 10px 0;
+  border-block: 1px solid var(--grid);
+}
+
+#measure-line {
+  display: block;
+  width: 50mm;
+  height: 2px;
+  background: var(--ink);
+}
+
+.measure-field {
+  gap: 8px;
+}
+
+.measure-field input {
+  width: 9rem;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--land-rule);
+  border-radius: 5px;
+  background: var(--water);
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.measure-error {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 5px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-size: var(--t-sm);
+}
+
+.measure-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .bar-settings-toggle {
   display: none;
 }
@@ -1005,6 +1110,7 @@ body.has-file .before-file {
 
 .chart-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 16px;
   padding-left: 12px;
@@ -1151,7 +1257,7 @@ body.has-file .before-file {
   }
 }
 
-@media (min-width: 1181px) and (max-width: 1310px) {
+@media (min-width: 1181px) and (max-width: 1400px) {
   .bar {
     gap: 6px;
     padding: 8px;
@@ -1160,6 +1266,26 @@ body.has-file .before-file {
     gap: 4px;
     margin-left: 2px;
     padding-left: 6px;
+  }
+}
+
+/* The single laptop row keeps every control visible. The montage gives way a
+   little more, and the privacy proof keeps its meaning in fewer words. */
+@media (min-width: 1181px) and (max-width: 1400px) {
+  .field:has(> #montage) {
+    min-width: 96px;
+  }
+  .local {
+    max-width: 14ch;
+  }
+  .proof-long {
+    display: none;
+  }
+  .proof-short {
+    display: inline;
+  }
+  .controls .field select {
+    padding: 0 24px 0 6px;
   }
 }
 
@@ -1282,8 +1408,15 @@ body.has-file .before-file {
     display: none;
   }
   .chart-head {
+    row-gap: 4px;
     gap: 8px;
     padding-left: 8px;
+  }
+  .scale-box {
+    flex-basis: 100%;
+    flex-wrap: nowrap;
+    order: 2;
+    min-height: 24px;
   }
   .menu-list {
     min-width: min(300px, calc(100vw - 24px));

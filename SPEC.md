@@ -66,7 +66,7 @@ samples are 2 bytes, BDF samples 3 bytes, both little endian two's complement (B
 ### Start date and year
 
 EDF+ item 2: two-digit years use 1985 as the clipping year (85..99 are 1985..1999, 00..84 are 2000..2084). When
-an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, its four-digit year wins (item 4). Times are local
+an EDF+ recording field starts with `Startdate dd-MMM-yyyy`, that date wins (item 4). Times are local
 wall-clock time of the recording site with no time zone, so the engine keeps them zone-less.
 
 A date with day or month `00` (left by tools that remove the date) counts as unknown: the file opens with a warning, and
@@ -189,11 +189,13 @@ All filters are zero phase (forward and backward), because a viewer must not shi
 Which channels are filtered. The display filters are for EEG, so each derivation has a kind
 (`src/core/montage.ts`, `channelKind`), and the chain is chosen by rate and kind:
 - `other`, drawn exactly as recorded: a unit that is not a voltage (degC, %, bpm, Boolean, empty; the test is
-  `/v$|volts?$/i`, so uV, uv, UV, µV and volt words such as microvolt are voltages),
+  `/v$|volts?$|^(micro|milli)vol$/i`, so uV, uv, UV, µV and volt words such as uVolt are voltages, also microvolt
+  and millivolt, of which the eight characters of the header field keep `microvol` and `millivol`),
   a rate below 32 Hz, or a label that starts with a non-EEG EDF+ standard-text type or common PSG name as a whole
   word (ECG, EKG, EMG, Resp, Temp, Event, SaO2, SpO2, Pleth, Status and others), after a leading `EEG ` is
   stripped (TUH `EEG EKG1-REF` is `other`). `skippedFilters` then holds
-  `all filters (not an EEG channel)`. The page uses the same voltage and rate rule for its scaling.
+  `all filters (not an EEG channel)`. Filtering uses this voltage, rate and label rule. Fixed sensitivity uses its
+  own wider heart exception and also requires a convertible voltage unit.
 - `eog` (labels starting EOG, LOC or ROC, or the AASM `E1` or `E2` on an M1, M2, A1 or A2 reference, such as
   `E1-M2`; bare `E1` stays EEG): the same chain, but a high-pass above 0.3 Hz is lowered to 0.3 Hz, the
   AASM EOG setting, so slow eye movements survive; `skippedFilters` says so (`high-pass 1 Hz (EOG keeps 0.3 Hz)`).
@@ -206,7 +208,7 @@ Defaults on the page: a sleep recording opens at 0.3 to 35 Hz, other EEG at
 slow waves). A recording is sleep (`isSleepRecording`) when it has scored stages, or an EOG row together with a
 signal only a sleep study records (chin, submental or leg EMG, airflow, oximetry, breathing effort, snoring). An
 eye channel alone is not enough: routine clinical EEG often carries EOG, LOC or ROC, and bare `EMG` and `Resp` rows
-too (TUH `EMG-REF`, `EEG RESP1-REF`), so none of those counts. Kinds and this rule come from labels only. The EEG sample rate is not used.
+too (TUH `EMG-REF`, `EEG RESP1-REF`), so none of those counts. Kinds come from label, unit and rate as above; this rule looks only at the kinds and the labels.
 Once the user picks a filter, later files keep it.
 
 Each request takes the montage and filter chains once, before its first read, so a settings change while a window
@@ -254,6 +256,19 @@ returned instead.
 Unless a sample lies exactly on an edge, a window also gets the sample before its start and the one after its end, so the line of a 1 Hz row reaches both edges.
 A sample with a gap on both sides is drawn as a dot.
 
+Display scale. By default rows are autoscaled in their own stored unit and the free gain control multiplies that
+fit. A fixed sensitivity instead uses the ratio k = (px/mm * microvolts per channel unit) / sensitivity pixels per
+channel unit before gain, so row height cancels and uV, mV, V and their recognised words draw at the same physical
+scale. Rows with ECG or EKG as a word anywhere, numbered heart leads at the start (after one leading EEG prefix),
+and rows with empty, unknown or non-voltage units receive no µV/mm scaling and keep automatic fitting. In
+sensitivity mode the readout and figure facts count these fitted rows. A sensitivity choice is exact at gain 1; if
+the user then changes gain, the interface and figure facts name sensitivity divided by gain. Fixed paper speed sets
+window seconds = trace width / (px/mm * mm/s), so resizing changes the time shown rather than the speed. While a
+replacement is read, the page and picture omit speed rather than attribute it to a stretched old window. Screen
+millimetres are the CSS nominal 96/25.4 px until a ruler measurement in the same device-pixel-ratio context replaces
+them. They are display geometry, not a clinical accuracy claim. The saved PNG is scaled image data; settled facts say
+nominal or measured at capture, which remains true after print scaling.
+
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
 as 10*log10. `nfft` is the next power of two at or above `nperseg` (radix-2 FFT). Long ranges are computed in
@@ -281,9 +296,9 @@ absent when either side has no power, with no significance or diagnostic claim. 
 changes at all in the recording, its power is 0 also after filtering, and share and B/A are absent. The worker runs one comparison
 at a time; a newer comparison or another file stops the one before.
 
-Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/N/N1/N2/N3` or `Movement time`. R&K stage 4
+Hypnogram: from annotations whose text is `Sleep stage W/1/2/3/4/R/?/M/N/N1/N2/N3` or `Movement time` (`M` is movement time, too). R&K stage 4
 is kept as its own stage (N4) rather than merged into N3, so nothing is reinterpreted. A stage without a duration
-lasts until the next stage annotation.
+lasts until the next stage annotation, and the last one lasts 30 s.
 
 ## 7. Verification
 
