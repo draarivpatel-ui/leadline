@@ -166,9 +166,10 @@ async function prepareBuild(browser, url, scenario) {
 
 
 function sweepTsv(rows) {
-  const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener'];
+  const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener\tfits\tinnerBase\tfull\tcompact\ttopTry'];
   for (const r of rows) {
-    tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base'].join('\t'));
+    const last = r.opener?.last ?? {};
+    tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base', r.opener?.fits ?? '', last.baseHeadH ?? '', last.fullH ?? '', last.bottomCompactH ?? '', last.topH ?? ''].join('\t'));
   }
   return `${tsv.join('\n')}\n`;
 }
