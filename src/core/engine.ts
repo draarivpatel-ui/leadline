@@ -637,12 +637,11 @@ export class Engine {
       // Like readTime, stop at the first sample at or after the exclusive end.
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
-      if (count === 0) break;
       prepared ??= segments({ fs, nperseg, noverlap, fmax });
       const { freqs: wanted, density } = prepared;
-      // Only now: a tile of nothing has no frequencies either.
       freqs = wanted;
       nfreq = freqs.length;
+      if (count === 0) break;
       let gap = 0;
       for (let k = 0; k < count; k++) {
         times.push(t0 + i0 / fs + (k * step + nperseg / 2) / fs);

@@ -182,6 +182,10 @@ function subfields(raw: string, count: number): string[] {
   return [...head, parts.slice(count - 1).join(' ')];
 }
 
+function highRateWarning(s: SignalHeader): string {
+  return `Signal ${s.index + 1} (${s.label || 'no label'}) claims ${String(s.sampleRate)} samples a second. This viewer reads at most ${MAX_SAMPLE_RATE} samples a second, so the record duration in the header is probably wrong. It is left out. Export the file again from the recording software.`;
+}
+
 /** Reads and validates the header. Throws EdfError on anything that would make the data unreadable. */
 export async function parseHeader(source: ByteSource, options: ParseOptions = {}): Promise<EdfHeader> {
   const warnings: string[] = [];
@@ -333,14 +337,21 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   if (bothReversed.length > 0) warnings.push(`The digital and the physical maximum are below their minimum for: ${bothReversed.join(', ')}. The values follow these limits.`);
   if (unrepresentable.length > 0) warnings.push(`The calibration of these channels is outside the range or precision of the 32 bit values used for display: ${unrepresentable.join(', ')}.`);
 
+  const ordinary = signals.filter(isOrdinary);
+  // Only a plus file can have recording gaps in which a false nominal rate becomes a huge empty grid. Marking the
+  // signal keeps the other signals and the annotations readable; plain EDF and BDF have no such gaps.
+  if (isPlus) {
+    const tooFast = ordinary.filter((s) => s.sampleRate > MAX_SAMPLE_RATE);
+    for (const s of tooFast) {
+      s.unusable = true;
+      warnings.push(highRateWarning(s));
+    }
+    if (tooFast.length > 0 && !signals.some(isOrdinary) && !signals.some((s) => s.isAnnotation)) {
+      throw new EdfError('BAD_SIGNAL', highRateWarning(tooFast[0]));
+    }
+  }
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
   // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.
-  const ordinary = signals.filter(isOrdinary);
-  const tooFast = ordinary.find((s) => s.sampleRate > MAX_SAMPLE_RATE);
-  if (tooFast) {
-    const rate = Number(tooFast.sampleRate.toPrecision(6));
-    throw new EdfError('BAD_SIGNAL', `Signal ${tooFast.index + 1} (${tooFast.label || 'no label'}) has a nominal sample rate of ${rate} Hz, above the ${MAX_SAMPLE_RATE} Hz safety limit of this viewer.`);
-  }
   if (recordDuration === 0 && discontinuous && signals.some((s) => s.isAnnotation) && ordinary.length > 0 && ordinary.every((s) => s.samplesPerRecord === 1)) {
     for (const s of ordinary) s.unusable = true;
     warnings.push(`The records of this file have no duration, so only its annotations are read, not its signals: ${ordinary.map((s) => `${s.index + 1} (${s.label || 'no label'})`).join(', ')}.`);

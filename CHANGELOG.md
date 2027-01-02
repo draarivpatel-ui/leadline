@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Files with a nominal sample rate above 2 million Hz are refused before their first window. Spectrogram and power setup no longer reserve window or FFT memory before a complete segment exists.
+- In EDF+ and BDF+ files, signals claiming more than 2 million samples a second are marked unreadable with a warning instead of hiding the other signals and annotations. Spectrogram and power setup no longer reserve window or FFT memory before a complete segment exists.
 
 ## 0.1.16
 
