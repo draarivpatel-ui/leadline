@@ -180,6 +180,31 @@ try {
     const menuContext = await browser.newContext({ viewport: { width: 320, height: 640 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
     const menuPage = await menuContext.newPage();
     await menuPage.goto('http://127.0.0.1:5193/', { waitUntil: 'domcontentloaded' });
+    await menuPage.evaluate(() => document.fonts.ready);
+    const heading = menuPage.getByRole('heading', { name: 'Open a sleep or brain wave recording', exact: true });
+    const choose = menuPage.getByRole('button', { name: 'Choose EDF, EDF+ or BDF files', exact: true });
+    check('the start card names the recording and the picker names the formats',
+      await heading.isVisible() && await choose.isVisible() && (await menuPage.innerText('#local-proof')).includes('on this device'));
+    const fits = (oneLine) => menuPage.locator('#choose-files').evaluate((button, single) => {
+      const card = button.closest('.start-inner').getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(button.querySelector('span'));
+      const lines = [...range.getClientRects()];
+      const start = button.closest('#start');
+      return box.left >= card.left && box.right <= card.right && start.scrollWidth === start.clientWidth &&
+        (single ? lines.length === 1 : lines.length > 1) &&
+        lines.every((r) => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom);
+    }, oneLine);
+    check('320 px file picker label fits one line', await fits(true));
+    const coversTap = (buttons) => buttons.map((button) => {
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const top = Math.round(box.top + box.height / 2) - 22;
+      return [top, top + 43].every((y) => button.contains(document.elementFromPoint(x, y)));
+    });
+    const buttons = await menuPage.locator('.bar-file .btn').evaluateAll(coversTap);
+    check('Open and Samples accept taps across 44 px', buttons.length === 2 && buttons.every(Boolean), JSON.stringify(buttons));
     await menuPage.locator('#samples-btn').click();
     const menu = await menuPage.evaluate(() => {
       const el = document.querySelector('#samples-menu .menu-list');
@@ -192,6 +217,16 @@ try {
       };
     });
     check('320 px sample menu stays inside the page', menu.left >= -0.5 && menu.right <= menu.inner + 0.5 && menu.scroll <= menu.inner + 1, JSON.stringify(menu));
+    const choices = await menuPage.getByRole('menuitem').evaluateAll(coversTap);
+    check('both Sample choices accept taps across 44 px', choices.length === 2 && choices.every(Boolean), JSON.stringify(choices));
+    await menuPage.keyboard.press('Escape');
+    const cdp = await menuContext.newCDPSession(menuPage);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await settle(menuPage);
+    check('320 px file picker wraps inside its button at 200 percent text', await fits(false));
+    await menuPage.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(1) });
+    await menuPage.locator('#start-error').waitFor({ state: 'visible' });
+    check('a failed open keeps the start heading and file chooser', await heading.isVisible() && await choose.isVisible());
     await menuContext.close();
   }
 

@@ -9,7 +9,7 @@
 ## What it does
 
 Leadline is a viewer for EEG and sleep recordings in EDF, EDF+ and BDF that runs entirely in the browser. The file is
-read on your computer by a Web Worker and is never uploaded. A lead line is the weighted line sailors dropped to take
+read on your device by a Web Worker and is never uploaded. A lead line is the weighted line sailors dropped to take
 a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep as a depth chart.
 
 - Opens EDF, EDF+ (continuous and discontinuous), BDF and BDF+, including annotation-only EDF+ files such as a
