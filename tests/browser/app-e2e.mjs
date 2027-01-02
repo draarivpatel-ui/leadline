@@ -244,6 +244,19 @@ try {
   });
   check(`page to drawn frame under ${FRAME_LIMIT} ms median (7 ch, 30 s, filtered)`, pan.median < FRAME_LIMIT, `median ${pan.median.toFixed(1)} ms, p90 ${pan.p90.toFixed(1)}, worst ${pan.worst.toFixed(1)}`);
 
+  // A full page after fine steps still covers the end of the window on screen.
+  await page.evaluate(() => window.__leadline.goTo(0));
+  await ready(page);
+  await page.locator('#traces-wrap').click({ position: { x: 300, y: 100 } });
+  const pagePath = [await page.evaluate(() => window.__leadline.state.start)];
+  for (const key of ['Shift+ArrowRight', 'Shift+ArrowRight', 'Shift+ArrowRight', 'ArrowRight']) {
+    await page.keyboard.press(key);
+    await ready(page);
+    await settle(page);
+    pagePath.push(await page.evaluate(() => window.__leadline.state.start));
+  }
+  check('a full page after fine epoch steps skips no signal', pagePath.join(',') === '0,6,12,18,30', pagePath.join(' -> '));
+
   // Keyboard paging.
   const before = await page.evaluate(() => window.__leadline.state.start);
   await page.locator('#traces-wrap').click({ position: { x: 300, y: 100 } });

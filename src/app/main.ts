@@ -15,7 +15,7 @@ import { depthLabels, drawDepth, drawSpectrogram, drawTraces, readPalette, sizeC
 import { formatFileSize } from './size';
 import { chooseTickStep } from './ticks';
 import { clockTimeAt, fmtDuration, hms } from './time';
-import { displayedView, markInView } from './view';
+import { displayedView, markInView, pageStart } from './view';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -3039,7 +3039,8 @@ function snapped(t: number) {
 
 function page(dir: number, fraction = 1) {
   const t = S.start + dir * S.span * fraction;
-  goTo(fraction === 1 ? snapped(t) : t);
+  if (fraction !== 1) return goTo(t);
+  goTo(pageStart(S.start, S.span, dir, S.grid === 30 ? 30 : 0, S.info?.duration ?? 0));
 }
 
 /* ---------------- toasts and busy ---------------- */

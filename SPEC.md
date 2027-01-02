@@ -127,6 +127,8 @@ of the next, so marks never run backwards when the correction is taken back. The
 times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
 the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
 With the 30 s grid and a window of whole 30 s intervals, page turns and overview jumps snap to multiples of 30 s of signal time.
+A full forward page uses the latest multiple that does not start after the end of the window on screen, and a full
+backward page uses the earliest multiple that does not end before its start. The result is still clamped to the file.
 When the file clock drifts, a sleep stage can begin a little inside a page.
 
 ### BioSemi Status triggers
