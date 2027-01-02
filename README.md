@@ -16,12 +16,13 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   separately scored hypnogram, which are aligned to the recording by their start times.
 - Draws every channel with min/max decimation, so a one-sample spike stays visible at any zoom. Duration windows run
   from 5 s to 5 min; fixed-speed windows follow width. Gain, a 1 s or 30 s epoch grid, drag or arrow keys scroll.
-- The **Channels** button in the bottom bar shows every row of the current montage with a checkbox, a filter, All and
-  None. With text in the filter those buttons act on the listed rows only. Hidden rows are left out of the drawing
-  only: the file, average reference, spectrogram, Power, scales, annotations and bad marks are unchanged. The choice
-  belongs to its montage; a montage not touched shows every row, and another file shows every row. While rows are
-  hidden the button and saved picture say `12 of 64 shown` (with the real counts). Fewer rows share the trace height,
-  as a file with fewer signals does.
+- The **Channels** button shows every row of the current montage with a checkbox, a filter, All and None. With text
+  in the filter those buttons act on the listed rows only. Hidden rows are left out of the drawing only: the file,
+  average reference, spectrogram, Power, scales, annotations and bad marks are unchanged. The choice belongs to its
+  montage; a montage not touched shows every row, and another file shows every row. While rows are hidden the button
+  and saved picture say `12 of 64 shown` (with the real counts). Where the full words would take trace room the button
+  becomes a small rows button with `12/64` while rows are hidden, and at very large text it can sit beside Montage in
+  the display settings instead. Fewer rows share the trace height, as a file with fewer signals does.
 - Fixed clinical-style display scales: voltage rows can use 3, 5, 7, 10, 15, 20, 30 or 50 µV/mm and the window
   can use 10, 15, 30 or 60 mm/s. These are CSS screen millimetres, nominal until the screen is measured with a ruler
   in the same device-pixel-ratio context. The + and - gain steps remain; the page and saved picture then name the

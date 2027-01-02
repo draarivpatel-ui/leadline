@@ -314,13 +314,19 @@ in that run prints it instead; if no row in the run can print it, the facts line
 row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
 a short channel name never does.
 
-Channel visibility. The bottom bar has a Channels button beside Save picture. Its dialog lists every row of the
-current montage in order with a checkbox, a row number and the channel name. The list is made whole and scrolls. A
+Channel visibility. A Channels button beside Save picture opens a dialog listing every row of the
+current montage in order with a checkbox, a row number and the channel name. Where the full button would add a line
+it becomes a compact rows button. While rows are hidden that compact button shows a count such as `11/64`; its
+accessible name and title always use the full words. The spectrogram choice gives up width first, down to about
+4.5 rem with an ellipsis. If the compact button would still add a line under large text, it sits beside Montage in
+the display settings instead. In every case hiding or showing rows does not make the bottom or top bar higher or the
+trace field lower. The list is made whole and scrolls. A
 filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
 listed rows only, and with no filter that is every row. While a filter is typed the buttons say how many listed rows
 they will show or hide. The filter is empty every time the dialog opens. The count is shown as `12 of 64 shown`
-(with the real counts). When every row is hidden the trace field and the saved picture say `0 of 64 channels are
-shown. Choose Channels to show rows.` (with the real total, or `channel is` for one).
+(with the real counts). In the compact button only the short form `11/64` is visible. When every row is hidden
+the trace field and the saved picture say `0 of 64 channels are shown. Choose Channels to show rows.` (with the real
+total, or `channel is` for one).
 
 Hidden rows are view membership only. They are not removed from the recording, montage, window result, average
 reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or
@@ -380,7 +386,8 @@ after every usable channel was bad leaves the picker empty until the user choose
 In an average-reference montage, a bad mark changes the mean behind the reference. The row is not removed and
 its position, scroll position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
 reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change; fixed sensitivities, each row's own plus or minus gain and the scroll position stay, and a mark in a view without an average changes no scale. The File panel says that bad channels are left out, and says when one
-good channel or none is left. Exported facts also say how many good channels remain.
+good channel or none is left. Exported facts also say how many good channels remain and name the bad rows left out,
+whether those rows are shown or hidden.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
