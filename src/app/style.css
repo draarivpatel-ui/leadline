@@ -1510,11 +1510,6 @@ body.text-enlarged .power-db {
   scrollbar-width: thin;
 }
 
-.traces,
-.labels {
-  overflow-anchor: none;
-}
-
 [hidden] {
   display: none !important;
 }
