@@ -56,6 +56,8 @@ interface State {
   badChannels: Set<string>;
   /** Electrode or signal identity keys marked bad for this open file. */
   badElectrodes: Set<string>;
+  /** Hidden derivation keys by montage id for this open file. */
+  hiddenChannels: Map<string, Set<string>>;
   scales: number[];
   offsets: number[];
   tight: boolean[];
@@ -103,6 +105,7 @@ const S: State = {
   channelGain: new Map(),
   badChannels: new Set(),
   badElectrodes: new Set(),
+  hiddenChannels: new Map(),
   scales: [],
   offsets: [],
   tight: [],
@@ -307,6 +310,8 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   S.channelGain.clear();
   S.badChannels.clear();
   S.badElectrodes.clear();
+  S.hiddenChannels.clear();
+  resetChannelPicker();
   updateResetRows();
   updateBadNotes();
   // A missing face can use the chart's fallback font without losing the recording.
@@ -332,6 +337,9 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   }
   S.channels = await eeg.channels();
   refreshChannelKeys();
+  activeChannelRow = 0;
+  refreshVisibleChannels();
+  renderChannelChoices();
   cancelChannelGestures();
   clearRowAnnouncement();
   S.annotations = await eeg.annotations();
@@ -446,6 +454,7 @@ async function applyFilters(redraw = true) {
 async function applyMontage() {
   cancelChannelGestures();
   clearRowAnnouncement();
+  const activeKey = channelKeyAt(activeChannelRow);
   const id = $<HTMLSelectElement>('montage').value as 'referential' | 'bipolar' | 'average';
   invalidatePower();
   settingsChanged();
@@ -457,6 +466,10 @@ async function applyMontage() {
   }
   S.channels = await eeg.channels();
   refreshChannelKeys();
+  const nextActive = activeKey ? channelKeys.indexOf(activeKey) : -1;
+  activeChannelRow = nextActive >= 0 ? nextActive : Math.min(activeChannelRow, Math.max(0, S.channels.length - 1));
+  refreshVisibleChannels();
+  renderChannelChoices();
   cancelChannelGestures();
   clearRowAnnouncement();
   updateResetRows();
@@ -663,6 +676,141 @@ function channelGainAt(index: number): number {
   if (!S.channelGain.size) return 1;
   const key = channelKeyAt(index);
   return (key ? S.channelGain.get(key) : undefined) ?? 1;
+}
+
+type MontageId = 'referential' | 'bipolar' | 'average';
+function currentMontageId(): MontageId {
+  const value = $<HTMLSelectElement>('montage').value;
+  return value === 'bipolar' || value === 'average' ? value : 'referential';
+}
+
+function hiddenChannelKeys(create = false): Set<string> {
+  const id = currentMontageId();
+  let hidden = S.hiddenChannels.get(id);
+  if (!hidden && create) {
+    hidden = new Set();
+    S.hiddenChannels.set(id, hidden);
+  }
+  return hidden ?? new Set();
+}
+
+function channelVisibilityKeyAt(index: number): string | null {
+  const key = channelKeyAt(index);
+  return key ? `${index + 1}:${key}` : null;
+}
+
+function isChannelHidden(index: number): boolean {
+  const key = channelVisibilityKeyAt(index);
+  return !!key && hiddenChannelKeys().has(key);
+}
+
+let visibleChannelRows: number[] = [];
+function refreshVisibleChannels() {
+  const hidden = hiddenChannelKeys();
+  visibleChannelRows = S.channels.flatMap((_c, i) => {
+    const key = channelVisibilityKeyAt(i);
+    return key && hidden.has(key) ? [] : [i];
+  });
+  updateChannelCounts();
+}
+
+function channelPosition(index: number): number {
+  return visibleChannelRows.indexOf(index);
+}
+
+function rowElementForChannel(index: number): HTMLElement | null {
+  return channelRowElements().find((row) => rowIndex(row) === index) ?? null;
+}
+
+function updateChannelCounts() {
+  const total = S.channels.length;
+  const shown = visibleChannelRows.length;
+  const hidden = total - shown;
+  const button = $<HTMLButtonElement>('channels-open');
+  const count = $('channels-count');
+  button.disabled = !S.info;
+  count.hidden = hidden === 0;
+  count.textContent = hidden ? `${shown} of ${total} shown` : '';
+  button.setAttribute('aria-label', hidden ? `Channels, ${shown} of ${total} shown` : 'Channels');
+  $('channels-shown').textContent = `${shown} of ${total} shown`;
+  const note = $('channels-note');
+  note.hidden = hidden === 0 || shown === 0;
+  note.textContent = hidden && shown ? `${shown} of ${total} shown` : '';
+  $('channels-empty').hidden = shown !== 0;
+}
+
+function channelChoiceText(c: Derivation, index: number) {
+  return `${index + 1}. ${shown(c.label) || `signal ${index + 1}`}`;
+}
+
+function renderChannelChoices() {
+  const list = $('channels-list');
+  const query = $<HTMLInputElement>('channels-filter').value.trim().toLowerCase();
+  const fragment = document.createDocumentFragment();
+  S.channels.forEach((c, i) => {
+    const text = channelChoiceText(c, i);
+    const choice = document.createElement('label');
+    choice.className = 'channel-choice';
+    choice.dataset.index = String(i);
+    choice.hidden = !!query && !text.toLowerCase().includes(query);
+    choice.title = `${c.label}, ${fmtRate(c.sampleRate)}${c.unit ? `, ${unitOf(c.unit)}` : ''}`;
+    const input = document.createElement('input');
+    input.type = 'checkbox';
+    input.checked = !isChannelHidden(i);
+    input.addEventListener('change', () => setChannelShown(i, input.checked));
+    const name = document.createElement('span');
+    name.textContent = text;
+    choice.append(input, name);
+    fragment.append(choice);
+  });
+  list.replaceChildren(fragment);
+  updateChannelCounts();
+}
+
+function resetChannelPicker() {
+  const dialog = $<HTMLDialogElement>('channels-dialog');
+  if (dialog.open) dialog.close();
+  $<HTMLInputElement>('channels-filter').value = '';
+  $('channels-list').replaceChildren();
+  updateChannelCounts();
+}
+
+function openChannelPicker() {
+  renderChannelChoices();
+  $<HTMLDialogElement>('channels-dialog').showModal();
+  const filter = $<HTMLInputElement>('channels-filter');
+  filter.focus();
+  filter.select();
+}
+
+function setChannelShown(index: number, shownNow: boolean) {
+  const key = channelVisibilityKeyAt(index);
+  if (!key) return;
+  const hidden = hiddenChannelKeys(true);
+  const wasHidden = hidden.has(key);
+  if (shownNow === !wasHidden) {
+    updateChannelCounts();
+    return;
+  }
+  if (shownNow) hidden.delete(key);
+  else hidden.add(key);
+  refreshVisibleChannels();
+  layout();
+  const c = S.channels[index];
+  announceRowChange(`${shown(c.label) || `signal ${index + 1}`} ${shownNow ? 'shown' : 'hidden'}.`);
+}
+
+function setAllChannels(shownNow: boolean) {
+  const hidden = hiddenChannelKeys(true);
+  if (shownNow) hidden.clear();
+  else for (let i = 0; i < channelKeys.length; i++) {
+    const key = channelVisibilityKeyAt(i);
+    if (key) hidden.add(key);
+  }
+  refreshVisibleChannels();
+  renderChannelChoices();
+  layout();
+  announceRowChange(shownNow ? 'All channels shown.' : 'No channels shown.');
 }
 
 function signalLabel(index: number): string {
@@ -997,7 +1145,7 @@ function layout() {
   labels.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-enlarged', textScale > 1.01);
   document.body.classList.toggle('text-facts-stack', textScale > 1.5);
-  const n = Math.max(1, S.channels.length);
+  const n = Math.max(1, visibleChannelRows.length);
   const avail = tracesWrap.clientHeight;
   const natural = Math.floor(avail / n);
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
@@ -1008,8 +1156,10 @@ function layout() {
 
 function groupStarts(): Set<number> {
   const set = new Set<number>();
-  S.channels.forEach((c, i) => {
-    if (i > 0 && c.group && c.group !== S.channels[i - 1].group) set.add(i);
+  visibleChannelRows.forEach((index, position) => {
+    const previous = position > 0 ? S.channels[visibleChannelRows[position - 1]] : undefined;
+    const c = S.channels[index];
+    if (previous && c.group && c.group !== previous.group) set.add(position);
   });
   return set;
 }
@@ -1044,18 +1194,21 @@ function channelRowElements(): HTMLElement[] {
 }
 
 function setActiveChannelRow(index: number, focus = false) {
-  if (!S.channels.length) return;
-  activeChannelRow = Math.max(0, Math.min(index, S.channels.length - 1));
+  if (!visibleChannelRows.length) return;
+  const position = channelPosition(index);
+  if (position < 0) return;
+  activeChannelRow = index;
   const rows = channelRowElements();
-  rows.forEach((row, i) => {
-    row.tabIndex = i === activeChannelRow ? 0 : -1;
+  rows.forEach((row) => {
+    row.tabIndex = rowIndex(row) === activeChannelRow ? 0 : -1;
   });
-  if (focus) rows[activeChannelRow]?.focus({ preventScroll: true });
+  if (focus) rowElementForChannel(activeChannelRow)?.focus({ preventScroll: true });
 }
 
 function ensureChannelRowVisible(index: number) {
-  if (!S.channels.length) return;
-  const top = index * rowH;
+  const position = channelPosition(index);
+  if (position < 0) return;
+  const top = position * rowH;
   const bottom = top + rowH;
   const visible = tracesWrap.getBoundingClientRect().height;
   let next = tracesWrap.scrollTop;
@@ -1068,7 +1221,12 @@ function ensureChannelRowVisible(index: number) {
 
 function positionRowTools() {
   if (rowToolsIndex === null) return;
-  const rowTop = rowToolsIndex * rowH - tracesWrap.scrollTop;
+  const position = channelPosition(rowToolsIndex);
+  if (position < 0) {
+    rowTools.classList.remove('show');
+    return;
+  }
+  const rowTop = position * rowH - tracesWrap.scrollTop;
   const rowBottom = rowTop + rowH;
   const traceBox = tracesWrap.getBoundingClientRect();
   const viewerBox = viewer.getBoundingClientRect();
@@ -1092,7 +1250,7 @@ function queueHideRowTools() {
   rowToolsHideTimer = window.setTimeout(() => {
     const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const activeRow = active?.closest('.row-label') ?? null;
-    const activeIndex = activeRow ? channelRowElements().indexOf(activeRow as HTMLElement) : -1;
+    const activeIndex = activeRow ? rowIndex(activeRow as HTMLElement) : -1;
     const focusInTools = !!active && rowTools.contains(active);
     const focusVisible = activeIndex === rowToolsIndex && lastInput !== 'mouse';
     if (pointedChannelRow !== rowToolsIndex && !rowToolsPointed && !focusVisible && !focusInTools) hideRowTools();
@@ -1118,7 +1276,7 @@ function showRowTools(index: number) {
       e.stopPropagation();
       run();
       // Keyboard focus stays on the row after a mouse or touch action, so the next key is never lost.
-      channelRowElements()[index]?.focus({ preventScroll: true });
+      rowElementForChannel(index)?.focus({ preventScroll: true });
       showRowTools(index);
     });
     return b;
@@ -1198,7 +1356,9 @@ labels.addEventListener('keydown', (e) => {
   if (!row) return;
   const i = rowIndex(row);
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    const next = Math.max(0, Math.min(i + (e.key === 'ArrowDown' ? 1 : -1), S.channels.length - 1));
+    const position = channelPosition(i);
+    const next = visibleChannelRows[Math.max(0, Math.min(position + (e.key === 'ArrowDown' ? 1 : -1), visibleChannelRows.length - 1))];
+    if (next === undefined) return;
     setActiveChannelRow(next, true);
     showRowTools(next);
   } else if (e.key === '+' || e.key === '=') {
@@ -1267,7 +1427,7 @@ const endScaleDrag = (e: PointerEvent) => {
     if (e.type === 'pointerup' && !tap.moved) {
       setActiveChannelRow(tap.index);
       suppressChannelFocusScroll = true;
-      channelRowElements()[tap.index]?.focus({ preventScroll: true });
+      rowElementForChannel(tap.index)?.focus({ preventScroll: true });
       suppressChannelFocusScroll = false;
       showRowTools(tap.index);
     }
@@ -1280,20 +1440,22 @@ labels.addEventListener('lostpointercapture', endScaleDrag);
 function renderLabels() {
   const active = typeof HTMLElement !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const activeRow = active?.closest('.row-label') ?? null;
-  const rowsBefore = channelRowElements();
-  const focusedIndex = activeRow ? rowsBefore.indexOf(activeRow as HTMLElement) : -1;
-  if (focusedIndex >= 0) activeChannelRow = focusedIndex;
-  activeChannelRow = S.channels.length ? Math.min(activeChannelRow, S.channels.length - 1) : 0;
+  const focusedChannel = activeRow ? rowIndex(activeRow as HTMLElement) : -1;
+  if (focusedChannel >= 0) activeChannelRow = focusedChannel;
+  if (visibleChannelRows.length && channelPosition(activeChannelRow) < 0) {
+    activeChannelRow = visibleChannelRows.find((index) => index > activeChannelRow) ?? visibleChannelRows[visibleChannelRows.length - 1];
+  }
   const openToolsIndex = rowToolsOpen ? rowToolsIndex : null;
   hideRowTools();
   labelRows.innerHTML = '';
-  labelRows.style.height = `${S.channels.length * rowH}px`;
+  labelRows.style.height = `${visibleChannelRows.length * rowH}px`;
   const starts = groupStarts();
   const fragment = document.createDocumentFragment();
-  S.channels.forEach((c, i) => {
+  visibleChannelRows.forEach((i, position) => {
+    const c = S.channels[i];
     const el = document.createElement('div');
-    el.className = `row-label${starts.has(i) ? ' group-start' : ''}${rowH >= 40 ? ' tall' : ''}`;
-    el.style.top = `${i * rowH}px`;
+    el.className = `row-label${starts.has(position) ? ' group-start' : ''}${rowH >= 40 ? ' tall' : ''}`;
+    el.style.top = `${position * rowH}px`;
     el.style.height = `${rowH}px`;
     el.tabIndex = i === activeChannelRow ? 0 : -1;
     el.dataset.index = String(i);
@@ -1318,15 +1480,15 @@ function renderLabels() {
     fragment.append(el);
   });
   labelRows.append(fragment);
-  if (focusedIndex >= 0) {
+  if (focusedChannel >= 0 && channelPosition(focusedChannel) >= 0) {
     suppressChannelFocusScroll = true;
     restoringChannelFocus = true;
-    channelRowElements()[focusedIndex]?.focus({ preventScroll: true });
+    rowElementForChannel(focusedChannel)?.focus({ preventScroll: true });
     restoringChannelFocus = false;
     suppressChannelFocusScroll = false;
     if (openToolsIndex === null) hideRowTools();
   }
-  if (openToolsIndex !== null && openToolsIndex < S.channels.length) showRowTools(openToolsIndex);
+  if (openToolsIndex !== null && channelPosition(openToolsIndex) >= 0) showRowTools(openToolsIndex);
   syncLabelScroll();
 }
 
@@ -1393,7 +1555,8 @@ function updateLabelValues() {
   const rows = labels.querySelectorAll<HTMLElement>('.row-label');
   const win = S.win;
   const view = displayedView(S);
-  rows.forEach((row, i) => {
+  rows.forEach((row, position) => {
+    const i = rowIndex(row);
     const el = row.querySelector<HTMLElement>('.val')!;
     const sc = row.querySelector<HTMLElement>('.scale')!;
     const c = win?.channels[i];
@@ -1418,9 +1581,10 @@ function updateLabelValues() {
       // Short rows have one value slot: it names the bar's scale on the first row of each run that shares one.
       // When that row cannot print the scale, the next row in the same run takes over.
       // A row with its own gain names its own scale when it fits; a long name may ellipsize to keep that number visible.
-      const prev = win?.channels[i - 1];
-      const prevScale = prev ? displayedBarScale(S.scales[i - 1] || 1, S.gain, channelGainAt(i - 1)) : Number.NaN;
-      const prevValue = i > 0 ? rows[i - 1].querySelector<HTMLElement>('.val') : null;
+      const prevIndex = position > 0 ? rowIndex(rows[position - 1]) : -1;
+      const prev = prevIndex >= 0 ? win?.channels[prevIndex] : undefined;
+      const prevScale = prev && prevIndex >= 0 ? displayedBarScale(S.scales[prevIndex] || 1, S.gain, channelGainAt(prevIndex)) : Number.NaN;
+      const prevValue = position > 0 ? rows[position - 1].querySelector<HTMLElement>('.val') : null;
       const first = !prev || unitKey(prev.unit) !== unitKey(c.unit) || prevScale !== shownScale || !!prevValue?.hidden;
       el.textContent = row.classList.contains('tall') || (!first && rowGain === 1) ? '' : scaleText;
       row.classList.remove('hot');
@@ -1505,19 +1669,20 @@ function uniformRows(length: number) {
 function currentTraceScene() {
   const win = S.win;
   if (!win || !S.info) return null;
+  const rows = visibleChannelRows.filter((index) => index < win.channels.length);
   const noRowChanges = !S.channelGain.size && !S.badChannels.size && !S.badElectrodes.size;
-  if (noRowChanges) uniformRows(win.channels.length);
+  if (noRowChanges) uniformRows(rows.length);
   return {
     start: win.start,
     duration: win.duration,
-    channels: win.channels,
-    scales: S.scales,
-    offsets: S.offsets,
+    channels: rows.map((index) => win.channels[index]),
+    scales: rows.map((index) => S.scales[index]),
+    offsets: rows.map((index) => S.offsets[index]),
     gain: S.gain,
-    channelGain: noRowChanges ? uniformGainRows : win.channels.map((_, i) => channelGainAt(i)),
-    bad: noRowChanges ? uniformBadRows : win.channels.map((_, i) => isBadAt(i)),
-    tight: S.tight,
-    fixed: win.channels.map((c) => Number.isFinite(fixedScaleFor(c))),
+    channelGain: noRowChanges ? uniformGainRows : rows.map((index) => channelGainAt(index)),
+    bad: noRowChanges ? uniformBadRows : rows.map((index) => isBadAt(index)),
+    tight: rows.map((index) => S.tight[index]),
+    fixed: rows.map((index) => Number.isFinite(fixedScaleFor(win.channels[index]))),
     grid: S.grid,
     annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
     cursorX: S.cursorX,
@@ -1526,15 +1691,14 @@ function currentTraceScene() {
 }
 
 function traceLayout(width: number) {
-  return { width, rowH, rows: Math.max(1, S.channels.length), groupStarts: groupStarts() };
+  return { width, rowH, rows: visibleChannelRows.length, groupStarts: groupStarts() };
 }
 
 function draw() {
   if (!S.info) return;
   const w = tracesWrap.clientWidth;
-  const n = Math.max(1, S.channels.length);
   applySensitivityScales();
-  const ctx = sizeCanvas(tracesCanvas, w, n * rowH);
+  const ctx = sizeCanvas(tracesCanvas, w, visibleChannelRows.length * rowH);
   drawTraces(ctx, traceLayout(w), currentTraceScene(), P);
   drawChart();
   updateLabelValues();
@@ -1617,7 +1781,8 @@ function hiddenScaleBarTexts() {
   };
   const needed = new Map<string, string>();
   const printed = new Set<string>();
-  rows.forEach((row, i) => {
+  rows.forEach((row) => {
+    const i = rowIndex(row);
     const c = S.channels[i];
     if (!c) return;
     const rowRect = row.getBoundingClientRect();
@@ -1641,6 +1806,7 @@ function figureFacts() {
   const facts = [...S.winFacts];
   const clock = S.info?.warnings.find((w) => w.startsWith(CLOCK_WARNING));
   if (clock) facts.push({ label: 'Clock', value: clock });
+  if (visibleChannelRows.length !== S.channels.length) facts.push({ label: 'Channels', value: `${visibleChannelRows.length} of ${S.channels.length} shown` });
   if (S.sensitivity) {
     facts.push({ label: 'Sensitivity', value: `${effectiveSensitivityText()} at capture${fittedRowsText()}` });
     if (S.gain !== 1) facts.push({ label: 'Gain', value: gainText() });
@@ -2652,6 +2818,10 @@ for (const id of ['hp', 'lp', 'notch'])
     applyFilters();
   });
 $('montage').addEventListener('change', applyMontage);
+$('channels-open').addEventListener('click', openChannelPicker);
+$('channels-filter').addEventListener('input', renderChannelChoices);
+$('channels-all').addEventListener('click', () => setAllChannels(true));
+$('channels-none').addEventListener('click', () => setAllChannels(false));
 $('span').addEventListener('change', () => {
   useWindowChoice();
   S.rescale = true;
@@ -2851,7 +3021,7 @@ labels.addEventListener('scroll', () => {
 document.addEventListener('keydown', (e) => {
   if (!S.info || e.ctrlKey || e.metaKey || e.altKey) return;
   const t = e.target as HTMLElement;
-  if (t.matches('input, select, textarea') || t.closest('[role="menu"]')) return;
+  if (t.matches('input, select, textarea') || t.closest('[role="menu"]') || t.closest('dialog[open]')) return;
   const step = e.shiftKey ? 0.2 : 1;
   if (e.key === 'ArrowRight' || e.key === 'PageDown') {
     page(1, step);
@@ -2977,6 +3147,8 @@ document.fonts?.ready.then(() => {
   openSample,
   goTo,
   makeFigure: currentFigure,
+  traceScene: currentTraceScene,
+  visibleRows: () => [...visibleChannelRows],
   get ready() {
     return !!S.win && served === wanted && !inflight && opening === 0;
   },

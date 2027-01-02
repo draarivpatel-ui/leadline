@@ -61,9 +61,12 @@
         <svg class="ic" aria-hidden="true"><use href="#i-sliders" /></svg>
       </button>
       <form class="controls" id="controls" aria-label="Display settings">
-        <label class="field"><span>Montage</span>
-          <select id="montage" disabled></select>
-        </label>
+        <div class="field montage-field"><span id="montage-label">Montage</span>
+          <div class="montage-controls">
+            <select id="montage" aria-labelledby="montage-label" disabled></select>
+            <button class="btn channels-open" type="button" id="channels-open" aria-haspopup="dialog" disabled><span>Channels</span><span class="channels-open-count" id="channels-count" hidden></span></button>
+          </div>
+        </div>
         <label class="field"><span>High-pass</span>
           <select id="hp"><option value="0">Off</option><option value="0.1">0.1 Hz</option><option value="0.3">0.3 Hz</option><option value="0.5">0.5 Hz</option><option value="1" selected>1 Hz</option><option value="5">5 Hz</option></select>
         </label>
@@ -115,6 +118,8 @@
         <div class="labels" id="labels" role="group" aria-label="Channels" tabindex="-1"></div>
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
+          <p class="channels-note" id="channels-note" role="status" hidden></p>
+          <p class="channels-empty" id="channels-empty" role="status" hidden>No channels are shown. Choose Channels to show rows.</p>
         </div>
         <div class="busy" id="busy" hidden>Reading</div>
         <div class="sr-only" id="row-live" role="status" aria-live="polite"></div>
@@ -198,6 +203,23 @@
         <div class="timeline" id="timeline" aria-hidden="true"></div>
       </div>
     </footer>
+    <dialog class="channels-dialog" id="channels-dialog" aria-labelledby="channels-title">
+      <form method="dialog" class="channels-form">
+        <div class="channels-head">
+          <h2 id="channels-title">Channels</h2>
+          <output id="channels-shown" role="status">0 of 0 shown</output>
+        </div>
+        <label class="field channels-filter"><span>Filter</span><input id="channels-filter" type="search" autocomplete="off" /></label>
+        <div class="channels-actions">
+          <button class="btn" type="button" id="channels-all">All</button>
+          <button class="btn" type="button" id="channels-none">None</button>
+        </div>
+        <div class="channels-list" id="channels-list" role="group" aria-label="Channels in this montage"></div>
+        <div class="channels-actions channels-close">
+          <button class="btn" type="submit">Close</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="measure-dialog" id="measure-dialog" aria-labelledby="measure-title">
       <form method="dialog" id="measure-form">
         <h2 id="measure-title">Measure this line with a ruler</h2>

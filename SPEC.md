@@ -313,6 +313,25 @@ in that run prints it instead; if no row in the run can print it, the facts line
 row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
 a short channel name never does.
 
+Channel visibility. The Montage field also has a Channels button. Its dialog lists every row of the current montage
+in order with a checkbox, a row number and the channel name. The list is made whole and scrolls. A filter narrows the
+list by the printed row number or name without changing the drawing; All checks every row and None clears every row.
+The count is shown as `12 of 64 shown` (with the real counts). When every row is hidden the trace field
+says `No channels are shown. Choose Channels to show rows.`
+
+Hidden rows are view membership only. They are not removed from the recording, montage, window result, average
+reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or
+file facts. Hiding and showing never asks the worker for a new window and never recomputes a measured scale. The
+trace scene receives the visible window rows in their original order, so labels and pixels still describe the same
+derivation. Fewer visible rows divide the trace height in the same way a file with fewer signals does. Group rules,
+cursor values, scale bars and exported labels are calculated between visible neighbours.
+
+The choice belongs to the montage where it was made. A montage not touched shows every row; returning to a touched
+montage restores that montage's own set. Opening another file forgets every set and shows every row. The page says
+the count whenever one or more rows are hidden, and the saved picture carries the same fact. Row identity is the
+derivation key, not the drawn position, so a bad mark, a row's own scale and the keyboard row stay with their signal
+when rows above are hidden or shown. Duplicate names remain distinct by their row numbers.
+
 Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
 they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls
 wrap before the pair does, so enlarged text does not make the top bar taller than needed or take height from the
