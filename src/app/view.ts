@@ -18,7 +18,8 @@ export function pageStart(start: number, span: number, dir: number, grid: number
   const target = start + dir * span;
   let next = target;
   if (dir !== 0 && grid > 0 && span % grid === 0) {
-    next = dir > 0 ? Math.floor(target / grid) * grid : Math.ceil(target / grid) * grid;
+    // Scrolling can leave the start a hair beside a grid line. That is no page of its own.
+    next = dir > 0 ? Math.floor((target + 1e-9) / grid) * grid : Math.ceil((target - 1e-9) / grid) * grid;
   }
   return Math.min(Math.max(0, duration - span), Math.max(0, next));
 }

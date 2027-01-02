@@ -140,10 +140,10 @@ range, bit 21 speed bit 3, bit 22 battery low, and bit 23 ActiveTwo Mk2. They ar
 
 Recognition is deliberately narrow because decoding changes the meaning of a signal. Leadline decodes only a
 24-bit BDF whose plain reserved field is `24BIT` (a `BDF+C` or `BDF+D` field already proves the plus variant), whose
-last non-annotation signal in the file is exactly `Status` and can be drawn, whose digital range is the full signed
-24-bit range -8388608 to 8388607, and whose sample rate is positive. A signal left out for its rate still counts in
-the position and uniqueness tests. Any other spelling, position, range or format leaves the channel as a plain
-signal; nothing is decoded and nothing is claimed.
+last signal is exactly `Status` and can be drawn, whose digital range is the full signed 24-bit range -8388608 to
+8388607, and whose sample rate is positive. Annotation signals and unused inputs with equal limits do not count in the
+position and uniqueness tests; a signal left out for its rate does. Any other spelling, position, range or format
+leaves the channel as a plain signal; nothing is decoded and nothing is claimed.
 
 The decoder reads the Status bytes in file order, independent of physical scaling, and compares only the low 16
 bits. A mark is made at the first sample whose non-zero low-bit value differs from the previous recorded sample.

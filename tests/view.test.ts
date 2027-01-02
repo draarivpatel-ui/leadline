@@ -56,4 +56,9 @@ describe('whole-page starts', () => {
     expect(pageStart(1, 30, -1, 30, 240)).toBe(0);
     expect(pageStart(18, 30, 1, 0, 240)).toBe(48);
   });
+
+  it('moves a whole page from a start that is a rounding error beside an epoch line', () => {
+    expect(pageStart(30.000000000000004, 30, -1, 30, 240)).toBe(0);
+    expect(pageStart(29.999999999999996, 30, 1, 30, 240)).toBe(60);
+  });
 });

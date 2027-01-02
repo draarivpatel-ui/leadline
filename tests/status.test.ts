@@ -159,6 +159,21 @@ describe('BioSemi Status triggers', () => {
     }
   });
 
+  it.each(['24BIT', 'BDF+C'])('still decodes Status beside unused inputs with equal limits (%s)', async (reserved) => {
+    const status = statusSignal(4, [[HIGH_BITS, HIGH_BITS + 17, HIGH_BITS + 17, HIGH_BITS]]);
+    const flat = (label: string, patch: Partial<SynthSignal>) => ({ ...eegSignal(4), label, ...patch });
+    const rows: SynthSignal[][] = [
+      [eegSignal(4), status, flat('Unused', { pmin: 0, pmax: 0 })],
+      [eegSignal(4), status, flat('Unused', { dmin: 0, dmax: 0 })],
+      [eegSignal(4), flat('Status', { pmin: 0, pmax: 0 }), status],
+    ];
+    for (const signals of rows) {
+      const plus = reserved === 'BDF+C' ? [annotationSignal(['+0\x14\x14\0'], true)] : [];
+      const { scan } = await openScanned({ format: 'BDF', reserved, recordCount: 1, records: 1, signals: [...signals, ...plus] });
+      expect([scan.state, scan.count], signals.map((x) => x.label).join()).toEqual(['complete', 1]);
+    }
+  });
+
   it('opens before the Status scan has finished', async () => {
     const gate = gatedData(fewBytes());
     let openDone = false;
