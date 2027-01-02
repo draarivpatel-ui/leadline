@@ -343,6 +343,7 @@ input {
 .channels-open {
   height: 30px;
   flex: none;
+  justify-content: center;
 }
 
 .row-reset {
@@ -1831,7 +1832,8 @@ body.text-facts-stack .controls {
     grid-template-rows: 26px 48px 18px;
   }
   .clock {
-    min-width: 5.5rem;
+    min-width: 0;
+    flex: none;
     font-size: var(--t-sm);
   }
   .chart-head .field-inline select {
@@ -1863,8 +1865,7 @@ body.text-facts-stack .controls {
     display: none;
   }
   .chart-head {
-    row-gap: 4px;
-    gap: 8px;
+    gap: 4px 6px;
     padding-left: 8px;
   }
   .scale-box {
