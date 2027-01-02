@@ -197,6 +197,14 @@ try {
         lines.every((r) => r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom);
     }, oneLine);
     check('320 px file picker label fits one line', await fits(true));
+    const coversTap = (buttons) => buttons.map((button) => {
+      const box = button.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const top = Math.round(box.top + box.height / 2) - 22;
+      return [top, top + 43].every((y) => button.contains(document.elementFromPoint(x, y)));
+    });
+    const buttons = await menuPage.locator('.bar-file .btn').evaluateAll(coversTap);
+    check('Open and Samples accept taps across 44 px', buttons.length === 2 && buttons.every(Boolean), JSON.stringify(buttons));
     await menuPage.locator('#samples-btn').click();
     const menu = await menuPage.evaluate(() => {
       const el = document.querySelector('#samples-menu .menu-list');
@@ -209,6 +217,8 @@ try {
       };
     });
     check('320 px sample menu stays inside the page', menu.left >= -0.5 && menu.right <= menu.inner + 0.5 && menu.scroll <= menu.inner + 1, JSON.stringify(menu));
+    const choices = await menuPage.getByRole('menuitem').evaluateAll(coversTap);
+    check('both Sample choices accept taps across 44 px', choices.length === 2 && choices.every(Boolean), JSON.stringify(choices));
     await menuPage.keyboard.press('Escape');
     const cdp = await menuContext.newCDPSession(menuPage);
     await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The start card names sleep and brain wave recordings. The file button lists the formats it opens and wraps with larger text.
+- Open and Samples are easier to tap on a phone without taking space from the traces.
 
 ## 0.2.0
 
