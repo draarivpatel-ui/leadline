@@ -357,6 +357,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   $('chart').classList.toggle('no-stages', !S.hyp);
   document.title = `${info.fileName} · Leadline`;
   powerCanAutoSelect = true;
+  pendingAverageChannels = null;
   fillSpecChannels();
   renderFacts();
   renderAnnotations();
@@ -474,6 +475,7 @@ async function applyMontage() {
   S.spec = null;
   S.specImage = null;
   specReferenceDirty = false;
+  pendingAverageChannels = null;
   setTraceScroll(0);
   fillSpecChannels();
   layout();
@@ -524,6 +526,13 @@ async function pump() {
       hideUnreadable();
       announceSkipped(win, gen);
       const rebuildReferenceSpectrogram = specReferenceDirty;
+      if (pendingAverageChannels) {
+        S.channels = pendingAverageChannels;
+        pendingAverageChannels = null;
+        refreshChannelKeys();
+        renderLabels();
+        fillSpecChannels();
+      }
       draw();
       if (rebuildReferenceSpectrogram) {
         specReferenceDirty = false;
@@ -876,6 +885,8 @@ function badMarkNote(index: number): string {
 }
 
 let averageReferenceTicket = 0;
+/** New row names wait here for the window drawn with them, so a name never appears beside the old signal. */
+let pendingAverageChannels: Derivation[] | null = null;
 /** Rebuild only the visible reference first. The whole-record spectrogram follows after that picture is drawn. */
 async function applyAverageReferenceMarks() {
   const ticket = ++averageReferenceTicket;
@@ -900,10 +911,17 @@ async function applyAverageReferenceMarks() {
     return;
   }
   if (ticket !== averageReferenceTicket) return;
-  S.channels = channels;
-  refreshChannelKeys();
-  renderLabels();
-  fillSpecChannels();
+  const namesChanged = channels.length !== S.channels.length || channels.some((c, i) => c.label !== S.channels[i]?.label);
+  if (namesChanged) {
+    pendingAverageChannels = channels;
+  } else {
+    pendingAverageChannels = null;
+    S.channels = channels;
+    refreshChannelKeys();
+    renderLabels();
+    fillSpecChannels();
+    draw();
+  }
   requestWindow();
 }
 
@@ -1739,7 +1757,7 @@ function figureFacts() {
   }
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
-  if (specInFlight) facts.push({ label: 'Spectrogram:', value: 'still being read' });
+  if (specInFlight) facts.push({ label: 'Spectrogram', value: 'still being read' });
   else if (specLabel) facts.push({ label: 'Spectrogram', value: `${specLabel}${Number.isInteger(specIndex) && isBadAt(specIndex) ? ' (bad)' : ''}` });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });

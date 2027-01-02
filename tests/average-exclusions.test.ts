@@ -103,6 +103,23 @@ describe('average reference exclusions', () => {
     expect(e.channels().map((c) => c.label)).toEqual(['Fp1-Avg', 'F3-Avg', 'C3-Avg', 'P3-Avg']);
   });
 
+  it('keeps a recorded AVG suffix when every channel is excluded', async () => {
+    const e = await Engine.open(synthSource({
+      recordCount: RECORDS,
+      signals: [
+        signal('Fp1-AVG', 1000, 1),
+        signal('F3-AVG', 2000, 2),
+        signal('C3-AVG', 3000, 3),
+        signal('P3-AVG', 4000, 4),
+      ],
+    }), 'average-recorded-avg.edf');
+    e.setSettings({ montage: 'average', filters: { highpass: 0, lowpass: 0, notch: 0, order: 2, notchQ: 30 } });
+    e.setSettings({ averageExcludedSignals: [0, 1, 2, 3] });
+    expect(e.channels().map((c) => c.label)).toEqual(['Fp1-AVG', 'F3-AVG', 'C3-AVG', 'P3-AVG']);
+    const w = await e.readWindow({ start: 1, duration: 0.5, width: 100 });
+    expect(w.channels.map((c) => c.label)).toEqual(['Fp1-AVG', 'F3-AVG', 'C3-AVG', 'P3-AVG']);
+  });
+
   it.each([64, 256])('changing the exclusion list reads only the visible window in a %i channel file', async (count) => {
     const e = await openLargeAverage(count);
     const before = await measureWindows(e, [0, 30, 60]);

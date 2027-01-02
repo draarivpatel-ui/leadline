@@ -269,7 +269,8 @@ Montages:
   unit and reference (ear and mastoid electrodes excluded); needs at least 3. Signals marked bad are left out of
   that mean while their rows stay drawn against the mean of the good signals. When one good signal is left it is the
   whole mean. When every signal in the average is bad, no average is applied and the traces are the recorded signals;
-  the File panel and saved facts say so.
+  the File panel and saved facts say so. Average rows are named with `-Avg`, which is removed in that all-bad recorded
+  form unless the recorded name itself ends in `-AVG`.
 - References: the reference a label names (`C3-A2` is A2, `Fp1-REF` and a bare `Fz` are the common reference) is
   kept. A bipolar pair is built only when both electrodes share it. When a file mixes references, the montage note
   says so and names what was left out (shown on the File tab, in the montage option's title and when chosen).
