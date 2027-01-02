@@ -734,7 +734,9 @@ function updateChannelCounts() {
   const note = $('channels-note');
   note.hidden = hidden === 0 || shown === 0;
   note.textContent = hidden && shown ? `${shown} of ${total} shown` : '';
-  $('channels-empty').hidden = shown !== 0;
+  const empty = $('channels-empty');
+  empty.hidden = shown !== 0;
+  empty.textContent = shown === 0 && total ? `0 of ${total} channels are shown. Choose Channels to show rows.` : 'No channels are shown. Choose Channels to show rows.';
 }
 
 function channelChoiceText(c: Derivation, index: number) {

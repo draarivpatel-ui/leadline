@@ -317,7 +317,7 @@ Channel visibility. The Montage field also has a Channels button. Its dialog lis
 in order with a checkbox, a row number and the channel name. The list is made whole and scrolls. A filter narrows the
 list by the printed row number or name without changing the drawing; All checks every row and None clears every row.
 The count is shown as `12 of 64 shown` (with the real counts). When every row is hidden the trace field
-says `No channels are shown. Choose Channels to show rows.`
+says `0 of 64 channels are shown. Choose Channels to show rows.` (with the real total).
 
 Hidden rows are view membership only. They are not removed from the recording, montage, window result, average
 reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or

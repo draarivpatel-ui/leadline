@@ -271,10 +271,12 @@ async function runChromium() {
     const none = await sceneState(page);
     check(
       'Chromium: None gives a sentence instead of an empty chart and names zero shown',
-      none.labels.length === 0 && none.rowNames.length === 0 && !none.emptyHidden && none.empty === 'No channels are shown. Choose Channels to show rows.' && none.dialogCount === '0 of 6 shown' && none.count === '0 of 6 shown',
+      none.labels.length === 0 && none.rowNames.length === 0 && !none.emptyHidden && none.empty === '0 of 6 channels are shown. Choose Channels to show rows.' && none.dialogCount === '0 of 6 shown' && none.count === '0 of 6 shown',
       JSON.stringify(none),
     );
+    await closePicker(page);
     await page.screenshot({ path: join(out, 'channel-picker-none.png'), fullPage: false });
+    await openPicker(page);
     await page.click('#channels-all');
     await settle(page);
     const allAgain = await sceneState(page);
