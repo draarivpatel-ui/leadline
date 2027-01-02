@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, proof/lead-pick3-check-ci]
   pull_request:
     branches: [main]
 
@@ -49,3 +49,5 @@ jobs:
         run: npx playwright-core install --with-deps webkit
       - name: Channel picker checks on the built app
         run: node tests/browser/channel-picker-e2e.mjs
+      - name: Channel opener height checks on the built app
+        run: node tests/browser/channel-picker-height-sweep.mjs

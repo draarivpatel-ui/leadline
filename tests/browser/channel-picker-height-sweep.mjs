@@ -1,0 +1,266 @@
+// Width-by-width height measurements for the channel opener. Run after `npx vite build`.
+// Quick mode checks this build. Full mode can compare a base build directory with this build directory.
+import { createServer } from 'node:http';
+import { createReadStream, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { extname, join, resolve } from 'node:path';
+import { chromium } from 'playwright-core';
+
+const args = process.argv.slice(2);
+const full = args.includes('--full');
+const shots = args.includes('--shots');
+const readArg = (name, fallback) => {
+  const at = args.indexOf(name);
+  return at >= 0 && args[at + 1] ? args[at + 1] : fallback;
+};
+const headDist = resolve(readArg('--head', 'dist'));
+const baseDist = readArg('--base', '') ? resolve(readArg('--base', '')) : null;
+const out = resolve(readArg('--out', '.scratch/channel-picker-height'));
+mkdirSync(out, { recursive: true });
+
+const types = new Map([
+  ['.html', 'text/html'], ['.js', 'text/javascript'], ['.css', 'text/css'], ['.svg', 'image/svg+xml'],
+  ['.woff2', 'font/woff2'], ['.edf', 'application/octet-stream'], ['.png', 'image/png'], ['.json', 'application/json'],
+]);
+function serve(dir, port) {
+  const root = resolve(dir);
+  const server = createServer((req, res) => {
+    const url = new URL(req.url ?? '/', 'http://local');
+    const clean = decodeURIComponent(url.pathname).replace(/^\/+/, '') || 'index.html';
+    const file = resolve(root, clean);
+    if (!file.startsWith(root) || !existsSync(file)) {
+      res.writeHead(404); res.end('not found'); return;
+    }
+    res.writeHead(200, { 'content-type': types.get(extname(file)) ?? 'application/octet-stream' });
+    createReadStream(file).pipe(res);
+  });
+  return new Promise((resolveServer) => server.listen(port, '127.0.0.1', () => resolveServer(server)));
+}
+
+function ascii(text, width) {
+  const b = Buffer.alloc(width, 0x20);
+  b.write(String(text), 0, Math.min(width, Buffer.byteLength(String(text))), 'ascii');
+  return b;
+}
+function constantEdf(labels, digital, records = 2, spr = 20) {
+  const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
+  const n = labels.length;
+  const head =
+    f(0, 8) + f('channel heights', 80) + f('synthetic', 80) + '01.01.2022.00.00' + f(256 * (n + 1), 8) + f('', 44) + f(records, 8) + f(1, 8) + f(n, 4) +
+    labels.map((label) => f(label, 16)).join('') +
+    labels.map(() => f('', 80)).join('') +
+    labels.map(() => f('uV', 8)).join('') +
+    labels.map(() => f(-100, 8)).join('') +
+    labels.map(() => f(100, 8)).join('') +
+    labels.map(() => f(-32768, 8)).join('') +
+    labels.map(() => f(32767, 8)).join('') +
+    labels.map(() => f('', 80)).join('') +
+    labels.map(() => f(spr, 8)).join('') +
+    labels.map(() => f('', 32)).join('');
+  const parts = [Buffer.from(head, 'latin1')];
+  for (let r = 0; r < records; r++) {
+    for (const [index] of labels.entries()) {
+      const bytes = Buffer.alloc(2 * spr);
+      for (let k = 0; k < spr; k++) bytes.writeInt16LE(digital[index % digital.length], 2 * k);
+      parts.push(bytes);
+    }
+  }
+  return Buffer.concat(parts);
+}
+function generated(rows) {
+  const labels = Array.from({ length: rows }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`);
+  return constantEdf(labels, Array.from({ length: rows }, (_, i) => i - rows / 2));
+}
+
+const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
+async function openScenario(page, scenario) {
+  if (scenario.kind === 'sample') await page.click(`.start-samples [data-sample="${scenario.name}"]`);
+  else await page.setInputFiles('#file-input', { name: scenario.file, mimeType: 'application/octet-stream', buffer: scenario.buffer });
+  await ready(page);
+  await settle(page);
+}
+async function openPicker(page) {
+  await page.click('#channels-open');
+  await page.waitForSelector('#channels-dialog[open]');
+  await settle(page);
+}
+async function closePicker(page) {
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
+  await settle(page);
+}
+async function setHiddenMode(page, mode) {
+  if (mode === 'none') return;
+  await openPicker(page);
+  if (mode === 'all-but-one') {
+    await page.click('#channels-none');
+    await settle(page);
+  }
+  const box = page.locator('.channel-choice input').first();
+  if (mode === 'one') await box.setChecked(false);
+  else await box.setChecked(true);
+  await settle(page);
+  await closePicker(page);
+}
+async function showEveryRow(page) {
+  await openPicker(page);
+  await page.click('#channels-all');
+  await settle(page);
+  await closePicker(page);
+}
+const measure = (page) => page.evaluate(() => new Promise((resolveMeasure) => {
+  requestAnimationFrame(() => requestAnimationFrame(() => {
+    const head = document.querySelector('.chart-head').getBoundingClientRect();
+    const bar = document.querySelector('.bar').getBoundingClientRect();
+    const traces = document.getElementById('traces-wrap').getBoundingClientRect();
+    const button = document.getElementById('channels-open')?.getBoundingClientRect();
+    resolveMeasure({
+      headH: head.height,
+      topH: bar.height,
+      traceH: traces.height,
+      overflow: document.documentElement.scrollWidth - innerWidth,
+      opener: window.__leadline.channelOpener?.() ?? null,
+      button: button ? { top: button.top, bottom: button.bottom, left: button.left, right: button.right } : null,
+      traces: { top: traces.top, bottom: traces.bottom },
+    });
+  }));
+}));
+
+const scenariosFull = [
+  { id: 'sleep', kind: 'sample', name: 'sleep' },
+  { id: 'motor', kind: 'sample', name: 'motor' },
+  { id: 'long-6', kind: 'file', file: 'long-6.edf', buffer: generated(6) },
+  { id: 'long-64', kind: 'file', file: 'long-64.edf', buffer: generated(64) },
+  { id: 'long-256', kind: 'file', file: 'long-256.edf', buffer: generated(256) },
+];
+const scenariosQuick = scenariosFull.slice(2);
+const widthsFull = Array.from({ length: 113 }, (_, i) => 320 + i * 10);
+const widthsQuick = [320, 390, 760, 1024, 1440];
+const scalesFull = [1, 1.5, 2];
+const scalesQuick = [1, 2];
+const hiddenModes = ['nothing', 'one', 'all-but-one'];
+
+async function prepareBuild(browser, url, scenario) {
+  const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(url, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => document.fonts.ready);
+  await openScenario(page, scenario);
+  return { context, page };
+}
+
+async function runSweep(browser, baseUrl, headUrl) {
+  const scenarios = full ? scenariosFull : scenariosQuick;
+  const widths = full ? widthsFull : widthsQuick;
+  const scales = full ? scalesFull : scalesQuick;
+  const rows = [];
+  const failures = [];
+  for (const scenario of scenarios) {
+    const headBuild = await prepareBuild(browser, headUrl, scenario);
+    const baseBuild = baseUrl ? await prepareBuild(browser, baseUrl, scenario) : null;
+    for (const sensitivity of [false, true]) {
+      for (const scale of scales) {
+        for (const page of [headBuild.page, baseBuild?.page].filter(Boolean)) {
+          await page.setViewportSize({ width: 1440, height: 800 });
+          await page.selectOption('#sensitivity', sensitivity ? '10' : '');
+          await page.evaluate((n) => { document.documentElement.style.fontSize = `${16 * n}px`; }, scale);
+          await settle(page);
+        }
+        const baseByWidth = new Map();
+        for (const hiddenMode of hiddenModes) {
+          if (!baseUrl && hiddenMode !== 'nothing') {
+            // Quick mode still exercises the real picker states, but has no base build to compare.
+          }
+          if (hiddenMode === 'nothing') await showEveryRow(headBuild.page);
+          else await setHiddenMode(headBuild.page, hiddenMode === 'one' ? 'one' : 'all-but-one');
+          if (baseBuild && hiddenMode === 'nothing') await showEveryRow(baseBuild.page).catch(() => {});
+          for (const width of widths) {
+            await headBuild.page.setViewportSize({ width, height: 800 });
+            const head = await measure(headBuild.page);
+            let base = baseByWidth.get(width);
+            if (baseBuild && !base) {
+              await baseBuild.page.setViewportSize({ width, height: 800 });
+              base = await measure(baseBuild.page);
+              baseByWidth.set(width, base);
+            }
+            const row = {
+              scenario: scenario.id,
+              sensitivity,
+              scale,
+              hidden: hiddenMode,
+              width,
+              headH: head.headH,
+              traceH: head.traceH,
+              topH: head.topH,
+              baseHeadH: base?.headH ?? null,
+              baseTraceH: base?.traceH ?? null,
+              baseTopH: base?.topH ?? null,
+              headDelta: base ? head.headH - base.headH : null,
+              traceDelta: base ? head.traceH - base.traceH : null,
+              topDelta: base ? head.topH - base.topH : null,
+              opener: head.opener,
+              overflow: head.overflow,
+            };
+            rows.push(row);
+            const badCompare = base && (row.headDelta > 0.5 || row.traceDelta < -0.5 || row.topDelta > 0.5);
+            const badOwn = head.overflow > 1 || head.opener && (!head.opener.fits || head.button.bottom > head.traces.top + 0.5 && head.button.top < head.traces.bottom - 0.5);
+            if (badCompare || badOwn) failures.push(row);
+          }
+        }
+      }
+    }
+    await showEveryRow(headBuild.page).catch(() => {});
+    await headBuild.context.close();
+    if (baseBuild) await baseBuild.context.close();
+  }
+  return { rows, failures };
+}
+
+async function runShots(browser, headUrl) {
+  const widths = [1440, 1024, 760, 414, 390, 375, 320];
+  const scenario = scenariosFull[0];
+  const { context, page } = await prepareBuild(browser, headUrl, scenario);
+  for (const hidden of [false, true]) {
+    await page.setViewportSize({ width: 1440, height: 800 });
+    if (hidden) await setHiddenMode(page, 'one');
+    else await showEveryRow(page).catch(() => {});
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: width <= 414 ? 700 : 800 });
+      await settle(page);
+      await page.screenshot({ path: join(out, `${width}-sleep-${hidden ? 'one-hidden' : 'nothing-hidden'}.png`), fullPage: false });
+    }
+  }
+  await context.close();
+}
+
+const headServer = await serve(headDist, 5291);
+const baseServer = baseDist ? await serve(baseDist, 5292) : null;
+const launch = process.env.LEADLINE_BUNDLED_CHROMIUM === '1' ? { headless: true } : { channel: 'chrome', headless: true };
+const browser = await chromium.launch(launch);
+let failures = [];
+try {
+  if (shots) await runShots(browser, 'http://127.0.0.1:5291/');
+  else {
+    const result = await runSweep(browser, baseServer ? 'http://127.0.0.1:5292/' : null, 'http://127.0.0.1:5291/');
+    failures = result.failures;
+    const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener'];
+    for (const r of result.rows) {
+      tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base'].join('\t'));
+    }
+    writeFileSync(join(out, 'height-sweep.tsv'), `${tsv.join('\n')}\n`);
+    const worst = { head: -Infinity, trace: Infinity, top: -Infinity };
+    for (const r of result.rows) {
+      if (r.headDelta !== null) worst.head = Math.max(worst.head, r.headDelta);
+      if (r.traceDelta !== null) worst.trace = Math.min(worst.trace, r.traceDelta);
+      if (r.topDelta !== null) worst.top = Math.max(worst.top, r.topDelta);
+    }
+    const summary = { mode: full ? 'full' : 'quick', rows: result.rows.length, failures: failures.length, worst, firstFailures: failures.slice(0, 12) };
+    writeFileSync(join(out, 'height-summary.json'), JSON.stringify(summary, null, 2));
+    console.log(JSON.stringify(summary));
+  }
+} finally {
+  await browser.close();
+  headServer.close();
+  baseServer?.close();
+}
+if (failures.length) process.exit(1);
