@@ -185,17 +185,6 @@ async function closePicker(page, key = true) {
   await settle(page);
 }
 
-async function switchMontage(page, value, rows) {
-  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
-  await page.selectOption('#montage', value);
-  await page.waitForFunction(
-    ([g, n]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n,
-    [generation, rows],
-    { timeout: 20000 },
-  );
-  await settle(page);
-}
-
 async function pressBadOnRow(page, index) {
   const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
   await page.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
@@ -633,7 +622,7 @@ async function runChromium() {
 
     // Hidden picker state survives the delayed average rename, and an open picker changes only when the window does.
     await openGenerated(page, 'average-names.edf', constantEdf(['Fp1', 'F3', 'C3'], [1, 2, 3], 5, 100));
-    await switchMontage(page, 'average', 3);
+    await switchMontage('average', 3);
     await pressBadOnRow(page, 1);
     await setRows(page, [1], false);
     await pressBadOnRow(page, 0);
