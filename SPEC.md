@@ -313,6 +313,30 @@ in that run prints it instead; if no row in the run can print it, the facts line
 row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
 a short channel name never does.
 
+Channel visibility. The bottom bar has a Channels button beside Save picture. Its dialog lists every row of the
+current montage in order with a checkbox, a row number and the channel name. The list is made whole and scrolls. A
+filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
+listed rows only, and with no filter that is every row. While a filter is typed the buttons say how many listed rows
+they will show or hide. The filter is empty every time the dialog opens. The count is shown as `12 of 64 shown`
+(with the real counts). When every row is hidden the trace field and the saved picture say `0 of 64 channels are
+shown. Choose Channels to show rows.` (with the real total, or `channel is` for one).
+
+Hidden rows are view membership only. They are not removed from the recording, montage, window result, average
+reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or
+file facts. Hiding and showing never asks the worker for a new window and never recomputes a measured scale. The
+trace scene receives the visible window rows in their original order, so labels and pixels still describe the same
+derivation. Fewer visible rows divide the trace height in the same way a file with fewer signals does. Group rules,
+scale bars and exported labels are calculated between visible neighbours. A cursor value belongs to its own row.
+Notes and counts about fitted, adjusted, bad or unfiltered rows count only the rows that are drawn.
+
+The choice belongs to the montage where it was made. A montage not touched shows every row; returning to a touched
+montage restores that montage's own set. Opening another file forgets every set and shows every row. The page says
+the count whenever one or more rows are hidden, and the saved picture carries the same fact. A visibility choice is
+remembered by its derivation and montage row number, so duplicate names remain distinct. A bad mark, a row's own
+scale and the keyboard row stay with their signal when rows above are hidden or shown. When hiding or showing rows,
+the first visible signal that remains shown keeps its place at the top of the trace scroll; if it was hidden, the
+next shown signal below it takes that place, and a view already at the end stays at the end.
+
 Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
 they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls wrap before the pair does, which keeps the top bar lower and leaves the traces more room.
 

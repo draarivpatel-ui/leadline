@@ -116,6 +116,7 @@
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
         </div>
+        <p class="channels-empty" id="channels-empty" hidden>No channels are shown. Choose Channels to show rows.</p>
         <div class="busy" id="busy" hidden>Reading</div>
         <div class="sr-only" id="row-live" role="status" aria-live="polite"></div>
         <aside class="panel" id="panel" aria-label="Recording details">
@@ -185,6 +186,7 @@
           <button class="btn scale-measure" type="button" id="measure-open">Measure mm</button>
         </div>
         <label class="field field-inline"><span>Spectrogram</span><select id="spec-channel"></select></label>
+        <button class="btn channels-open" type="button" id="channels-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="channels-dialog" disabled><span id="channels-count">Channels</span></button>
         <button class="btn save-figure" type="button" id="save-figure" aria-label="Save picture"><svg class="ic" aria-hidden="true"><use href="#i-save" /></svg><span>Save picture</span></button>
         <button class="btn btn-icon panel-open" type="button" id="panel-open" aria-label="Show details" aria-pressed="true"><svg class="ic" aria-hidden="true"><use href="#i-panel" /></svg></button>
       </div>
@@ -198,6 +200,23 @@
         <div class="timeline" id="timeline" aria-hidden="true"></div>
       </div>
     </footer>
+    <dialog class="channels-dialog" id="channels-dialog" aria-labelledby="channels-title">
+      <form method="dialog" class="channels-form">
+        <div class="channels-head">
+          <h2 id="channels-title">Channels</h2>
+          <output id="channels-shown" role="status">0 of 0 shown</output>
+        </div>
+        <label class="field channels-filter"><span>Filter</span><input id="channels-filter" type="search" autocomplete="off" /></label>
+        <div class="channels-actions">
+          <button class="btn" type="button" id="channels-all">All</button>
+          <button class="btn" type="button" id="channels-none">None</button>
+        </div>
+        <div class="channels-list" id="channels-list" role="group" aria-label="Channels in this montage"></div>
+        <div class="channels-actions channels-close">
+          <button class="btn" type="button" id="channels-close">Close</button>
+        </div>
+      </form>
+    </dialog>
     <dialog class="measure-dialog" id="measure-dialog" aria-labelledby="measure-title">
       <form method="dialog" id="measure-form">
         <h2 id="measure-title">Measure this line with a ruler</h2>

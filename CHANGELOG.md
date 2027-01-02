@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- The Channels button in the bottom bar can hide rows of the current montage. The picker has a checkbox for every row, a filter, All and None for the listed rows, and the shown count.
+- Hidden rows are display choices only: the file, average reference, spectrogram, Power, scales, marks and annotations do not change. Choices belong to their montage and a new file shows every row.
+- Fewer shown rows share the trace height. While any are hidden the button and saved picture say how many rows are shown, and choosing none leaves a clear sentence instead of an empty chart.
+
 ## 0.1.16
 
 - Channels marked bad are left out of the average reference. Their rows stay in place against the reference of the good channels, and Power, the spectrogram and the saved picture use that same reference.
