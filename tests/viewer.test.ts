@@ -29,6 +29,7 @@ class Control extends EventTarget {
   style = {};
   classList = { add() {}, remove() {}, toggle() {} };
   append(...items: Control[]) { for (const item of items) this.options.push(...(item.fragment ? item.options : [item])); }
+  replaceChildren(...items: Control[]) { this.options = []; this.append(...items); }
   setAttribute() {}
   removeAttribute() {}
   closest(selector: string) { return selector === 'label' ? this : null; }

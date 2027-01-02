@@ -86,6 +86,8 @@ const sceneState = (page) => page.evaluate(() => {
     rowIndexes: rows.map((row) => Number(row.dataset.index)),
     rowHeights: rows.map((row) => row.getBoundingClientRect().height),
     allWindowLabels: window.__leadline.state.win?.channels.map((c) => c.label) ?? [],
+    specChoices: [...document.getElementById('spec-channel').options].map((o) => `${o.value}:${o.textContent}`),
+    powerChoices: [...document.getElementById('power-channels').options].map((o) => `${o.value}:${o.textContent}`),
     scales: [...window.__leadline.state.scales],
     button: document.getElementById('channels-open')?.textContent.trim() ?? '',
     count: document.getElementById('channels-count')?.textContent.trim() ?? '',
@@ -98,6 +100,7 @@ const sceneState = (page) => page.evaluate(() => {
       hidden: el.hidden,
     })),
     scroll: document.getElementById('traces-wrap').scrollTop,
+    generation: window.__leadline.state.settingsGen,
   };
 });
 
@@ -182,8 +185,8 @@ async function runChromium() {
     );
     check(
       'Chromium: hiding uses the freed height and does not move the measured scales or scroll position',
-      hiddenOne.rowHeights[0] > beforeHide.rowHeights[0] && JSON.stringify(hiddenOne.scales) === JSON.stringify(beforeHide.scales) && hiddenOne.scroll === beforeHide.scroll,
-      JSON.stringify({ before: beforeHide.rowHeights, after: hiddenOne.rowHeights, scalesBefore: beforeHide.scales, scalesAfter: hiddenOne.scales, scroll: hiddenOne.scroll }),
+      hiddenOne.rowHeights[0] > beforeHide.rowHeights[0] && JSON.stringify(hiddenOne.scales) === JSON.stringify(beforeHide.scales) && hiddenOne.scroll === beforeHide.scroll && hiddenOne.generation === beforeHide.generation && JSON.stringify(hiddenOne.specChoices) === JSON.stringify(beforeHide.specChoices) && JSON.stringify(hiddenOne.powerChoices) === JSON.stringify(beforeHide.powerChoices),
+      JSON.stringify({ before: beforeHide.rowHeights, after: hiddenOne.rowHeights, scalesBefore: beforeHide.scales, scalesAfter: hiddenOne.scales, scroll: hiddenOne.scroll, generations: [beforeHide.generation, hiddenOne.generation] }),
     );
     const hiddenFigure = await page.evaluate(() => window.__leadline.makeFigure().figureFacts);
     check(
@@ -223,8 +226,8 @@ async function runChromium() {
       const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
       await page.selectOption('#montage', value);
       await page.waitForFunction(
-        ([g, n]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n,
-        [generation, rows],
+        ([g, n, v]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n && (v === 'average' ? window.__leadline.state.win.channels[0].label.endsWith('-Avg') : window.__leadline.state.win.channels[0].label === 'Fp1'),
+        [generation, rows, value],
         { timeout: 60000 },
       );
       await settle(page);

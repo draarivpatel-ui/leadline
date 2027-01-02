@@ -778,6 +778,7 @@ function resetChannelPicker() {
 function openChannelPicker() {
   renderChannelChoices();
   $<HTMLDialogElement>('channels-dialog').showModal();
+  $('channels-open').setAttribute('aria-expanded', 'true');
   const filter = $<HTMLInputElement>('channels-filter');
   filter.focus();
   filter.select();
@@ -1669,20 +1670,22 @@ function uniformRows(length: number) {
 function currentTraceScene() {
   const win = S.win;
   if (!win || !S.info) return null;
-  const rows = visibleChannelRows.filter((index) => index < win.channels.length);
+  const hiding = visibleChannelRows.length !== win.channels.length;
+  const rows = hiding ? visibleChannelRows.filter((index) => index < win.channels.length) : null;
+  const count = rows ? rows.length : win.channels.length;
   const noRowChanges = !S.channelGain.size && !S.badChannels.size && !S.badElectrodes.size;
-  if (noRowChanges) uniformRows(rows.length);
+  if (noRowChanges) uniformRows(count);
   return {
     start: win.start,
     duration: win.duration,
-    channels: rows.map((index) => win.channels[index]),
-    scales: rows.map((index) => S.scales[index]),
-    offsets: rows.map((index) => S.offsets[index]),
+    channels: rows ? rows.map((index) => win.channels[index]) : win.channels,
+    scales: rows ? rows.map((index) => S.scales[index]) : S.scales,
+    offsets: rows ? rows.map((index) => S.offsets[index]) : S.offsets,
     gain: S.gain,
-    channelGain: noRowChanges ? uniformGainRows : rows.map((index) => channelGainAt(index)),
-    bad: noRowChanges ? uniformBadRows : rows.map((index) => isBadAt(index)),
-    tight: rows.map((index) => S.tight[index]),
-    fixed: rows.map((index) => Number.isFinite(fixedScaleFor(win.channels[index]))),
+    channelGain: noRowChanges ? uniformGainRows : rows ? rows.map((index) => channelGainAt(index)) : win.channels.map((_, i) => channelGainAt(i)),
+    bad: noRowChanges ? uniformBadRows : rows ? rows.map((index) => isBadAt(index)) : win.channels.map((_, i) => isBadAt(i)),
+    tight: rows ? rows.map((index) => S.tight[index]) : S.tight,
+    fixed: rows ? rows.map((index) => Number.isFinite(fixedScaleFor(win.channels[index]))) : win.channels.map((c) => Number.isFinite(fixedScaleFor(c))),
     grid: S.grid,
     annotations: visibleMarks().filter((a) => a.onset <= win.start + win.duration && a.onset + (a.duration ?? 0) >= win.start),
     cursorX: S.cursorX,
@@ -2819,6 +2822,7 @@ for (const id of ['hp', 'lp', 'notch'])
   });
 $('montage').addEventListener('change', applyMontage);
 $('channels-open').addEventListener('click', openChannelPicker);
+$('channels-dialog').addEventListener('close', () => $('channels-open').setAttribute('aria-expanded', 'false'));
 $('channels-filter').addEventListener('input', renderChannelChoices);
 $('channels-all').addEventListener('click', () => setAllChannels(true));
 $('channels-none').addEventListener('click', () => setAllChannels(false));

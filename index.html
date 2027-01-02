@@ -62,10 +62,8 @@
       </button>
       <form class="controls" id="controls" aria-label="Display settings">
         <div class="field montage-field"><span id="montage-label">Montage</span>
-          <div class="montage-controls">
-            <select id="montage" aria-labelledby="montage-label" disabled></select>
-            <button class="btn channels-open" type="button" id="channels-open" aria-haspopup="dialog" disabled><span>Channels</span><span class="channels-open-count" id="channels-count" hidden></span></button>
-          </div>
+          <select id="montage" aria-labelledby="montage-label" disabled></select>
+          <button class="channels-open" type="button" id="channels-open" aria-haspopup="dialog" aria-expanded="false" aria-controls="channels-dialog" disabled><span>Channels</span><span class="sr-only" id="channels-count"></span></button>
         </div>
         <label class="field"><span>High-pass</span>
           <select id="hp"><option value="0">Off</option><option value="0.1">0.1 Hz</option><option value="0.3">0.3 Hz</option><option value="0.5">0.5 Hz</option><option value="1" selected>1 Hz</option><option value="5">5 Hz</option></select>
