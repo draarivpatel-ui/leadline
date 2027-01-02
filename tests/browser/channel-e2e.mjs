@@ -189,7 +189,7 @@ async function pressBadOnRow(page, index) {
   await page.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
   await page.keyboard.press('b');
   await page.waitForFunction(
-    (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+    (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready && !window.__leadline.state.rescale,
     generation,
     { timeout: 20000 },
   );
@@ -341,7 +341,7 @@ try {
     const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
     await page.keyboard.press('b');
     await page.waitForFunction(
-      (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+      (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready && !window.__leadline.state.rescale,
       generation,
       { timeout: 20000 },
     );
@@ -446,6 +446,97 @@ try {
   check('Save picture refuses a reference change that is not drawn yet', saveToast?.includes('The traces are still loading') === true, JSON.stringify({ saveToast }));
   await ready(flatPage);
   await flatPage.close();
+
+  // While a reference spectrogram is still being read, the saved picture says so instead of showing an empty lane unexplained.
+  const specFactPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(specFactPage);
+  await switchMontageOnPage(specFactPage, 'average', 3);
+  await specFactPage.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 20000 });
+  await specFactPage.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    const original = eeg.spectrogram.bind(eeg);
+    window.__specFactReleases = [];
+    eeg.spectrogram = (request) => original(request).then((tile) => new Promise((resolve) => window.__specFactReleases.push(() => resolve(tile))));
+  });
+  await pressBadOnRow(specFactPage, 1);
+  await specFactPage.waitForFunction(() => window.__specFactReleases.length > 0, null, { timeout: 20000 });
+  const readingFact = await specFactPage.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
+  check(
+    'a saved picture says Spectrogram: still being read while the reference spectrogram is rebuilt',
+    readingFact.includes('Spectrogram: still being read'),
+    readingFact,
+  );
+  await specFactPage.evaluate(() => window.__specFactReleases.splice(0).forEach((release) => release()));
+  await specFactPage.waitForFunction(() => window.__leadline.state.spec !== null, null, { timeout: 20000 });
+  await specFactPage.close();
+
+  // When every average channel is bad, the rows are recorded signals and their names lose -Avg everywhere the montage row name appears.
+  const allBadNamesPage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(allBadNamesPage);
+  await switchMontageOnPage(allBadNamesPage, 'average', 3);
+  for (const row of [0, 1, 2]) await pressBadOnRow(allBadNamesPage, row);
+  const allBadNames = await allBadNamesPage.evaluate(() => ({
+    rowNames: [...document.querySelectorAll('#labels .row-label .name')].map((el) => el.textContent),
+    windowLabels: window.__leadline.state.win?.channels.map((c) => c.label) ?? [],
+    specOptions: [...document.getElementById('spec-channel').options].map((o) => o.textContent),
+    powerOptions: [...document.getElementById('power-channels').options].map((o) => o.textContent),
+    powerEmpty: document.getElementById('power-empty').textContent,
+    averageNote: document.getElementById('average-bad-note').textContent,
+    figureFacts: window.__leadline.makeFigure().figureFacts ?? '',
+  }));
+  const recordedNames = allBadNames.rowNames.join() === 'Fp1,F3,C3' && allBadNames.windowLabels.join() === 'Fp1,F3,C3';
+  check(
+    'an all-bad average uses recorded row names in rows, pickers and the saved picture',
+    recordedNames && allBadNames.specOptions.join() === 'Fp1 (bad),F3 (bad),C3 (bad)' && allBadNames.specOptions.every((name) => !name.includes('-Avg')) && allBadNames.powerOptions.length === 0 &&
+      allBadNames.powerEmpty.includes('Every usable EEG or EOG channel is marked bad') &&
+      allBadNames.averageNote.includes('as recorded') &&
+      allBadNames.figureFacts.includes('Bad channels 3 marked: #1 Fp1, #2 F3, #3 C3') &&
+      !allBadNames.figureFacts.includes('-Avg'),
+    JSON.stringify(allBadNames),
+  );
+  await allBadNamesPage.close();
+
+  // A bad-mark message stops the old spectrogram before the new reference read has even begun.
+  const cancelPage = await newPage({ width: 1440, height: 900 });
+  await cancelPage.setInputFiles('#file-input', { name: 'spectrogram-cancel.edf', mimeType: 'application/octet-stream', buffer: channelEdf(4, 20000) });
+  await ready(cancelPage);
+  await cancelPage.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    const original = eeg.spectrogram.bind(eeg);
+    window.__specCancelError = '';
+    eeg.spectrogram = (request) => {
+      const promise = original(request);
+      promise.catch((e) => { window.__specCancelError = e?.name || String(e); });
+      return promise;
+    };
+  });
+  await switchMontageOnPage(cancelPage, 'average', 3);
+  const cancelGeneration = await cancelPage.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    const original = eeg.setSettings.bind(eeg);
+    window.__settingsAnswered = false;
+    eeg.setSettings = (patch) => new Promise((resolve, reject) => setTimeout(() => original(patch).then((value) => {
+      window.__settingsAnswered = true;
+      resolve(value);
+    }, reject), 500));
+    return window.__leadline.state.settingsGen;
+  });
+  await cancelPage.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+  await cancelPage.keyboard.press('b');
+  await cancelPage.waitForFunction(() => window.__specCancelError === 'AbortError', null, { timeout: 5000 });
+  const cancelEarly = await cancelPage.evaluate((generation) => ({
+    generation,
+    currentGeneration: window.__leadline.state.settingsGen,
+    error: window.__specCancelError,
+    settingsAnswered: window.__settingsAnswered,
+  }), cancelGeneration);
+  check(
+    'marking a bad average channel cancels the old spectrogram before the settings answer',
+    cancelEarly.error === 'AbortError' && cancelEarly.currentGeneration > cancelEarly.generation && cancelEarly.settingsAnswered === false,
+    JSON.stringify(cancelEarly),
+  );
+  await ready(cancelPage);
+  await cancelPage.close();
 
   // Marks made before the montage change are announced when Average is chosen.
   const switchNotice = await newPage({ width: 1440, height: 900 });

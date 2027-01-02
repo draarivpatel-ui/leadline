@@ -351,9 +351,9 @@ export class Engine {
     return this.getSettings();
   }
 
-  /** Derivations of the current montage. */
+  /** Derivations of the current montage as they are read, including the recorded-name form of an all-bad average. */
   channels(): Derivation[] {
-    return this.montage().derivations.map((d) => ({ ...d }));
+    return this.readingMontage().derivations.map((d) => ({ ...d }));
   }
 
   /**
@@ -787,7 +787,15 @@ export class Engine {
     const m = this.montage();
     if (m.id !== 'average' || this.settings.averageExcludedSignals.length === 0) return m;
     const excluded = new Set(this.settings.averageExcludedSignals);
-    return { ...m, averageOf: m.averageOf.filter((index) => !excluded.has(index)) };
+    const averageOf = m.averageOf.filter((index) => !excluded.has(index));
+    if (averageOf.length) return { ...m, averageOf };
+    return {
+      ...m,
+      averageOf,
+      derivations: m.derivations.map((d) => d.minus === 'average'
+        ? { ...d, label: d.label.replace(/-Avg$/, '') }
+        : d),
+    };
   }
 }
 

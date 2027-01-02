@@ -888,15 +888,22 @@ async function applyAverageReferenceMarks() {
   specTicket++;
   S.spec = null;
   S.specImage = null;
+  void eeg.cancelSpectrogram().catch(() => {});
   renderAxes();
   drawChart();
+  let channels: Derivation[];
   try {
     await eeg.setSettings({ averageExcludedSignals: excluded });
+    channels = await eeg.channels();
   } catch (e) {
     if (ticket === averageReferenceTicket) showToast((e as Error).message);
     return;
   }
   if (ticket !== averageReferenceTicket) return;
+  S.channels = channels;
+  refreshChannelKeys();
+  renderLabels();
+  fillSpecChannels();
   requestWindow();
 }
 
@@ -1732,7 +1739,8 @@ function figureFacts() {
   }
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
   const specLabel = S.spec?.label.trim().replace(/\.+$/, '') ?? '';
-  if (specLabel) facts.push({ label: 'Spectrogram', value: `${specLabel}${Number.isInteger(specIndex) && isBadAt(specIndex) ? ' (bad)' : ''}` });
+  if (specInFlight) facts.push({ label: 'Spectrogram:', value: 'still being read' });
+  else if (specLabel) facts.push({ label: 'Spectrogram', value: `${specLabel}${Number.isInteger(specIndex) && isBadAt(specIndex) ? ' (bad)' : ''}` });
   if (S.triggerScan === 'reading') facts.push({ label: 'Status triggers', value: 'still being read' });
   else if (S.triggerScan === 'error') facts.push({ label: 'Status triggers', value: 'could not be read' });
   else {
@@ -1909,6 +1917,7 @@ function fillSpecChannels() {
 }
 
 let specTicket = 0;
+let specInFlight = 0;
 function showSpecEmpty(show: boolean) {
   const el = $('spec-empty');
   if (show) el.textContent = 'The spectrogram could not be computed.';
@@ -1930,33 +1939,38 @@ async function loadSpectrogram() {
   const d = S.info.duration;
   // Short segments averaged into columns give a smoother, more honest picture than one long periodogram each.
   const segment = d > 600 ? 4 : d > 60 ? 1 : 0.5;
+  specInFlight++;
   try {
-    const tile = await eeg.spectrogram({
-      derivation,
-      start: 0,
-      duration: d,
-      segment,
-      overlap: 0.5,
-      fmax: Math.min(c.sampleRate / 2, 35),
-      columns: Math.min(1600, Math.max(100, specCanvas.clientWidth)),
-    });
-    if (ticket !== specTicket) return;
-    if (tile.ntime === 0 || tile.nfreq === 0 || !tile.db.some(Number.isFinite)) {
+    try {
+      const tile = await eeg.spectrogram({
+        derivation,
+        start: 0,
+        duration: d,
+        segment,
+        overlap: 0.5,
+        fmax: Math.min(c.sampleRate / 2, 35),
+        columns: Math.min(1600, Math.max(100, specCanvas.clientWidth)),
+      });
+      if (ticket !== specTicket) return;
+      if (tile.ntime === 0 || tile.nfreq === 0 || !tile.db.some(Number.isFinite)) {
+        showSpecEmpty(true);
+      } else {
+        S.spec = tile;
+        S.specImage = spectrogramImage(tile, P).canvas;
+      }
+    } catch (e) {
+      // Stopped by the worker, for another file whose spectrogram comes next.
+      if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
+      S.spec = null;
+      S.specImage = null;
       showSpecEmpty(true);
-    } else {
-      S.spec = tile;
-      S.specImage = spectrogramImage(tile, P).canvas;
+      if (!sayUnreadable(e)) showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
     }
-  } catch (e) {
-    // Stopped by the worker, for another file whose spectrogram comes next.
-    if (ticket !== specTicket || (e as Error).name === 'AbortError') return;
-    S.spec = null;
-    S.specImage = null;
-    showSpecEmpty(true);
-    if (!sayUnreadable(e)) showToast(`No spectrogram for ${c.label}: ${(e as Error).message}`);
+    renderAxes();
+    drawChart();
+  } finally {
+    specInFlight--;
   }
-  renderAxes();
-  drawChart();
 }
 
 /* ---------------- A and B stretch power ---------------- */
@@ -2217,6 +2231,7 @@ function zoneQualityText(label: string, z: BandPowerResult['channels'][number]['
 
 function powerCell(zone: BandPowerResult['channels'][number]['zones'][number], bandI: number, unit: string, zoneLabel: string) {
   const td = document.createElement('td');
+  td.setAttribute('role', 'cell');
   const b = zone.bands[bandI];
   td.dataset.zoneLabel = zoneLabel;
   const abs = document.createElement('span');
@@ -2280,24 +2295,31 @@ function renderPower() {
     scroll.className = 'power-scroll';
     const table = document.createElement('table');
     table.className = 'power-table';
+    table.setAttribute('role', 'table');
     const caption = document.createElement('caption');
     caption.textContent = 'Absolute power, then share of the measured range';
     table.append(caption);
     const thead = document.createElement('thead');
+    thead.setAttribute('role', 'rowgroup');
     const hr = document.createElement('tr');
+    hr.setAttribute('role', 'row');
     for (const text of ['Band', 'A', 'B', 'B/A']) {
       const th = document.createElement('th');
       th.scope = 'col';
+      th.setAttribute('role', 'columnheader');
       th.textContent = text;
       hr.append(th);
     }
     thead.append(hr);
     table.append(thead);
     const tbody = document.createElement('tbody');
+    tbody.setAttribute('role', 'rowgroup');
     ch.zones[0].bands.forEach((band, i) => {
       const tr = document.createElement('tr');
+      tr.setAttribute('role', 'row');
       const th = document.createElement('th');
       th.scope = 'row';
+      th.setAttribute('role', 'rowheader');
       const bandName = document.createElement('span');
       bandName.className = 'power-band-name';
       bandName.textContent = band.label;
@@ -2310,6 +2332,7 @@ function renderPower() {
       tr.append(powerCell(ch.zones[1], i, ch.unit, 'B'));
       const diff = document.createElement('td');
       diff.className = 'power-db';
+      diff.setAttribute('role', 'cell');
       diff.dataset.zoneLabel = 'B/A';
       diff.textContent = fmtDb(powerDiffDb(ch.zones[0].bands[i].absolute, ch.zones[1].bands[i].absolute));
       tr.append(diff);

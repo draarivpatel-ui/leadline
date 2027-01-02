@@ -314,9 +314,7 @@ row keeps its own number visible when it fits, and a long channel name may short
 a short channel name never does.
 
 Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
-they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls
-wrap before the pair does, so enlarged text does not make the top bar taller than needed or take height from the
-traces.
+they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls wrap before the pair does, which keeps the top bar lower and leaves the traces more room.
 
 The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
 and minus change that row's scale, and B marks it bad or clears the mark. A scale or bad-mark key first moves the
@@ -354,7 +352,7 @@ the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`. The sp
 spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
 so; when a selected Power channel becomes bad it is not replaced by an automatic selection, and clearing one channel
 after every usable channel was bad leaves the picker empty until the user chooses it.
-In an average-reference montage, a bad mark changes only the mean behind the reference. The row is not removed and
+In an average-reference montage, a bad mark changes the mean behind the reference. The row is not removed and
 its position, scroll position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
 reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change; fixed sensitivities, each row's own plus or minus gain and the scroll position stay, and a mark in a view without an average changes no scale. The File panel says that bad channels are left out, and says when one
 good channel or none is left. Exported facts also say how many good channels remain.

@@ -167,6 +167,17 @@ try {
       b: z ? alpha(z[1]) : 0,
       method: document.querySelector('.power-method')?.textContent ?? '',
       quality: [...document.querySelectorAll('.power-note')].map((x) => x.textContent),
+      roles: (() => {
+        const table = document.querySelector('.power-table');
+        return {
+          table: table?.getAttribute('role'),
+          groups: [...(table?.querySelectorAll('thead,tbody') ?? [])].map((el) => el.getAttribute('role')).join(),
+          rows: [...(table?.querySelectorAll('tr') ?? [])].map((el) => el.getAttribute('role')).join(),
+          headers: [...(table?.querySelectorAll('thead th') ?? [])].map((el) => el.getAttribute('role')).join(),
+          rowHeaders: [...(table?.querySelectorAll('tbody th') ?? [])].map((el) => el.getAttribute('role')).join(),
+          cells: [...(table?.querySelectorAll('tbody td') ?? [])].map((el) => el.getAttribute('role')).join(),
+        };
+      })(),
       zones: window.__leadline.state.powerZones,
       channelOptions: window.__powerChannelOptions,
     };
@@ -183,6 +194,13 @@ try {
   const invalid = await page.evaluate(() => window.__powerInvalid);
   check('invalid stretch times are named and marked on the input', !!invalid && invalid.endInvalid && /start before its end/.test(invalid.status), JSON.stringify(invalid));
   check('only EEG and EOG voltage channels are offered, with written-out volt units counting as voltage', Array.isArray(answer.channelOptions) && answer.channelOptions.length === 2 && answer.channelOptions[0] === 'EEG Cz' && answer.channelOptions[1] === 'EEG Pz', JSON.stringify(answer.channelOptions));
+  check(
+    'the Power table keeps explicit table, group, row, header and cell roles',
+    answer.roles.table === 'table' && answer.roles.groups === 'rowgroup,rowgroup' &&
+      answer.roles.rows === 'row,row,row,row,row' && answer.roles.headers === 'columnheader,columnheader,columnheader,columnheader' &&
+      answer.roles.rowHeaders === 'rowheader,rowheader,rowheader,rowheader' && answer.roles.cells.split(',').every((role) => role === 'cell') && answer.roles.cells.split(',').length === 12,
+    JSON.stringify(answer.roles),
+  );
   await page.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
   await settle(page);
   await page.screenshot({ path: join(out, 'power-desktop-light.png') });
@@ -259,6 +277,7 @@ try {
         tableWidth: table?.getBoundingClientRect().width ?? 0,
         scrollClientWidth: scroll?.clientWidth ?? 0,
         scrollWidth: scroll?.scrollWidth ?? 0,
+        scrollOverflowX: scroll ? getComputedStyle(scroll).overflowX : '',
         cells,
         names,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -271,7 +290,7 @@ try {
         power.font > fontSize - 2 && power.rows === 4 && Math.abs(power.panelWidth - expectedPanelWidth) <= 1 &&
         power.cells.length === 16 && power.cells.every((c) => c.inside && c.fits && c.wrap === 'normal') &&
         power.names.length === 4 && power.names.every((n) => n.fits && n.display === 'block') &&
-        power.scrollWidth <= power.scrollClientWidth + 1 && power.overflow <= 0,
+        power.scrollWidth <= power.scrollClientWidth + 1 && power.scrollOverflowX === 'auto' && power.overflow <= 0,
       JSON.stringify({ ordinary, power }),
     );
     await narrow.screenshot({ path: join(out, shotName) });

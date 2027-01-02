@@ -1318,7 +1318,7 @@ body.text-facts-stack .timeline span {
 }
 
 body.text-enlarged .power-scroll {
-  overflow-x: clip;
+  overflow-x: auto;
 }
 
 body.text-enlarged .power-table {

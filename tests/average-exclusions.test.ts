@@ -87,10 +87,20 @@ describe('average reference exclusions', () => {
     await expectReference(e, [0, 1, 2]);
   });
 
-  it('falls back to the recorded signals with a zero reference when every channel is excluded', async () => {
+  it('falls back to the recorded signals and names when every channel is excluded', async () => {
     const e = await openAverage();
     e.setSettings({ averageExcludedSignals: [0, 1, 2, 3] });
+    expect(e.channels().map((c) => c.label)).toEqual(['Fp1', 'F3', 'C3', 'P3']);
+    expect(e.channels().every((c) => c.minus === 'average')).toBe(true);
+    const w = await e.readWindow({ start: 1, duration: 0.5, width: 100 });
+    expect(w.channels.map((c) => c.label)).toEqual(['Fp1', 'F3', 'C3', 'P3']);
     await expectReference(e, [0, 1, 2, 3]);
+  });
+
+  it('keeps the average names while any good channel remains', async () => {
+    const e = await openAverage();
+    e.setSettings({ averageExcludedSignals: [0, 1, 2] });
+    expect(e.channels().map((c) => c.label)).toEqual(['Fp1-Avg', 'F3-Avg', 'C3-Avg', 'P3-Avg']);
   });
 
   it.each([64, 256])('changing the exclusion list reads only the visible window in a %i channel file', async (count) => {
