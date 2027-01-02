@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, proof/lead-pick3-check-ci]
+    branches: [main]
   pull_request:
     branches: [main]
 
