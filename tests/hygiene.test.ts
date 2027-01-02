@@ -48,7 +48,7 @@ describe('content security policy', () => {
 
 describe('keyboard accessibility', () => {
   it('offers keyboard buttons for both ways to open local files', () => {
-    const openers = html.match(/<button\b[^>]*>[^]*?<\/button>/g)?.filter((b) => /<span>(Open|Choose files)<\/span>/.test(b));
+    const openers = html.match(/<button\b[^>]*>[^]*?<\/button>/g)?.filter((b) => /<span>(Open|Choose EDF, EDF\+ or BDF files)<\/span>/.test(b));
     expect(openers).toHaveLength(2);
   });
 

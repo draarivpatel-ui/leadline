@@ -89,9 +89,9 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
   UTF-8. Unused bytes are 0x00.
 - The first annotation of the first TAL of the first annotation signal in every record is empty; its onset is
   that record's start time (section 2.2.4). Further texts in that TAL are real annotations.
-- EDF+C: record times are taken from the time-keeping TALs. A `+C` file whose TALs are not contiguous opens with
-  a warning and the recorded times are used. EDF+D: every record must have a time-keeping TAL, else
-  `NO_TIMEKEEPING`. Records that go back in time are `BAD_TAL`.
+- EDF+ and BDF+ record starts come from the time-keeping TALs. A `+C` file opens with a warning if there are
+  pauses or if a missing time is filled in by assuming contiguous records. In a `+D` file every record must have
+  a time-keeping TAL, else `NO_TIMEKEEPING`.
 - Malformed TALs never throw: the TAL is skipped and a warning is added (a broken annotation should not hide the
   signals). A TAL that runs to the end of its record without 0x00 is reported the same way, and still read when its last
   byte is 0x14, because its texts are then complete. It sets no record time.
@@ -102,11 +102,34 @@ float64 output bit for bit, while the algebraically equal `(d - dmin) * bitValue
 
 ### Time grid and gaps
 
-Each signal is read on a uniform grid of its own sample rate, anchored on the sample times of the first record
-touched by a window. Records are placed at `round((recordOnset - gridStart) * fs)`; in EDF+D files with onsets
-that are not on the grid this moves a record by less than half a sample. Two records are contiguous when the next
-onset is within half a sample of the fastest signal (at least 1e-7 s) of the previous record's end: the
-8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`). Samples in a gap are NaN.
+The 8-character duration field cannot hold every duration exactly (1/30 s is written `0.033333` or `0.033334`).
+At each boundary, compare the next written start with the previous written start plus the header duration.
+A difference within half a sample of the fastest signal (at least 1e-7 s) counts as contiguous, except that a
+pause of a full sample always counts as a gap. Because the written decimal seconds are subtracted in floating
+point, a tie within 1e-9 s of exactly half a sample still counts as a tie. Larger overlaps are `BAD_TAL`.
+When the sample clock is ahead of the written clock, that shift can consume the next pause. A pause more than
+half a sample shorter than the shift keeps its written length.
+
+The first run starts at its written time. Each later run starts at the end of the preceding run plus the pause
+while that pause is more than half a sample shorter than a forward clock shift before it. After a pause at least that
+long, or shorter by no more than half a sample, the next run starts at its written time or the end of the preceding run,
+whichever is later. The difference from the written time is never more than half a sample, so the pause is never negative
+and no sample is hidden. A backward clock shift does not consume
+the pause and is carried forward. Within a run, records follow one another at
+the header rate. Each signal uses the sample grid of the run at the window start, even when a filter reads an
+earlier margin. Only run starts are rounded to this grid, by at most half a sample of that signal. Subsequent
+records advance by their exact sample count. Gap samples are NaN.
+
+Marks and sleep stages move with the signals. After aligning any separate file, map each endpoint by its offset
+from the written record start. Between the last sample of the fastest channel and the next contiguous start,
+interpolate the clock correction linearly. Across a pause, interpolate it from the end of one run to the start
+of the next, so marks never run backwards when the correction is taken back. The list shows the written
+times and durations, while drawing and jumping use signal time. If the largest shift exceeds half a sample of
+the fastest channel, the file notes and saved picture say how far the signal clock can differ from the file.
+With the 30 s grid and a window of whole 30 s intervals, page turns and overview jumps snap to multiples of 30 s of signal time.
+A full forward page uses the latest multiple that does not start after the end of the window on screen, and a full
+backward page uses the earliest multiple that does not end before its start. The result is still clamped to the file.
+When the file clock drifts, a sleep stage can begin a little inside a page.
 
 ### BioSemi Status triggers
 
@@ -117,17 +140,18 @@ range, bit 21 speed bit 3, bit 22 battery low, and bit 23 ActiveTwo Mk2. They ar
 
 Recognition is deliberately narrow because decoding changes the meaning of a signal. Leadline decodes only a
 24-bit BDF whose plain reserved field is `24BIT` (a `BDF+C` or `BDF+D` field already proves the plus variant), whose
-last ordinary signal is exactly `Status`, whose digital range is the full signed 24-bit range -8388608 to 8388607,
-and whose sample rate is positive. Any other spelling, position, range or format leaves the channel as a plain
-signal; nothing is decoded and nothing is claimed.
+last signal is exactly `Status` and can be drawn, whose digital range is the full signed 24-bit range -8388608 to
+8388607, and whose sample rate is positive. Annotation signals and unused inputs with equal limits do not count in the
+position and uniqueness tests; a signal left out for its rate does. Any other spelling, position, range or format
+leaves the channel as a plain signal; nothing is decoded and nothing is claimed.
 
 The decoder reads the Status bytes in file order, independent of physical scaling, and compares only the low 16
 bits. A mark is made at the first sample whose non-zero low-bit value differs from the previous recorded sample.
 That includes one-sample values and direct changes from one non-zero value to another. A return to zero ends the old
 value but is not itself a mark.
 
-The time is `record onset + sample index / Status sample rate` on the Status channel's own grid. This is the exact
-time of the first recorded sample with the value; no inference is made between samples. BioSemi states that the
+The time is `run start + sample index within the run / Status sample rate` on the signal clock. The trigger
+already has the time of the first sample with that value and needs no further clock correction. BioSemi states that the
 Status channel is sampled together with the electrode channels, so a native file normally has the same rate. A
 converted file can have another rate, and its own rate is still the only defensible grid.
 
@@ -170,6 +194,10 @@ whole-second label.
 | `NO_TIMEKEEPING` | an EDF+D/BDF+D file with no annotation signal, or with records without time-keeping (`+C` files open with a warning, unless a signal carries a similar label such as `EDF Annotations` in a BDF+ file) |
 | `BAD_TAL` | records that go back in time |
 | `UNREADABLE` | the browser cannot read the chosen file, gets fewer bytes than asked for, or finds another start (first 128 KB, without the record count) than when it was opened |
+
+In EDF+ and BDF+ files a signal whose written sample count and decimal record duration give strictly more
+than 2 million samples a second is left out with a warning; exactly 2 million opens. If no ordinary signal
+and no annotation signal is left, the file is not opened.
 
 Warnings (opens, but says so): record count -1 (count taken from the file size), bytes after the last record,
 digital range wider than the sample width, digital max below digital min (a negative gain, unless the physical limits are reversed too), signals whose digital or physical limits are equal (they have no scale and
@@ -245,7 +273,11 @@ Montages:
   there. Lettered 64-channel files such as `A1` to `B32` receive no average reference; Leadline does not map their
   labels to positions.
 - Average reference: each scalp electrode minus the mean of the largest group of scalp electrodes sharing a rate,
-  unit and reference (ear and mastoid electrodes excluded); needs at least 3.
+  unit and reference (ear and mastoid electrodes excluded); needs at least 3. Signals marked bad are left out of
+  that mean while their rows stay drawn against the mean of the good signals. When one good signal is left it is the
+  whole mean. When every signal in the average is bad, no average is applied and the traces are the recorded signals;
+  the File panel and saved facts say so. Average rows are named with `-Avg`, which is removed in that all-bad recorded
+  form unless the recorded name itself ends in `-AVG`.
 - References: the reference a label names (`C3-A2` is A2, `Fp1-REF` and a bare `Fz` are the common reference) is
   kept. A bipolar pair is built only when both electrodes share it. When a file mixes references, the montage note
   says so and names what was left out (shown on the File tab, in the montage option's title and when chosen).
@@ -269,6 +301,106 @@ millimetres are the CSS nominal 96/25.4 px until a ruler measurement in the same
 them. They are display geometry, not a clinical accuracy claim. The saved PNG is scaled image data; settled facts say
 nominal or measured at capture, which remains true after print scaling.
 
+Per-channel display scale. A row can carry one extra view-only multiplier. It is applied after the shared automatic
+or fixed sensitivity scale, changes only the pixels of that row and never changes the stored samples, the time grid,
+filters, paging or the measured scale. The row label shows the resulting scale bar value when it fits and the cursor is away; the exported picture always names it. Mouse
+drag and keyboard steps use the same factor of 1.5 as the shared gain control. A vertical mouse drag of the row label,
+after a 7 px dead zone so a click wobble stays a click, is a continuous form of the same multiplier clamped from 1/16
+to 64. With a finger the row label keeps normal scrolling and never drag-scales; a tap shows the smaller, larger and
+bad buttons. Reset row scales is in the File panel, where opening it never changes the top bar or trace height; it
+removes every per-row multiplier at once while the shared gain still applies. Reset, choosing a replacement file
+and choosing a montage each end a mouse drag or waiting touch tap immediately. Scale changes are announced in a polite
+live region, and choosing a replacement file or montage drops a waiting announcement and empties that region. Because
+the page otherwise keeps no view state after a reload, these multipliers are session-only and are not written to storage or uploaded. The saved
+picture keeps its count of adjusted rows and adds a facts entry naming every adjusted row by row number, channel name
+and resulting scale-bar value, because a live cursor value can replace the scale in a short row. A long
+list of bad rows shows its first three and then counts the rest rather than cutting them silently. In a crowded short
+row the channel name and scale bar are kept first; the tag disappears before the value, and the value before the
+name. The exported picture uses the same laid-out row. If the row that prints a shared scale hides it, the next row
+in that run prints it instead; if no row in the run can print it, the facts line names that scale once. A changed
+row keeps its own number visible when it fits, and a long channel name may shorten with an ellipsis for that number;
+a short channel name never does.
+
+Channel visibility. A Channels button beside Save picture opens a dialog listing every row of the
+current montage in order with a checkbox, a row number and the channel name. Where the full button would add a line
+it becomes a compact rows button. While rows are hidden that compact button shows a count such as `11/64`; its
+accessible name and title always use the full words. The spectrogram choice never gives up width for the button.
+If even the compact button would add a line or narrow that choice, it sits beside Montage in
+the display settings instead. When neither bottom form fits and the settings place would cost more height, the cheaper
+bottom form stays and that bar grows. This happens at some widths while the display settings are open, and with large
+browser text. At 100 percent text with the settings closed the button added no height at any width measured from 320
+to 1440 px. While the settings are closed and rows are hidden there,
+the settings button carries the short count without growing, and its accessible name says how many rows are shown.
+Once placed, hiding or showing rows does not change the height of either bar or the trace field. The list is made whole and scrolls. A
+filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
+listed rows only, and with no filter that is every row. While a filter is typed the buttons say how many listed rows
+they will show or hide. The filter is empty every time the dialog opens. The count is shown as `12 of 64 shown`
+(with the real counts). In the compact button only the short form `11/64` is visible. When every row is hidden
+the trace field and the saved picture say `0 of 64 channels are shown. Choose Channels to show rows.` (with the real
+total, or `channel is` for one).
+
+Hidden rows are view membership only. They are not removed from the recording, montage, window result, average
+reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or
+file facts. Hiding and showing never asks the worker for a new window and never recomputes a measured scale. The
+trace scene receives the visible window rows in their original order, so labels and pixels still describe the same
+derivation. When few enough rows are left, each one gets more height, divided in the same way a file with fewer signals does. Group rules,
+scale bars and exported labels are calculated between visible neighbours. A cursor value belongs to its own row.
+Notes and counts about fitted, adjusted, bad or unfiltered rows count only the rows that are drawn.
+
+The choice belongs to the montage where it was made. A montage not touched shows every row; returning to a touched
+montage restores that montage's own set. Opening another file forgets every set and shows every row. The page says
+the count whenever one or more rows are hidden, and the saved picture carries the same fact. A visibility choice is
+remembered by its derivation and montage row number, so duplicate names remain distinct. A bad mark, a row's own
+scale and the keyboard row stay with their signal when rows above are hidden or shown. When hiding or showing rows,
+the first visible signal that remains shown keeps its place at the top of the trace scroll; if it was hidden, the
+next shown signal below it takes that place, and a view already at the end stays at the end.
+
+Large browser text. The gain stepper and sensitivity choice use the same enlarged control height. On laptop widths
+they share one line when the containing control row has room; below those widths the pair may wrap. Whole controls wrap before the pair does, which keeps the top bar lower and leaves the traces more room.
+
+The channel label column is one tab stop with a roving tabindex. Arrow Up and Arrow Down move the focused row, plus
+and minus change that row's scale, and B marks it bad or clears the mark. A scale or bad-mark key first moves the
+trace scroll position only enough to bring its focused row fully back into view, so an off-screen row is never edited
+unseen. In the channel list and trace field, a key pressed with Ctrl, Cmd or Alt is left to the browser, so page zoom
+and browser shortcuts still work there; this sentence does not describe the depth slider or other controls with their
+own key handling. After a scale or bad-mark action, focus stays on the same row. When focus moves by keyboard, or the
+list receives focus by Tab, the trace scroll position moves only enough for the focused row to be fully visible. A
+mouse click on a label does not move that scroll position. Re-rendering the rows does not move the scroll position back
+to the focused row.
+
+The row buttons follow their row while the list scrolls and stay inside the trace field, never over the top bar or the
+strip below. Escape hides them without moving focus and stops that key event there; Up, Down, a scale key, B or
+entering a row with the pointer shows them again. Turning to another page also hides them. When a row was focused only by a mouse click, the
+buttons also hide after the pointer leaves. When focus came by keyboard or touch, they remain while that row keeps
+focus even if the pointer leaves. The trace and label scroll positions are synchronized in both directions. Each side
+keeps only its newest unconsumed synchronization write; the next scroll event always takes that pending value away,
+ignores it only when the position is exactly the write, and otherwise treats the position as real input. There is no
+time window in which a reverse wheel movement can be mistaken for an old echo.
+
+Bad channels. A row can be marked bad without moving or removing it. The word `bad` stays in its label while it fits; in a crowded short row it gives way to the name and value, and the quieter trace still marks the row. Its trace is
+drawn at 42 percent opacity (a change in strength, not colour alone) and the row's accessible name says that it is
+bad. The mark is session-only for the open file. A mark made on a single-electrode row whose label names an electrode
+belongs to that electrode: in every montage, a row is bad when its own derivation mark is set or when its plus or
+minus signal is a marked electrode. A mark on a signal without an electrode identifier belongs only to that numbered
+signal. Electrode identity is used only for EEG-like voltage-rate signals, so a non-EEG probe that happens to share
+an electrode name remains its own signal. A bipolar pair can also be marked as a pair. Every row bad through a shared
+electrode says which electrode it is bad through. When a row is bad through an electrode, its bad button says `Clear
+the bad mark from electrode` followed by that electrode's name, and clearing removes the electrode mark; the clear is
+spoken in the live region and shown as a toast. A channel without an electrode identifier instead says only `Marked
+bad` in its tooltip and clears by its signal name, with the signal number added when the same free-form label appears
+more than once. A bipolar pair marked as a pair clears by the pair name. If the row has more than one reason, one
+clear action removes every reason on that row. Row counts in panels count the displayed rows that are bad for either reason. Exported facts count them and name
+the rows after the count, for example `Bad channels 1 marked: #3 Fp1-F7`. The spectrogram picker and exported fact name a bad selected
+spectrogram channel. Power comparisons leave bad EEG and EOG rows out of the channel picker, and the Power panel says
+so; when a selected Power channel becomes bad it is not replaced by an automatic selection, and clearing one channel
+after every usable channel was bad leaves the picker empty until the user chooses it.
+In an average-reference montage, a bad mark changes the mean behind the reference. The row is not removed and
+its position, scroll position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
+reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change; fixed sensitivities, each row's own plus or minus gain and the scroll position stay, and a mark in a view without an average changes no scale. The File panel says that bad channels are left out, and says when one
+good channel or none is left. Exported facts also say how many good channels remain and name the bad rows left out,
+whether those rows are shown or hidden. Adding annotations to the open recording, or trying a file that does not
+replace it, does not cancel the reference update; only a recording that opens in its place does.
+
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned
 as 10*log10. `nfft` is the next power of two at or above `nperseg` (radix-2 FFT). Long ranges are computed in
@@ -289,9 +421,10 @@ segments. Gap-touching Welch segments count at gaps. Settling-touching segments 
 gap-free run share one filter-settling count; one touching both counts once, at the gap. Forward gaps split those
 runs; backward onset overlaps do not, matching the filter. Gap and settling seconds, exact unchanged runs of at
 least about a second, and samples at a digital limit are disclosed. When the 120 s margin cap can cut settling,
-the quality line says so. The picker is limited to usable EEG and EOG voltage channels; an empty picker says
+the quality line says so. The picker is limited to usable EEG and EOG voltage channels; a picker with no usable inputs says
 "This file has no EEG or EOG channel this comparison can use." The montage and display filters apply to both
-stretches and are named. Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
+stretches and are named. Rows marked bad are not offered in the picker, and the panel says how many are left out.
+Filters still run on each gap-free run separately. B/A is 10*log10 power ratio in dB,
 absent when either side has no power, with no significance or diagnostic claim. When no usable segment of a stretch
 changes at all in the recording, its power is 0 also after filtering, and share and B/A are absent. The worker runs one comparison
 at a time; a newer comparison or another file stops the one before.
@@ -310,8 +443,9 @@ The README (Tested against) has the exact commands and counts. Summary:
 - MNE-Python: physical values times the unit scale agree to 1e-9 relative on all highest-rate channels (BioSemi
   Status excluded).
 - BioSemi Status triggers: synthetic continuous, mixed-rate and discontinuous files and one small real BDF are
-  compared with MNE `find_events` and pyEDFlib native samples. Continuous-file times and values agree. MNE
-  concatenates the discontinuous file, so its post-gap time is early; Leadline's recorded-onset time is correct.
+  compared with MNE `find_events` and pyEDFlib native samples. The test files have no clock drift. Continuous-file
+  times and values agree. MNE concatenates the discontinuous file, so its post-gap time is early. Leadline keeps
+  the measured pause.
   The asynchronous scan is measured on a synthetic 500 MB BDF: time to the first picture is compared with the
   synchronous scan and with a build without trigger decoding, and paging and a filter change are measured while
   the scan is under way.

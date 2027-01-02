@@ -94,7 +94,8 @@ export function parseTals(bytes: Uint8Array, firstSignal: boolean): TalResult {
     let s = firstSep + 1;
     while (s < tal.length) {
       const e = tal.indexOf(0x14, s);
-      texts.push(utf8.decode(tal.subarray(s, e)));
+      // The timekeeping text at the start of every record is empty.
+      texts.push(e === s ? '' : utf8.decode(tal.subarray(s, e)));
       s = e + 1;
     }
     let startText = 0;

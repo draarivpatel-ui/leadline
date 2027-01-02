@@ -55,7 +55,7 @@
   --t-xl: 1.75rem;
 
   --bar-h: 56px;
-  --labels-w: 136px;
+  --labels-w: 8.5rem;
   --panel-w: 280px;
   --radius: 6px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -125,6 +125,8 @@ input {
 }
 
 .mark {
+  position: relative;
+  z-index: 1;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -198,9 +200,14 @@ input {
 }
 
 .btn-large {
-  height: 44px;
-  padding: 0 18px;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding: 8px 18px;
   font-size: var(--t-md);
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .menu {
@@ -211,7 +218,7 @@ input {
   position: absolute;
   top: calc(100% + 6px);
   left: 0;
-  min-width: 300px;
+  min-width: 18.75rem;
   padding: 6px;
   background: var(--water);
   border: 1px solid var(--land-rule);
@@ -230,6 +237,23 @@ input {
   border-radius: 5px;
   background: none;
   cursor: pointer;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  /* Use the bar's padding for taps without taking height from the traces. */
+  .bar-file .btn {
+    position: relative;
+  }
+  .bar-file .btn::before {
+    content: '';
+    position: absolute;
+    inset-inline: 0;
+    top: calc(50% - 22px);
+    height: 44px;
+  }
+  .menu-list button {
+    min-height: 44px;
+  }
 }
 
 .menu-list button:hover,
@@ -255,6 +279,11 @@ input {
   border-left: 1px solid var(--land-rule);
 }
 
+.bar.text-crowded .controls {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   gap: 2px;
@@ -268,7 +297,7 @@ input {
 }
 
 .field select {
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   padding: 0 26px 0 8px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -297,11 +326,11 @@ input {
 .stepper {
   display: flex;
   align-items: center;
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
 }
 
 .stepper .btn {
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   width: 30px;
 }
 
@@ -314,8 +343,9 @@ input {
 }
 
 .stepper output {
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   min-width: 48px;
+  padding-inline: 3px;
   display: grid;
   place-items: center;
   border-block: 1px solid var(--land-rule);
@@ -332,6 +362,56 @@ input {
 
 #sensitivity {
   width: 7.2rem;
+}
+
+.channels-open {
+  height: 30px;
+  flex: none;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.channels-open .rows-icon {
+  display: none;
+}
+
+.channels-open.channels-compact {
+  gap: 0;
+  padding-inline: 0;
+}
+
+.channels-open.channels-compact .rows-icon {
+  display: block;
+}
+
+.channels-open.channels-compact.channels-has-hidden .rows-icon {
+  display: none;
+}
+
+.controls > .channels-open {
+  align-self: flex-end;
+}
+
+.controls > .channels-open.channels-compact {
+  padding-inline: 0;
+}
+
+.row-reset {
+  height: 30px;
+  padding: 0 8px;
+  margin: 0 0 10px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .proof-short {
@@ -362,7 +442,7 @@ input {
 }
 
 .measure-dialog {
-  width: min(430px, calc(100vw - 32px));
+  width: min(26.875rem, calc(100vw - 32px));
   padding: 0;
   border: 1px solid var(--grid-strong);
   border-radius: 10px;
@@ -404,7 +484,7 @@ input {
 
 .measure-field input {
   width: 9rem;
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   padding: 0 8px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -429,8 +509,140 @@ input {
   gap: 8px;
 }
 
+.channels-dialog {
+  width: min(28rem, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  padding: 0;
+  border: 1px solid var(--grid-strong);
+  border-radius: 10px;
+  background: var(--water);
+  color: var(--ink);
+  box-shadow: 0 18px 50px rgba(24, 34, 46, 0.14);
+}
+
+.channels-dialog::backdrop {
+  background: rgba(24, 34, 46, 0.18);
+}
+
+.channels-form {
+  max-height: calc(100vh - 26px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 24px;
+}
+
+.channels-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.channels-head h2 {
+  margin: 0;
+  font: 600 var(--t-xl) / 1.15 var(--face-chart);
+}
+
+#channels-shown {
+  flex: 0 1 auto;
+  min-width: 0;
+  font: 500 var(--t-sm) / 1.2 var(--face-ui);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  text-align: right;
+}
+
+.channels-filter {
+  gap: 6px;
+}
+
+.channels-filter input {
+  width: 100%;
+  height: max(30px, calc(1.45em + 2px));
+  padding: 0 8px;
+  border: 1px solid var(--land-rule);
+  border-radius: 5px;
+  background: var(--water);
+  font-size: var(--t-sm);
+  color: var(--ink);
+}
+
+.channels-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.channels-close {
+  justify-content: flex-end;
+}
+
+.channels-list {
+  flex: 1 1 auto;
+  min-height: 5rem;
+  max-height: 26rem;
+  overflow: auto;
+  border: 1px solid var(--land-rule);
+  border-radius: 6px;
+  background: var(--water);
+}
+
+.channel-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 5px 10px;
+  font: 500 var(--t-sm) / 1.2 var(--face-chart);
+  color: var(--ink);
+}
+
+.channel-choice + .channel-choice {
+  border-top: 1px solid var(--grid);
+}
+
+.channel-choice input {
+  flex: none;
+  accent-color: var(--ink);
+}
+
+.channel-choice span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.channels-no-matches {
+  margin: 0;
+  padding: 18px 10px;
+  font: 500 var(--t-sm) / 1.3 var(--face-chart);
+  color: var(--ink-2);
+  text-align: center;
+}
+
 .bar-settings-toggle {
   display: none;
+  position: relative;
+}
+
+.settings-channel-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 18px;
+  padding: 1px 2px;
+  border: 1px solid var(--land-rule);
+  border-radius: 8px;
+  background: var(--water);
+  color: var(--ink);
+  font: 600 9px / 1.1 var(--face-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
 }
 
 body:not(.has-file) .controls,
@@ -480,13 +692,15 @@ body.has-file .before-file {
   height: 100%;
   overflow: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding: 32px 16px;
   background: var(--land-2);
 }
 
 .start-inner {
-  width: min(620px, 100%);
+  width: min(38.75rem, 100%);
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 36px 36px 30px;
   background: var(--water);
@@ -584,7 +798,18 @@ body.has-file .before-file {
   position: relative;
   background: var(--land-2);
   border-right: 1px solid var(--land-rule);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.labels::-webkit-scrollbar {
+  display: none;
+}
+
+.label-rows {
+  position: relative;
+  width: 100%;
 }
 
 .row-label {
@@ -598,6 +823,13 @@ body.has-file .before-file {
   font: 500 var(--t-sm) / 1 var(--face-chart);
   color: var(--ink);
   border-bottom: 1px solid transparent;
+  user-select: none;
+  cursor: ns-resize;
+}
+
+.row-label:focus-visible {
+  z-index: 3;
+  outline-offset: -2px;
 }
 
 .row-label .name {
@@ -619,13 +851,17 @@ body.has-file .before-file {
 }
 
 .row-label:not(.tall) {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  grid-template-areas: 'name tag val bar';
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
+  grid-template-areas: 'name val tag bar';
 }
 
 /* Rows drawn without some or all of the chosen filters: a small tag, and the name in the sloped cut. */
 .row-label .tag {
   grid-area: tag;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 0.625rem / 1 var(--face-chart);
   letter-spacing: 0.02em;
   color: var(--warn);
@@ -633,6 +869,54 @@ body.has-file .before-file {
 
 .row-label .tag:empty {
   display: none;
+}
+
+/* Row scale and bad-mark tools stay out of the chart until its row is pointed at or focused. They begin just
+   inside the trace column, so even a small phone keeps the channel word, scale bar and number uncovered. */
+.row-tools {
+  position: absolute;
+  left: calc(var(--labels-w) + 4px);
+  top: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--land-rule);
+  border-radius: 5px;
+  background: var(--water);
+  visibility: hidden;
+  z-index: 5;
+}
+
+.row-tools.show {
+  visibility: visible;
+}
+
+.row-tool {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.625rem / 1 var(--face-ui);
+  cursor: pointer;
+}
+
+.row-larger,
+.row-smaller {
+  font-size: 0.875rem;
+}
+
+.row-tool:hover {
+  background: var(--depth-1);
+}
+
+.row-tool[aria-pressed='true'] {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .row-label.unfiltered .name,
@@ -662,6 +946,11 @@ body.has-file .before-file {
   line-height: 1.1;
 }
 
+.labels.text-enlarged .row-label.tall .name {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .row-label.tall .scale,
 .row-label.tall .val {
   display: block;
@@ -680,6 +969,10 @@ body.has-file .before-file {
 
 .row-label .val {
   grid-area: val;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 400 var(--t-xs) / 1 var(--face-ui);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -710,6 +1003,20 @@ body.has-file .before-file {
 
 .traces canvas {
   display: block;
+}
+
+.channels-empty {
+  grid-column: 2;
+  grid-row: 1;
+  place-self: center;
+  z-index: 2;
+  max-width: min(32rem, calc(100% - 24px));
+  margin: 0;
+  padding: 0 12px;
+  font: 500 var(--t-md) / 1.35 var(--face-chart);
+  color: var(--ink-2);
+  text-align: center;
+  pointer-events: none;
 }
 
 .busy {
@@ -782,6 +1089,131 @@ body.has-file .before-file {
   background: none;
 }
 
+body.text-enlarged .tabs {
+  flex-wrap: wrap;
+}
+
+body.text-enlarged .tabs [role='tab'] {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+
+body.text-enlarged .panel-close {
+  flex: none;
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  body.text-enlarged .controls .field:has(> #montage) {
+    flex: 0 1 auto;
+    min-width: min(6rem, 10vw);
+  }
+
+  body.text-enlarged .controls .field:has(> #montage) select {
+    width: 100%;
+  }
+}
+
+body.text-enlarged .gain-controls {
+  max-width: 100%;
+}
+
+body.text-enlarged .field select {
+  max-width: 100%;
+}
+
+@media (max-width: 1180px) {
+  body.text-enlarged .gain-controls {
+    flex-wrap: wrap;
+  }
+
+  body.text-enlarged .bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  body.text-enlarged .controls {
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 6px;
+  }
+}
+
+@media (max-width: 360px) {
+  .channels-dialog {
+    width: calc(100vw - 16px);
+  }
+
+  .channels-form {
+    padding: 16px 12px;
+  }
+
+  body.text-enlarged .channels-head h2 {
+    font-size: var(--t-lg);
+  }
+
+  .start-actions .btn-large {
+    padding-inline: 8px;
+    font-size: var(--t-sm);
+  }
+
+  body.text-enlarged.text-facts-stack .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  body.text-enlarged.text-facts-stack .facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1180px) {
+  body.text-enlarged.text-facts-stack .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  body.text-enlarged.text-facts-stack .facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+@media (min-width: 1181px) {
+  body.text-enlarged.text-facts-stack .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px 0;
+  }
+
+  body.text-enlarged.text-facts-stack .facts dd {
+    margin-bottom: 8px;
+  }
+}
+
+body.text-facts-stack .field select:not([multiple]) {
+  height: max(30px, calc(1.2em + 2px));
+  line-height: 1.2;
+}
+
+body.text-facts-stack :is(.stepper, .stepper .btn, .stepper output) {
+  height: max(30px, calc(1.2 * var(--t-sm) + 2px));
+}
+
+body.text-enlarged .chart {
+  padding-top: 4px;
+}
+
+body.text-facts-stack .chart {
+  padding-top: 4px;
+}
+
+body.text-facts-stack .chart-head {
+  margin-bottom: 4px;
+}
+
+body.text-facts-stack .timeline span {
+  top: 1px;
+}
+
 .pane {
   min-width: 0;
   overflow: auto;
@@ -818,6 +1250,12 @@ body.has-file .before-file {
 
 .ann-pager[hidden] {
   display: none;
+}
+
+@media (max-height: 700px) {
+  body.text-enlarged .ann-pager {
+    position: static;
+  }
 }
 
 .ann-list {
@@ -958,7 +1396,7 @@ body.has-file .before-file {
   display: block;
   min-width: 0;
   width: 100%;
-  height: 30px;
+  height: max(30px, calc(1.45em + 2px));
   padding: 0 6px;
   border: 1px solid var(--land-rule);
   border-radius: 5px;
@@ -1098,6 +1536,64 @@ body.has-file .before-file {
 
 .power-db {
   font-weight: 600;
+}
+
+body.text-enlarged .power-scroll {
+  overflow-x: auto;
+}
+
+body.text-enlarged .power-table {
+  min-width: 0;
+  display: block;
+}
+
+body.text-enlarged .power-table thead {
+  display: none;
+}
+
+body.text-enlarged .power-table tbody,
+body.text-enlarged .power-table caption {
+  display: block;
+}
+
+body.text-enlarged .power-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.text-enlarged .power-table tbody th,
+body.text-enlarged .power-table td {
+  display: block;
+  min-width: 0;
+  overflow-wrap: normal;
+}
+
+body.text-enlarged .power-table tbody th {
+  width: auto;
+  grid-column: 1 / -1;
+}
+
+body.text-enlarged .power-table .power-db {
+  grid-column: 1 / -1;
+}
+
+body.text-enlarged .power-band-name,
+body.text-enlarged .power-band-range {
+  display: block;
+}
+
+body.text-enlarged .power-table td[data-zone-label]::before {
+  content: attr(data-zone-label);
+  display: block;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+body.text-enlarged .power-abs,
+body.text-enlarged .power-rel,
+body.text-enlarged .power-db {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* ---------- chart strip ---------- */
@@ -1257,6 +1753,29 @@ body.has-file .before-file {
   }
 }
 
+@media (min-width: 1181px) and (max-width: 48em) {
+  body.text-enlarged .bar {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 8px;
+  }
+
+  body.text-enlarged .local {
+    max-width: none;
+  }
+
+  body.text-enlarged .controls {
+    order: 5;
+    width: 100%;
+    flex-basis: 100%;
+    gap: 4px;
+    margin: 4px 0 0;
+    padding: 10px 0 2px;
+    border-left: 0;
+    border-top: 1px solid var(--land-rule);
+  }
+}
+
 @media (min-width: 1181px) and (max-width: 1400px) {
   .bar {
     gap: 6px;
@@ -1289,6 +1808,10 @@ body.has-file .before-file {
   }
 }
 
+body.text-facts-stack .controls {
+  row-gap: 0;
+}
+
 @media (max-width: 1180px) {
   .bar {
     flex-wrap: wrap;
@@ -1316,7 +1839,11 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 92px;
+    --labels-w: 6.5rem;
+  }
+  .row-label:not(.tall) {
+    column-gap: 0.125rem;
+    padding: 0 0.125rem 0 0.1875rem;
   }
   .bar {
     gap: 6px;
@@ -1360,11 +1887,25 @@ body.has-file .before-file {
     position: fixed;
     inset: auto 0 0 0;
     height: 60vh;
-    z-index: 5;
+    z-index: 6;
     border-left: 0;
     border-top: 1px solid var(--land-rule);
     box-shadow: 0 -12px 30px rgba(24, 34, 46, 0.18);
   }
+
+  body:has(.viewer:not(.panel-hidden)) :is(.bar, .chart) :is(a[href], button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 62vh;
+  }
+
+  body:has(.viewer:not(.panel-hidden)) .panel :is(a[href], button, input, select, textarea, [tabindex]) {
+    scroll-margin-bottom: 0;
+  }
+
+  body:has(.viewer:not(.panel-hidden)) .chart:has(:focus-visible) {
+    padding-bottom: calc(62vh + 8px);
+    margin-bottom: -62vh;
+  }
+
   .row-label {
     padding: 0 6px 0 8px;
   }
@@ -1381,7 +1922,8 @@ body.has-file .before-file {
     grid-template-rows: 26px 48px 18px;
   }
   .clock {
-    min-width: 5.5rem;
+    min-width: 0;
+    flex: none;
     font-size: var(--t-sm);
   }
   .chart-head .field-inline select {
@@ -1399,6 +1941,11 @@ body.has-file .before-file {
   .field-inline > span {
     display: none;
   }
+  .channels-open {
+    height: 30px;
+    padding: 0 8px;
+    font-size: var(--t-xs);
+  }
   .save-figure {
     width: 30px;
     padding: 0;
@@ -1408,8 +1955,7 @@ body.has-file .before-file {
     display: none;
   }
   .chart-head {
-    row-gap: 4px;
-    gap: 8px;
+    gap: 4px 6px;
     padding-left: 8px;
   }
   .scale-box {
@@ -1419,7 +1965,7 @@ body.has-file .before-file {
     min-height: 24px;
   }
   .menu-list {
-    min-width: min(300px, calc(100vw - 24px));
+    min-width: min(18.75rem, calc(100vw - 24px));
   }
 }
 

@@ -7,7 +7,8 @@ export type Request =
   | { id: number; type: 'open'; file: Blob; name: string; allowTruncated?: boolean; requireSignals?: boolean }
   | { id: number; type: 'call'; method: EngineMethod; args: unknown[] }
   | { id: number; type: 'close' }
-  | { id: number; type: 'cancelBandPower' };
+  | { id: number; type: 'cancelBandPower' }
+  | { id: number; type: 'cancelSpectrogram' };
 
 export type Response =
   | { id: number; ok: true; value: unknown }

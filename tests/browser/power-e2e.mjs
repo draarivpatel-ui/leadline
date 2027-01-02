@@ -167,13 +167,24 @@ try {
       b: z ? alpha(z[1]) : 0,
       method: document.querySelector('.power-method')?.textContent ?? '',
       quality: [...document.querySelectorAll('.power-note')].map((x) => x.textContent),
+      roles: (() => {
+        const table = document.querySelector('.power-table');
+        return {
+          table: table?.getAttribute('role'),
+          groups: [...(table?.querySelectorAll('thead,tbody') ?? [])].map((el) => el.getAttribute('role')).join(),
+          rows: [...(table?.querySelectorAll('tr') ?? [])].map((el) => el.getAttribute('role')).join(),
+          headers: [...(table?.querySelectorAll('thead th') ?? [])].map((el) => el.getAttribute('role')).join(),
+          rowHeaders: [...(table?.querySelectorAll('tbody th') ?? [])].map((el) => el.getAttribute('role')).join(),
+          cells: [...(table?.querySelectorAll('tbody td') ?? [])].map((el) => el.getAttribute('role')).join(),
+        };
+      })(),
       zones: window.__leadline.state.powerZones,
       channelOptions: window.__powerChannelOptions,
     };
   });
   const db = 10 * Math.log10(answer.b / answer.a);
   check('keyboard-marked stretches give a four-band table and the alpha step is near 6 dB', answer.has && answer.rows === 4 && db > 5.4 && db < 6.6, `A ${answer.a}, B ${answer.b}, ${db} dB, ${answer.status}`);
-  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
+  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && /partial segment at the end is left out, not zero padded/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
   await page.evaluate(() => window.__leadline.goTo(5));
   await ready(page);
   const afterTurn = await page.evaluate(() => window.__leadline.state.powerZones);
@@ -183,6 +194,13 @@ try {
   const invalid = await page.evaluate(() => window.__powerInvalid);
   check('invalid stretch times are named and marked on the input', !!invalid && invalid.endInvalid && /start before its end/.test(invalid.status), JSON.stringify(invalid));
   check('only EEG and EOG voltage channels are offered, with written-out volt units counting as voltage', Array.isArray(answer.channelOptions) && answer.channelOptions.length === 2 && answer.channelOptions[0] === 'EEG Cz' && answer.channelOptions[1] === 'EEG Pz', JSON.stringify(answer.channelOptions));
+  check(
+    'the Power table keeps explicit table, group, row, header and cell roles',
+    answer.roles.table === 'table' && answer.roles.groups === 'rowgroup,rowgroup' &&
+      answer.roles.rows === 'row,row,row,row,row' && answer.roles.headers === 'columnheader,columnheader,columnheader,columnheader' &&
+      answer.roles.rowHeaders === 'rowheader,rowheader,rowheader,rowheader' && answer.roles.cells.split(',').every((role) => role === 'cell') && answer.roles.cells.split(',').length === 12,
+    JSON.stringify(answer.roles),
+  );
   await page.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
   await settle(page);
   await page.screenshot({ path: join(out, 'power-desktop-light.png') });
@@ -209,12 +227,84 @@ try {
       panelBox: [panel.left, panel.right],
       panelScroll: document.getElementById('pane-power').scrollHeight > document.getElementById('pane-power').clientHeight,
       table: document.querySelector('.power-table')?.getBoundingClientRect().width ?? 0,
+      channelHeight: document.getElementById('power-channels').getBoundingClientRect().height,
+      controlSelectHeight: document.getElementById('sensitivity').getBoundingClientRect().height,
     };
   });
-  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200, JSON.stringify(zoomed));
+  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200 && zoomed.channelHeight > zoomed.controlSelectHeight * 1.5, JSON.stringify(zoomed));
   await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
   cleanPageCheck('desktop power', page);
   await page.close();
+
+  async function checkPowerColumns(width, height, expectedPanelWidth, shotName, fontSize = 32) {
+    const narrow = await newPage({ width, height });
+    await openAndCompare(narrow);
+    const ordinary = await narrow.evaluate(() => ({
+      display: getComputedStyle(document.querySelector('.power-table')).display,
+      bandName: getComputedStyle(document.querySelector('.power-band-name')).display,
+      minWidth: getComputedStyle(document.querySelector('.power-table')).minWidth,
+    }));
+    const cdp = await narrow.context().newCDPSession(narrow);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: fontSize, fixed: fontSize } });
+    await narrow.waitForTimeout(150);
+    await settle(narrow);
+    await narrow.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
+    await settle(narrow);
+    const power = await narrow.evaluate(() => {
+      const table = document.querySelector('.power-table');
+      const scroll = table?.closest('.power-scroll');
+      const panel = document.getElementById('panel').getBoundingClientRect();
+      const cells = [...(table?.querySelectorAll('tbody th, tbody td') ?? [])].map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          text: el.textContent,
+          left: r.left,
+          right: r.right,
+          inside: r.left >= panel.left - 1 && r.right <= panel.right + 1,
+          fits: el.scrollWidth <= el.clientWidth + 1,
+          wrap: getComputedStyle(el).overflowWrap,
+        };
+      });
+      const names = [...(table?.querySelectorAll('.power-band-name') ?? [])].map((el) => ({
+        text: el.textContent,
+        fits: el.scrollWidth <= el.clientWidth + 1,
+        display: getComputedStyle(el).display,
+      }));
+      return {
+        font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        rows: table?.querySelectorAll('tbody tr').length ?? 0,
+        panelWidth: panel.width,
+        tableWidth: table?.getBoundingClientRect().width ?? 0,
+        scrollClientWidth: scroll?.clientWidth ?? 0,
+        scrollWidth: scroll?.scrollWidth ?? 0,
+        scrollOverflowX: scroll ? getComputedStyle(scroll).overflowX : '',
+        cells,
+        names,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    const percent = Math.round(fontSize / 16 * 100);
+    check(
+      `${width} px power result at ${percent} percent browser text keeps whole names and numbers inside the panel`,
+      ordinary.display === 'table' && ordinary.bandName === 'inline' && ordinary.minWidth === '236px' &&
+        power.font > fontSize - 2 && power.rows === 4 && Math.abs(power.panelWidth - expectedPanelWidth) <= 1 &&
+        power.cells.length === 16 && power.cells.every((c) => c.inside && c.fits && c.wrap === 'normal') &&
+        power.names.length === 4 && power.names.every((n) => n.fits && n.display === 'block') &&
+        power.scrollWidth <= power.scrollClientWidth + 1 && power.scrollOverflowX === 'auto' && power.overflow <= 0,
+      JSON.stringify({ ordinary, power }),
+    );
+    await narrow.screenshot({ path: join(out, shotName) });
+    cleanPageCheck(`${width} power columns`, narrow);
+    await narrow.close();
+  }
+
+  for (const fontSize of [24, 32]) {
+    const percent = Math.round(fontSize / 16 * 100);
+    await checkPowerColumns(1024, 768, 248, `power-1024-text${percent}.png`, fontSize);
+    await checkPowerColumns(1440, 800, 280, `power-1440-text${percent}.png`, fontSize);
+    await checkPowerColumns(1600, 900, 280, `power-1600-text${percent}.png`, fontSize);
+  }
+  await checkPowerColumns(390, 760, 390, 'power-phone-text200.png');
 
   const timesPage = await newPage({ width: 1280, height: 860 });
   await openAndCompare(timesPage);

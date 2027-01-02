@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_sweep:
+        description: Build release 0.1.16 and run the full channel opener sweep
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -12,6 +19,7 @@ jobs:
   test:
     name: test
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:
@@ -33,9 +41,68 @@ jobs:
         run: npm run build
       - name: Browser checks on the built app
         run: node tests/browser/app-e2e.mjs
+      - name: Layout regression checks on the built app
+        run: node tests/browser/layout-e2e.mjs
       - name: Stretch power checks on the built app
         run: node tests/browser/power-e2e.mjs
       - name: Clinical scale checks on the built app
         run: node tests/browser/clinical-e2e.mjs
       - name: Figure export checks on the built app
         run: node tests/browser/figure-e2e.mjs
+      - name: Channel scale and bad-mark checks on the built app
+        run: node tests/browser/channel-e2e.mjs
+      - name: Scroll anchor checks on the built app
+        run: node tests/browser/scroll-anchor-e2e.mjs chromium
+
+  channel-picker:
+    name: channel picker
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22'
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Type check and build
+        run: npm run build
+      - name: Install WebKit for channel picker checks
+        run: npx playwright-core install --with-deps webkit
+      - name: Channel picker checks on the built app
+        run: node tests/browser/channel-picker-e2e.mjs
+      - name: Channel opener height checks on the built app
+        run: node tests/browser/channel-picker-height-sweep.mjs
+      - name: Channel opener pictures on the built app
+        run: node tests/browser/channel-picker-height-sweep.mjs --shots --out artifacts/channel-picker-shots
+      - name: Check out the released 0.1.16 build base
+        if: inputs.full_sweep == true
+        run: |
+          git fetch --depth 1 origin 4bdc432ea1b5b4ba410c37192712cc7ef5a104d8
+          git worktree add base-build 4bdc432ea1b5b4ba410c37192712cc7ef5a104d8
+      - name: Build the released 0.1.16 base
+        if: inputs.full_sweep == true
+        run: cd base-build && npm ci --ignore-scripts && npm run build
+      - name: Channel opener full sweep against the released build
+        if: inputs.full_sweep == true
+        run: node tests/browser/channel-picker-height-sweep.mjs --full --head dist --base base-build/dist --out artifacts/channel-picker-sweep
+      - name: Save channel opener pictures
+        if: always()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: channel-picker-shots
+          path: artifacts/channel-picker-shots
+          retention-days: 1
+      - name: Save channel opener sweep
+        if: inputs.full_sweep == true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: channel-picker-sweep
+          path: artifacts/channel-picker-sweep
+          retention-days: 1
