@@ -174,6 +174,17 @@ function sweepTsv(rows) {
   return `${tsv.join('\n')}\n`;
 }
 
+async function measureClean(page) {
+  let first = await measure(page);
+  if ((first.overflow ?? 0) > 0.5) {
+    // Chrome can report the previous width's horizontal scroll extent synchronously after a viewport resize.
+    // One rendered frame separates a stale number from an overflow that really stays on the page.
+    await settle(page);
+    first = await measure(page);
+  }
+  return first;
+}
+
 async function runSweep(browser, baseUrl, headUrl) {
   const scenarios = full ? scenariosFull : scenariosQuick;
   const widths = full ? widthsFull : widthsQuick;
@@ -203,13 +214,13 @@ async function runSweep(browser, baseUrl, headUrl) {
             await headBuild.page.setViewportSize({ width, height: 800 });
             await setPanelForWidth(headBuild.page, width);
             if (width === 770 || width === 1190) await settle(headBuild.page);
-            const head = await measure(headBuild.page);
+            const head = await measureClean(headBuild.page);
             let base = baseByWidth.get(width);
             if (baseBuild && !base) {
               await baseBuild.page.setViewportSize({ width, height: 800 });
               await setPanelForWidth(baseBuild.page, width);
               if (width === 770 || width === 1190) await settle(baseBuild.page);
-              base = await measure(baseBuild.page);
+              base = await measureClean(baseBuild.page);
               baseByWidth.set(width, base);
             }
             const row = {
