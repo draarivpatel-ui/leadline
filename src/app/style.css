@@ -55,7 +55,7 @@
   --t-xl: 1.75rem;
 
   --bar-h: 56px;
-  --labels-w: 136px;
+  --labels-w: 8.5rem;
   --panel-w: 280px;
   --radius: 6px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -255,6 +255,11 @@ input {
   border-left: 1px solid var(--land-rule);
 }
 
+.bar.text-crowded .controls {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
 .field {
   display: grid;
   gap: 2px;
@@ -332,6 +337,24 @@ input {
 
 #sensitivity {
   width: 7.2rem;
+}
+
+.row-reset {
+  height: 30px;
+  padding: 0 8px;
+  margin: 0 0 10px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .proof-short {
@@ -584,7 +607,18 @@ body.has-file .before-file {
   position: relative;
   background: var(--land-2);
   border-right: 1px solid var(--land-rule);
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.labels::-webkit-scrollbar {
+  display: none;
+}
+
+.label-rows {
+  position: relative;
+  width: 100%;
 }
 
 .row-label {
@@ -598,6 +632,13 @@ body.has-file .before-file {
   font: 500 var(--t-sm) / 1 var(--face-chart);
   color: var(--ink);
   border-bottom: 1px solid transparent;
+  user-select: none;
+  cursor: ns-resize;
+}
+
+.row-label:focus-visible {
+  z-index: 3;
+  outline-offset: -2px;
 }
 
 .row-label .name {
@@ -619,13 +660,17 @@ body.has-file .before-file {
 }
 
 .row-label:not(.tall) {
-  grid-template-columns: minmax(0, 1fr) auto auto auto;
-  grid-template-areas: 'name tag val bar';
+  grid-template-columns: minmax(0, 1fr) minmax(0, max-content) minmax(0, max-content) auto;
+  grid-template-areas: 'name val tag bar';
 }
 
 /* Rows drawn without some or all of the chosen filters: a small tag, and the name in the sloped cut. */
 .row-label .tag {
   grid-area: tag;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 600 0.625rem / 1 var(--face-chart);
   letter-spacing: 0.02em;
   color: var(--warn);
@@ -633,6 +678,54 @@ body.has-file .before-file {
 
 .row-label .tag:empty {
   display: none;
+}
+
+/* Row scale and bad-mark tools stay out of the chart until its row is pointed at or focused. They begin just
+   inside the trace column, so even a small phone keeps the channel word, scale bar and number uncovered. */
+.row-tools {
+  position: absolute;
+  left: calc(var(--labels-w) + 4px);
+  top: 0;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--land-rule);
+  border-radius: 5px;
+  background: var(--water);
+  visibility: hidden;
+  z-index: 5;
+}
+
+.row-tools.show {
+  visibility: visible;
+}
+
+.row-tool {
+  min-width: 24px;
+  height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink);
+  font: 600 0.625rem / 1 var(--face-ui);
+  cursor: pointer;
+}
+
+.row-larger,
+.row-smaller {
+  font-size: 0.875rem;
+}
+
+.row-tool:hover {
+  background: var(--depth-1);
+}
+
+.row-tool[aria-pressed='true'] {
+  background: var(--warn-soft);
+  color: var(--warn);
 }
 
 .row-label.unfiltered .name,
@@ -662,6 +755,11 @@ body.has-file .before-file {
   line-height: 1.1;
 }
 
+.labels.text-enlarged .row-label.tall .name {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .row-label.tall .scale,
 .row-label.tall .val {
   display: block;
@@ -680,6 +778,10 @@ body.has-file .before-file {
 
 .row-label .val {
   grid-area: val;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font: 400 var(--t-xs) / 1 var(--face-ui);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -1316,7 +1418,11 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 92px;
+    --labels-w: 6.5rem;
+  }
+  .row-label:not(.tall) {
+    column-gap: 0.125rem;
+    padding: 0 0.125rem 0 0.1875rem;
   }
   .bar {
     gap: 6px;

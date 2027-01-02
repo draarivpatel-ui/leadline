@@ -173,7 +173,7 @@ try {
   });
   const db = 10 * Math.log10(answer.b / answer.a);
   check('keyboard-marked stretches give a four-band table and the alpha step is near 6 dB', answer.has && answer.rows === 4 && db > 5.4 && db < 6.6, `A ${answer.a}, B ${answer.b}, ${db} dB, ${answer.status}`);
-  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
+  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && /partial segment at the end is left out, not zero padded/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
   await page.evaluate(() => window.__leadline.goTo(5));
   await ready(page);
   const afterTurn = await page.evaluate(() => window.__leadline.state.powerZones);

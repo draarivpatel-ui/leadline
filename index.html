@@ -112,11 +112,12 @@
       </section>
 
       <section class="viewer" id="viewer" hidden aria-label="Recording">
-        <div class="labels" id="labels" aria-hidden="true"></div>
+        <div class="labels" id="labels" role="group" aria-label="Channels" tabindex="-1"></div>
         <div class="traces" id="traces-wrap" tabindex="0">
           <canvas id="traces" role="img" aria-label="Signal traces"></canvas>
         </div>
         <div class="busy" id="busy" hidden>Reading</div>
+        <div class="sr-only" id="row-live" role="status" aria-live="polite"></div>
         <aside class="panel" id="panel" aria-label="Recording details">
           <div class="tabs" role="tablist">
             <button role="tab" type="button" id="tab-ann" aria-selected="true" aria-controls="pane-ann">Annotations <span class="count" id="ann-count">0</span></button>
@@ -154,6 +155,7 @@
             </div>
             <label class="field power-channel-field"><span>Channels</span><select id="power-channels" multiple size="6"></select></label>
             <p class="power-status" id="power-empty" hidden>This file has no EEG or EOG channel this comparison can use.</p>
+            <p class="power-status power-bad-note" id="power-bad-note" hidden></p>
             <div class="power-actions">
               <button class="btn btn-primary" type="button" id="power-run">Compare</button>
               <button class="btn" type="button" id="power-cancel" hidden>Stop</button>
@@ -162,8 +164,10 @@
             <div class="power-results" id="power-results"></div>
           </div>
           <div class="pane" id="pane-file" role="tabpanel" aria-labelledby="tab-file" hidden>
+            <button class="btn row-reset" type="button" id="reset-rows" hidden>Reset row scales</button>
             <dl class="facts" id="facts"></dl>
             <div id="notes"></div>
+            <p class="note" id="average-bad-note" hidden></p>
           </div>
         </aside>
       </section>

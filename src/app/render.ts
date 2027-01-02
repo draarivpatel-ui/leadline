@@ -76,6 +76,10 @@ export interface TraceScene {
   /** Display offset subtracted from each channel (window median). */
   offsets: number[];
   gain: number;
+  /** Per-row display multipliers, beside the shared gain. Missing entries are 1. */
+  channelGain?: number[];
+  /** Channels marked bad: drawn quieter, while their rows and values stay in place. */
+  bad?: boolean[];
   /** Channels clipped to their own row (slow, non-EEG signals). */
   tight?: boolean[];
   /** Channels at a chosen sensitivity: a tall wave runs over the rows beside it, as on paper, and is never cut. */
@@ -154,12 +158,13 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
   S.channels.forEach((c, r) => {
     const mid = r * L.rowH + L.rowH / 2;
     const half = L.rowH / 2;
-    const k = (half / (S.scales[r] || 1)) * S.gain;
+    const k = (half / (S.scales[r] || 1)) * S.gain * (S.channelGain?.[r] ?? 1);
     const off = S.offsets[r] ?? 0;
     // EEG convention: negative up. Non-voltage channels draw positive up.
     const sign = isVoltage(c.unit) ? 1 : -1;
     const y = (v: number) => mid + sign * (v - off) * k;
     ctx.save();
+    if (S.bad?.[r]) ctx.globalAlpha = 0.42;
     ctx.beginPath();
     if (S.fixed?.[r]) ctx.rect(0, 0, L.width, H);
     else {
@@ -175,7 +180,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
       for (let i = 0; i < c.columns; i++) {
         const mn = c.data[2 * i];
         const mx = c.data[2 * i + 1];
-        if (Number.isNaN(mn)) {
+        if (!Number.isFinite(mn) || !Number.isFinite(mx)) {
           prevLo = prevHi = Number.NaN;
           continue;
         }
@@ -202,7 +207,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
           gap++;
         }
         const v = c.data[i];
-        if (Number.isNaN(v)) {
+        if (!Number.isFinite(v)) {
           pen = false;
           continue;
         }
@@ -211,7 +216,7 @@ export function drawTraces(ctx: CanvasRenderingContext2D, L: TraceLayout, S: Tra
         else {
           ctx.moveTo(x, y(v));
           // A sample with a gap on both sides has no line to its neighbours: a dot, or it would not be seen at all.
-          if (i + 1 === c.breaks?.[gap] || Number.isNaN(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
+          if (i + 1 === c.breaks?.[gap] || !Number.isFinite(c.data[i + 1] ?? Number.NaN)) ctx.lineTo(x + 1, y(v));
         }
         pen = true;
       }

@@ -21,6 +21,10 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   in the same device-pixel-ratio context. The + and - gain steps remain; the page and saved picture then name the
   effective sensitivity. A tall wave then runs over the rows beside it, as on paper, and is not cut. Rows with ECG or EKG as a word anywhere or as a numbered lead at the start, and rows whose
   units are missing, unknown or non-voltage, keep automatic fitting; the readout and saved picture count them.
+- One row can be made larger or smaller on its own, with its resulting scale shown beside its name when it fits and the cursor is away, or marked bad.
+  Bad rows stay in place, are drawn more quietly and are left out of Power comparisons; the panel says so. A mark on
+  one electrode also marks the bipolar pairs using it. These choices last for the open page only. One action resets
+  every row scale while the shared gain keeps working.
 - High-pass, low-pass and 50/60 Hz notch filters, all zero phase, matching SciPy (`sosfiltfilt`, `filtfilt`).
   They apply to EEG only: respiration, temperature, event, EMG, ECG and other slow or non-voltage channels are
   drawn as recorded, EOG keeps a high-pass of at most 0.3 Hz, and a row drawn without some filter is tagged on
@@ -43,8 +47,8 @@ a sounding; in EEG, a lead is also a channel. The viewer draws a night's sleep a
   frequency's median so changes over the night stand out.
 - Compares two marked stretches in one recording. For each chosen channel the Power tab gives delta, theta,
   alpha and beta power in A and B, each band's share of the measured 0.5 to 30 Hz range, and B/A in dB, absent
-  when either side has no power. Only usable EEG and EOG voltage channels are offered, or the panel says none
-  can be used. Marks stay in the time bar. Too-short stretches, gaps, either-end filter settling, flat pieces
+  when either side has no power. Only usable EEG and EOG voltage channels are offered; the panel says when none
+  can be used and says `Choose a channel.` when choices exist but none is chosen. Marks stay in the time bar. Too-short stretches, gaps, either-end filter settling, flat pieces
   and clipping are named rather than given invented numbers.
 - Opens a recording cut short (a crash, a full disk) as its complete records when asked.
 - Counts the network requests that the page and the worker reading the file make after a file opens, and shows the
@@ -69,12 +73,17 @@ Open a file with **Open** or drop it on the page. To add a hypnogram, select the
 `*-Hypnogram.edf` together.
 
 **Save picture** writes a PNG of the open view at twice the screen size: the traces with their scales and clock
-axis, the hypnogram, the spectrogram and the display settings. Settled fixed scale wording says nominal or measured at
+axis, the hypnogram, the spectrogram and the display settings. Its facts also name every adjusted row by row number,
+name and resulting scale, so a live cursor value cannot hide that scale. Settled fixed scale wording says nominal or measured at
 capture, because printing or resizing the PNG changes its physical size. The file name and the patient fields stay out of it.
 The marks you see are in it, so read them before you share the picture.
 
 Keyboard: left and right arrows page by one window (Shift for a fifth), Home and End.
-Focus the traces before using `+` and `-` for gain.
+Focus the traces before using `+` and `-` for gain. The channel list is one tab stop: Arrow Up and Arrow Down move
+between rows and keep the focused row in view, `+` and `-` change the focused row, and `B` marks it bad or clears
+the mark; those editing keys first bring the row back into view. `Escape` hides the row buttons; Up, Down, a scale key, `B` or entering a row with the pointer shows them again. A mouse can drag a row
+label up or down to make that row smaller or larger. In the channel list and trace field, Ctrl, Cmd and Alt key combinations stay with the browser. With
+a finger the label scrolls normally, a tap shows the row buttons, and the buttons travel with their row.
 The depth profile is a slider: click or drag it, or focus it and use the arrow keys.
 
 ## How it works
@@ -110,7 +119,7 @@ The full specification, with the primary sources and how other readers behave, i
 | Digital and physical samples, 11 files (EDF, EDF+, BDF, BDF+) | pyEDFlib 0.1.42 | SHA-256 of every signal's full arrays identical |
 | Physical samples | MNE-Python 1.8.0 | within 1e-9 relative |
 | Discontinuous EDF+D and BDF+D (pyEDFlib refuses them) | independent Python writer and edfcore 0.6 | record times, segments, annotations and samples equal |
-| BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | continuous-file times and values equal; BDF+D gaps use the recorded onsets, which MNE drops |
+| BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | times and values agree in continuous files tested without drift. Leadline keeps the BDF+D pauses that MNE drops |
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | Welch band power on made-up sines, noise, drift, a step, clipping and several sample rates | SciPy 1.13.1 `welch` and MNE-Python 1.8.0 `psd_array_welch` | SciPy and MNE agree exactly; Leadline within 5.5e-12 absolute and 4.6e-13 relative |
@@ -142,10 +151,15 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - The BioSemi Status channel is decoded only when its layout is certainly BioSemi; otherwise it remains drawn as
   a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
-- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest channel,
-  or 1e-7 s if that is larger, gives no message and does not count as a gap. The limit is checked at each record.
-  Where records overlap, the later one is shown. Small shifts in one direction still add up along the file: where
-  late starts add up to a whole sample, one sample stays blank, and filters and band power stop and start again there.
+- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest
+  channel does not count as a gap. The samples stay together at the rate in the header, and marks and sleep
+  stages move with them. The list of marks shows the written times and durations. Small shifts can add up.
+  Once the difference exceeds half a sample, the file notes and saved picture say how far the clock on the
+  page can differ from the file. When the sample clock is ahead, a pause shorter than that shift keeps its
+  written length. After a pause at least that long the next run starts at its written time, and the correction
+  changes gradually across the pause so marks never run backwards. A backward shift is carried instead. A record
+  that starts more than half a sample early is refused. See
+  [Time grid and gaps](SPEC.md#time-grid-and-gaps) for the 1e-7 s tolerance at very high sample rates.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
   change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device
