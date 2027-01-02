@@ -208,6 +208,32 @@ async function runTextScenario(count, focusMode, position) {
   await context.close();
 }
 
+/** At the end of the list with the topmost whole row focused: larger text must not push that row out. */
+async function runHighFocusAtEndScenario(count) {
+  const { context, page } = await newPage();
+  await openFile(page, count);
+  await scrollToEnd(page);
+  const end = await probe(page);
+  const focusIndex = Math.ceil(end.float);
+  await page.locator('#labels .row-label').nth(focusIndex).evaluate((el) => el.focus({ preventScroll: true }));
+  await settle(page);
+  const states = [await probe(page)];
+  for (const percent of [125, 150, 200, 100]) {
+    await setText(page, percent);
+    states.push(await probe(page));
+  }
+  const back = states.at(-1);
+  const ok = end.maxScroll > 0 && focusIndex < count - 2 && page.errors.length === 0
+    && states.every((x) => x.activeIndex === focusIndex && x.activeWholly && Math.abs(x.labelScroll - x.scroll) <= 0.5)
+    && Math.abs(back.scroll - end.scroll) <= 1.5;
+  check(
+    `${engineName} ${count} rows at the end keep the topmost focused row in view through 125, 150, 200 and back`,
+    ok,
+    JSON.stringify({ focusIndex, states: states.map((x) => ({ scroll: x.scroll, maxScroll: x.maxScroll, rowH: x.rowH, activeIndex: x.activeIndex, activeWholly: x.activeWholly })), errors: page.errors }),
+  );
+  await context.close();
+}
+
 const POSITIONS = 'FP1 FPZ FP2 AF7 AF3 AFZ AF4 AF8 F9 F7 F5 F3 F1 FZ F2 F4 F6 F8 F10 FT9 FT7 FC5 FC3 FC1 FCZ FC2 FC4 FC6 FT8 FT10 T9 T7 C5 C3 C1 CZ C2 C4 C6 T8 T10 TP9 TP7 CP5 CP3 CP1 CPZ CP2 CP4 CP6 TP8 TP10 P9 P7 P5 P3 P1 PZ P2 P4 P6 P8 P10'.split(' ');
 
 async function focusRow(page, index) {
@@ -303,6 +329,7 @@ try {
       await runTextScenario(count, 'visible', position);
     }
     await runTextScenario(count, 'outside', 'middle');
+    await runHighFocusAtEndScenario(count);
   }
   const fullHeights = [900, 758, 500, 640, 350, 500];
   const endExpected = engineName === 'webkit' ? [652, 510, 510, 510, 510, 510, 510] : [652, 510, 652, 652, 652, 652, 652];
