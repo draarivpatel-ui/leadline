@@ -3,9 +3,8 @@
 ## 0.1.16
 
 - Channels marked bad are left out of the average reference. Their rows stay in place against the reference of the good channels, and Power, the spectrogram and the saved picture use that same reference.
-- The File panel and saved picture say how many good channels are left in the average. If every channel in it is bad, no average is applied and the words say the traces are shown as recorded.
-- With large browser text, the gain stepper and sensitivity choice share one height and stay on one line when their row has room, so the top bar no longer takes extra height from the traces.
-- The large-text layout check now compares the real ordinary control geometry and fails if the bar grows through gaps, padding, labels or control heights.
+- The saved picture says how many good channels are left in the average. If every channel in it is bad, no average is applied and the File panel and saved picture say the traces are shown as recorded.
+- With large browser text, the gain stepper and sensitivity choice share one height and stay on one line when their row has room, so the top bar is lower and the traces get more room.
 
 ## 0.1.15
 

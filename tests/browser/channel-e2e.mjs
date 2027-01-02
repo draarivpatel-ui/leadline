@@ -45,12 +45,12 @@ async function newPage(viewport, scale = 1, touch = false, initScript = null) {
 }
 
 /** A plain EDF. The default is one minute with three EEG rows and one slow oximetry row; the wide form adds BioSemi rows. */
-function channelEdf(count = 4, records = 60, labelFor = null) {
+function channelEdf(count = 4, records = 60, labelFor = null, rate = 100, ampFor = null) {
   const f = (v, w) => String(v).padEnd(w, ' ').slice(0, w);
   const first = [
-    { label: labelFor?.(0) ?? 'Fp1', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 0 },
-    { label: labelFor?.(1) ?? 'F3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 1 },
-    { label: labelFor?.(2) ?? 'C3', unit: 'uV', spr: 100, pmin: -100, pmax: 100, phase: 2 },
+    { label: labelFor?.(0) ?? 'Fp1', unit: 'uV', spr: rate, pmin: -100, pmax: 100, phase: 0 },
+    { label: labelFor?.(1) ?? 'F3', unit: 'uV', spr: rate, pmin: -100, pmax: 100, phase: 1 },
+    { label: labelFor?.(2) ?? 'C3', unit: 'uV', spr: rate, pmin: -100, pmax: 100, phase: 2 },
     { label: labelFor?.(3) ?? 'SpO2', unit: '%', spr: 10, pmin: 0, pmax: 100, phase: 3, slow: true },
   ];
   if (labelFor) {
@@ -58,7 +58,7 @@ function channelEdf(count = 4, records = 60, labelFor = null) {
     first[3] = { label: labelFor(3), unit: 'uV', spr: 200, pmin: -100, pmax: 100, phase: 3 };
   }
   const signals = [...first];
-  for (let index = signals.length; index < count; index++) signals.push({ label: labelFor?.(index) ?? `A${index + 1}`, unit: 'uV', spr: labelFor ? 200 : 100, pmin: -100, pmax: 100, phase: index });
+  for (let index = signals.length; index < count; index++) signals.push({ label: labelFor?.(index) ?? `A${index + 1}`, unit: 'uV', spr: labelFor ? 200 : rate, pmin: -100, pmax: 100, phase: index });
   signals.length = count;
   const n = signals.length;
   const head =
@@ -79,7 +79,7 @@ function channelEdf(count = 4, records = 60, labelFor = null) {
       const bytes = Buffer.alloc(2 * s.spr);
       for (let k = 0; k < s.spr; k++) {
         const t = r + k / s.spr;
-        const value = s.slow ? 95 + 2 * Math.sin(2 * Math.PI * 0.1 * t) : 35 * Math.sin(2 * Math.PI * (4 + index) * t + s.phase);
+        const value = s.slow ? 95 + 2 * Math.sin(2 * Math.PI * 0.1 * t) : ampFor?.(index, t) ?? 35 * Math.sin(2 * Math.PI * (4 + index) * t + s.phase);
         const digital = Math.round((value - s.pmin) / (s.pmax - s.pmin) * 65535 - 32768);
         bytes.writeInt16LE(Math.max(-32768, Math.min(32767, digital)), 2 * k);
       }
@@ -183,6 +183,78 @@ const layoutProbe = (page) => page.evaluate(() => {
   };
 });
 
+
+async function pressBadOnRow(page, index) {
+  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+  await page.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
+  await page.keyboard.press('b');
+  await page.waitForFunction(
+    (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+    generation,
+    { timeout: 20000 },
+  );
+  await settle(page);
+}
+
+async function switchMontageOnPage(page, value, rows) {
+  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+  await page.selectOption('#montage', value);
+  await page.waitForFunction(
+    ([g, n]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n,
+    [generation, rows],
+    { timeout: 20000 },
+  );
+  await settle(page);
+}
+
+function traceMeasure(page, rowIndex) {
+  return page.evaluate((row) => {
+    const state = window.__leadline.state;
+    const canvas = document.getElementById('traces');
+    const ctx = canvas.getContext('2d');
+    const rowH = document.querySelector('.row-label').getBoundingClientRect().height;
+    const y0 = Math.max(0, Math.floor(row * rowH));
+    const y1 = Math.min(canvas.height, Math.ceil((row + 1) * rowH));
+    const image = ctx.getImageData(0, y0, canvas.width, Math.max(1, y1 - y0)).data;
+    const inkColor = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim();
+    const ink = [1, 3, 5].map((i) => Number.parseInt(inkColor.slice(i, i + 2), 16));
+    let lo = Infinity;
+    let hi = -Infinity;
+    let count = 0;
+    for (let y = 0; y < y1 - y0; y++) {
+      for (let x = 2; x < canvas.width - 2; x++) {
+        const at = (y * canvas.width + x) * 4;
+        const close = Math.abs(image[at] - ink[0]) + Math.abs(image[at + 1] - ink[1]) + Math.abs(image[at + 2] - ink[2]) < 18 && image[at + 3] > 240;
+        if (!close) continue;
+        lo = Math.min(lo, y);
+        hi = Math.max(hi, y);
+        count++;
+      }
+    }
+    const c = state.win.channels[row];
+    let vlo = Infinity;
+    let vhi = -Infinity;
+    for (const v of c.data) {
+      if (!Number.isFinite(v)) continue;
+      vlo = Math.min(vlo, v);
+      vhi = Math.max(vhi, v);
+    }
+    const scale = state.scales[row];
+    const scaleText = [...document.querySelectorAll('.row-label')].flatMap((el) => [el.querySelector('.scale')?.textContent ?? '', el.querySelector('.val')?.textContent ?? '']).join(' ');
+    const printed = (scaleText.match(/\d+(?:[.,]\d+)?/) ? Number.parseFloat(scaleText.match(/\d+(?:[.,]\d+)?/)[0].replace(',', '.')) : Number.NaN);
+    return {
+      pixels: count ? hi - lo + 1 : 0,
+      expected: (vhi - vlo) / scale * (rowH / 2),
+      scale,
+      printed,
+      scaleText,
+      rowH,
+      amplitude: vhi - vlo,
+      count,
+    };
+  }, rowIndex);
+}
+
 try {
   const page = await newPage({ width: 1440, height: 900 });
   await openGenerated(page);
@@ -275,7 +347,7 @@ try {
     );
     await settle(page);
   };
-  const sameGeometry = (a, b) => a.start === b.start && a.span === b.span && a.scrollTop === b.scrollTop && JSON.stringify(a.scales) === JSON.stringify(b.scales);
+  const sameGeometry = (a, b) => a.start === b.start && a.span === b.span && a.scrollTop === b.scrollTop;
   const dataDistance = (a, b) => Math.max(...a.data.flatMap((row, r) => row.map((v, k) => Math.abs(v - (b.data[r]?.[k] ?? Number.NaN)))), 0);
   await switchMontage('average', 3);
   const averageUse = await averageProbe();
@@ -289,17 +361,106 @@ try {
   await pressBadAndWait();
   const averageCleared = await averageProbe();
   check(
-    'clearing a bad mark with the average open redraws the reference without moving the page or scale',
+    'clearing a bad mark with the average open redraws the reference without moving the page',
     averageCleared.hidden && dataDistance(averageCleared, averageUse) > 1e-3 && sameGeometry(averageCleared, averageUse),
     JSON.stringify({ distance: dataDistance(averageCleared, averageUse), before: { start: averageUse.start, span: averageUse.span, scrollTop: averageUse.scrollTop, scales: averageUse.scales }, after: { start: averageCleared.start, span: averageCleared.span, scrollTop: averageCleared.scrollTop, scales: averageCleared.scales }, note: averageCleared.text }),
   );
   await pressBadAndWait();
   const averageMarkedAgain = await averageProbe();
   check(
-    'marking the channel bad again restores the bad-free reference in place',
+    'marking the channel bad again restores the bad-free reference without moving the page',
     !averageMarkedAgain.hidden && averageMarkedAgain.text === 'The bad channel is left out of the average reference.' && dataDistance(averageMarkedAgain, averageUse) < 1e-3 && sameGeometry(averageMarkedAgain, averageUse),
     JSON.stringify({ distance: dataDistance(averageMarkedAgain, averageUse), note: averageMarkedAgain.text, scales: averageMarkedAgain.scales, first: averageUse.scales }),
   );
+
+  // A 128 Hz file keeps the bad-mark message: the skipped 70 Hz low-pass must not cover it.
+  const hz128 = await newPage({ width: 1440, height: 900 });
+  await hz128.setInputFiles('#file-input', { name: 'channels128.edf', mimeType: 'application/octet-stream', buffer: channelEdf(4, 5, null, 128) });
+  await ready(hz128);
+  await settle(hz128);
+  await switchMontageOnPage(hz128, 'average', 3);
+  await hz128.evaluate(() => { document.getElementById('busy').hidden = true; });
+  await pressBadOnRow(hz128, 1);
+  const markToast = await hz128.evaluate(() => ({ hidden: document.getElementById('busy').hidden, text: document.getElementById('busy').textContent }));
+  await pressBadOnRow(hz128, 1);
+  const clearToast = await hz128.evaluate(() => ({ hidden: document.getElementById('busy').hidden, text: document.getElementById('busy').textContent }));
+  check(
+    'a 128 Hz file keeps bad-mark messages over the skipped low-pass notice',
+    markToast.hidden && !clearToast.hidden && clearToast.text.includes('Cleared the bad mark') && !clearToast.text.includes('Low-pass'),
+    JSON.stringify({ markToast, clearToast }),
+  );
+  await hz128.close();
+
+  // A broken channel fifty times larger than the others is measured again when it leaves the average.
+  const fitPage = await newPage({ width: 1440, height: 900 });
+  const imbalance = (index, t) => (index === 0 ? 95 : 1.9) * Math.sin(2 * Math.PI * (5 + index) * t + index);
+  await fitPage.setInputFiles('#file-input', { name: 'broken50.edf', mimeType: 'application/octet-stream', buffer: channelEdf(4, 20, null, 100, imbalance) });
+  await ready(fitPage);
+  await settle(fitPage);
+  await switchMontageOnPage(fitPage, 'average', 3);
+  const beforeFit = await traceMeasure(fitPage, 1);
+  await pressBadOnRow(fitPage, 0);
+  const afterFit = await traceMeasure(fitPage, 1);
+  const fitScaleMatches = (m) => Number.isFinite(m.printed) && Math.abs(m.printed - m.scale) <= Math.max(0.51, m.scale * 0.03);
+  const fitPixelsMatch = (m) => m.expected > 0 && m.pixels / m.expected > 0.55 && m.pixels / m.expected < 1.45;
+  const stalePixels = afterFit.amplitude / beforeFit.scale * (afterFit.rowH / 2);
+  check(
+    'a 50 times larger broken channel is refitted after its average mark, with the printed scale matching the drawn height',
+    fitScaleMatches(beforeFit) && fitScaleMatches(afterFit) && fitPixelsMatch(beforeFit) && fitPixelsMatch(afterFit) &&
+      afterFit.scale < beforeFit.scale / 5 && afterFit.pixels > stalePixels * 3 + 2,
+    JSON.stringify({ beforeFit, afterFit, stalePixels }),
+  );
+  await fitPage.close();
+
+  // One good average row is named as flat, is not offered as a Power number, and Save refuses an undrawn reference.
+  const flatPage = await newPage({ width: 1440, height: 900 });
+  await flatPage.setInputFiles('#file-input', { name: 'onegood.edf', mimeType: 'application/octet-stream', buffer: channelEdf() });
+  await ready(flatPage);
+  await settle(flatPage);
+  await switchMontageOnPage(flatPage, 'average', 3);
+  await pressBadOnRow(flatPage, 0);
+  await pressBadOnRow(flatPage, 1);
+  const oneGood = await flatPage.evaluate(() => ({
+    note: document.getElementById('average-bad-note').textContent,
+    toast: document.getElementById('busy').textContent,
+    powerOptions: [...document.getElementById('power-channels').options].map((o) => o.textContent),
+    powerNote: document.getElementById('power-bad-note').textContent,
+    powerEmpty: document.getElementById('power-empty').textContent,
+  }));
+  check(
+    'one good average row is said to be flat and is left out of Power',
+    oneGood.note.includes('so it is drawn flat') && oneGood.toast.includes('so it is drawn flat') && oneGood.powerOptions.length === 0 &&
+      oneGood.powerNote.includes('one good average row is flat') && oneGood.powerEmpty.includes('one good average row is flat'),
+    JSON.stringify(oneGood),
+  );
+  await flatPage.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    const original = eeg.setSettings.bind(eeg);
+    eeg.setSettings = (patch) => new Promise((resolve, reject) => setTimeout(() => original(patch).then(resolve, reject), 500));
+  });
+  await flatPage.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+  await flatPage.keyboard.press('b');
+  await flatPage.waitForTimeout(60);
+  await flatPage.click('#save-figure');
+  const saveToast = await flatPage.locator('#busy').textContent();
+  check('Save picture refuses a reference change that is not drawn yet', saveToast?.includes('The traces are still loading') === true, JSON.stringify({ saveToast }));
+  await ready(flatPage);
+  await flatPage.close();
+
+  // Marks made before the montage change are announced when Average is chosen.
+  const switchNotice = await newPage({ width: 1440, height: 900 });
+  await switchNotice.setInputFiles('#file-input', { name: 'switchnotice.edf', mimeType: 'application/octet-stream', buffer: channelEdf() });
+  await ready(switchNotice);
+  await settle(switchNotice);
+  for (const row of [0, 1]) {
+    await switchNotice.locator('#labels .row-label').nth(row).evaluate((el) => el.focus());
+    await switchNotice.keyboard.press('b');
+    await settle(switchNotice);
+  }
+  await switchMontageOnPage(switchNotice, 'average', 3);
+  const montageToast = await switchNotice.locator('#busy').textContent();
+  check('switching to Average with one good channel says that it is drawn flat', montageToast?.includes('One good channel is left in the average reference, so it is drawn flat.') === true, JSON.stringify({ montageToast }));
+  await switchNotice.close();
 
   // In bipolar montages the same electrode mark makes every pair using F3 bad, and Power tells the truth.
   await switchMontage('bipolar', 2);

@@ -218,11 +218,16 @@ try {
   cleanPageCheck('desktop power', page);
   await page.close();
 
-  async function checkPowerColumns(width, height, expectedPanelWidth, shotName) {
+  async function checkPowerColumns(width, height, expectedPanelWidth, shotName, fontSize = 32) {
     const narrow = await newPage({ width, height });
     await openAndCompare(narrow);
+    const ordinary = await narrow.evaluate(() => ({
+      display: getComputedStyle(document.querySelector('.power-table')).display,
+      bandName: getComputedStyle(document.querySelector('.power-band-name')).display,
+      minWidth: getComputedStyle(document.querySelector('.power-table')).minWidth,
+    }));
     const cdp = await narrow.context().newCDPSession(narrow);
-    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: fontSize, fixed: fontSize } });
     await narrow.waitForTimeout(150);
     await settle(narrow);
     await narrow.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
@@ -231,18 +236,22 @@ try {
       const table = document.querySelector('.power-table');
       const scroll = table?.closest('.power-scroll');
       const panel = document.getElementById('panel').getBoundingClientRect();
-      const sr = scroll?.getBoundingClientRect();
-      const columns = [...(table?.querySelectorAll('thead th') ?? [])].map((th) => {
-        const r = th.getBoundingClientRect();
-        const visibleWidth = sr ? Math.max(0, Math.min(r.right, sr.right) - Math.max(r.left, sr.left)) : 0;
-        const center = (r.left + r.right) / 2;
+      const cells = [...(table?.querySelectorAll('tbody th, tbody td') ?? [])].map((el) => {
+        const r = el.getBoundingClientRect();
         return {
-          text: th.textContent,
-          width: r.width,
-          visibleWidth,
-          centerInside: !!sr && center >= sr.left - 0.5 && center <= sr.right + 0.5,
+          text: el.textContent,
+          left: r.left,
+          right: r.right,
+          inside: r.left >= panel.left - 1 && r.right <= panel.right + 1,
+          fits: el.scrollWidth <= el.clientWidth + 1,
+          wrap: getComputedStyle(el).overflowWrap,
         };
       });
+      const names = [...(table?.querySelectorAll('.power-band-name') ?? [])].map((el) => ({
+        text: el.textContent,
+        fits: el.scrollWidth <= el.clientWidth + 1,
+        display: getComputedStyle(el).display,
+      }));
       return {
         font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
         rows: table?.querySelectorAll('tbody tr').length ?? 0,
@@ -250,22 +259,32 @@ try {
         tableWidth: table?.getBoundingClientRect().width ?? 0,
         scrollClientWidth: scroll?.clientWidth ?? 0,
         scrollWidth: scroll?.scrollWidth ?? 0,
-        columns,
+        cells,
+        names,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
       };
     });
+    const percent = Math.round(fontSize / 16 * 100);
     check(
-      `${width} px power result at 200 percent browser text shows all four columns`,
-      power.font > 30 && power.rows === 4 && Math.abs(power.panelWidth - expectedPanelWidth) <= 1 &&
-        power.columns.length === 4 && power.columns.every((c) => c.centerInside && c.visibleWidth > 8) && power.overflow <= 0,
-      JSON.stringify(power),
+      `${width} px power result at ${percent} percent browser text keeps whole names and numbers inside the panel`,
+      ordinary.display === 'table' && ordinary.bandName === 'inline' && ordinary.minWidth === '236px' &&
+        power.font > fontSize - 2 && power.rows === 4 && Math.abs(power.panelWidth - expectedPanelWidth) <= 1 &&
+        power.cells.length === 16 && power.cells.every((c) => c.inside && c.fits && c.wrap === 'normal') &&
+        power.names.length === 4 && power.names.every((n) => n.fits && n.display === 'block') &&
+        power.scrollWidth <= power.scrollClientWidth + 1 && power.overflow <= 0,
+      JSON.stringify({ ordinary, power }),
     );
     await narrow.screenshot({ path: join(out, shotName) });
     cleanPageCheck(`${width} power columns`, narrow);
     await narrow.close();
   }
 
-  await checkPowerColumns(1024, 768, 248, 'power-1024-text200.png');
+  for (const fontSize of [24, 32]) {
+    const percent = Math.round(fontSize / 16 * 100);
+    await checkPowerColumns(1024, 768, 248, `power-1024-text${percent}.png`, fontSize);
+    await checkPowerColumns(1440, 800, 280, `power-1440-text${percent}.png`, fontSize);
+    await checkPowerColumns(1600, 900, 280, `power-1600-text${percent}.png`, fontSize);
+  }
   await checkPowerColumns(390, 760, 390, 'power-phone-text200.png');
 
   const timesPage = await newPage({ width: 1280, height: 860 });

@@ -51,9 +51,9 @@ async function expectReference(e: Engine, excluded: number[]) {
 
 const POSITIONS = 'FP1 FPZ FP2 AF7 AF3 AFZ AF4 AF8 F9 F7 F5 F3 F1 FZ F2 F4 F6 F8 F10 FT9 FT7 FC5 FC3 FC1 FCZ FC2 FC4 FC6 FT8 FT10 T9 T7 C5 C3 C1 CZ C2 C4 C6 T8 T10 TP9 TP7 CP5 CP3 CP1 CPZ CP2 CP4 CP6 TP8 TP10 P9 P7 P5 P3 P1 PZ P2 P4 P6 P8 P10 PO7 PO3 POZ PO4 PO8 O1 OZ O2 IZ NZ'.split(' ');
 
-async function openLargeAverage(count: number) {
+async function openLargeAverage(count: number, records = 300) {
   const e = await Engine.open(synthSource({
-    recordCount: 300,
+    recordCount: records,
     signals: Array.from({ length: count }, (_, index) => ({
       label: index < POSITIONS.length ? POSITIONS[index] : `X${index}`,
       unit: 'uV',
@@ -101,6 +101,23 @@ describe('average reference exclusions', () => {
     console.log(`average exclusion ${count} channels: before median ${before.toFixed(1)} ms, after median ${after.toFixed(1)} ms`);
     expect(after).toBeLessThan(Math.max(count === 64 ? 200 : 300, before * 3));
   }, 30000);
+
+
+  it.each([64, 256])('rebuilding the spectrogram after an exclusion reads one hour in a %i channel file', async (count) => {
+    const e = await openLargeAverage(count, 3600);
+    e.setSettings({ averageExcludedSignals: [0] });
+    const elapsed: number[] = [];
+    let columns = 0;
+    for (let repeat = 0; repeat < 3; repeat++) {
+      const started = performance.now();
+      const tile = await e.spectrogram({ derivation: 1, start: 0, duration: 3600, segment: 4, overlap: 0.5, fmax: 35, columns: 1600 });
+      elapsed.push(performance.now() - started);
+      columns = tile.ntime;
+    }
+    const median = [...elapsed].sort((a, b) => a - b)[1];
+    console.log(`average exclusion spectrogram ${count} channels, one hour: median ${median.toFixed(1)} ms, runs ${elapsed.map((x) => x.toFixed(1)).join('/')}, ${columns} columns`);
+    expect(columns).toBeGreaterThan(0);
+  }, 120000);
 
   it('validates the exclusion list before storing it', async () => {
     const e = await openAverage();

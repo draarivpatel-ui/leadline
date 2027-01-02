@@ -464,8 +464,10 @@ async function applyMontage() {
   // Again, now that the channel list is the new one: a reply that arrived in between belongs to neither.
   settingsChanged();
   const note = S.info?.montages.find((m) => m.id === id)?.note;
-  if (note) showToast(note);
-  pendingNote = note ?? '';
+  const averageNotice = averageReferenceNotice();
+  const lead = [note, averageNotice].filter(Boolean).join(' ');
+  if (lead) showToast(lead);
+  pendingNote = lead;
   S.win = null;
   S.winWidth = 0;
   S.winPxmm = 0;
@@ -521,11 +523,12 @@ async function pump() {
       served = ticket;
       hideUnreadable();
       announceSkipped(win, gen);
-      if (specReferenceDirty) {
+      const rebuildReferenceSpectrogram = specReferenceDirty;
+      draw();
+      if (rebuildReferenceSpectrogram) {
         specReferenceDirty = false;
         void loadSpectrogram();
       }
-      draw();
     }
   } catch (e) {
     // An error for a request from older settings (say a start beyond the end of the new file) is not shown; the
@@ -745,6 +748,14 @@ function averageReferenceRows() {
   return { total, bad, good: total - bad };
 }
 
+function averageReferenceNotice() {
+  const rows = averageReferenceRows();
+  if (!rows?.bad) return '';
+  if (rows.good === 0) return 'Every channel in the average is marked bad. Traces are shown as recorded.';
+  if (rows.good === 1) return 'One good channel is left in the average reference, so it is drawn flat.';
+  return '';
+}
+
 function updateResetRows() {
   $('reset-rows').hidden = currentAdjustedCount() === 0;
 }
@@ -804,11 +815,19 @@ function usablePowerBadCount() {
   return S.channels.reduce((n, c, i) => n + (c.kind !== 'other' && isEegLike(c) && isBadAt(i) ? 1 : 0), 0);
 }
 
+function soleGoodAverageRow() {
+  const rows = averageReferenceRows();
+  if (!rows || rows.good !== 1) return -1;
+  return S.channels.findIndex((c, i) => c.minus === 'average' && !isBadAt(i));
+}
+
 function updatePowerBadNote() {
   const n = usablePowerBadCount();
+  const flat = soleGoodAverageRow() >= 0;
   const el = $('power-bad-note');
-  el.hidden = n === 0;
-  el.textContent = n === 0 ? '' : n === 1 ? 'One bad channel is left out of Power comparisons.' : `${n} bad channels are left out of Power comparisons.`;
+  el.hidden = n === 0 && !flat;
+  const badText = n === 0 ? '' : n === 1 ? 'One bad channel is left out of Power comparisons.' : `${n} bad channels are left out of Power comparisons.`;
+  el.textContent = [badText, flat ? 'The one good average row is flat and is left out too.' : ''].filter(Boolean).join(' ');
 }
 
 function updateAverageBadNote() {
@@ -820,7 +839,7 @@ function updateAverageBadNote() {
   } else if (rows.good === 0) {
     el.textContent = 'Every channel in the average is marked bad. No average reference is used; traces are shown as recorded.';
   } else if (rows.good === 1) {
-    el.textContent = `${rows.bad === 1 ? 'The bad channel is' : 'Bad channels are'} left out. One good channel is the whole average reference.`;
+    el.textContent = `${rows.bad === 1 ? 'The bad channel is' : 'Bad channels are'} left out. One good channel is the whole average reference, so it is drawn flat.`;
   } else {
     el.textContent = rows.bad === 1 ? 'The bad channel is left out of the average reference.' : 'Bad channels are left out of the average reference.';
   }
@@ -861,8 +880,10 @@ let averageReferenceTicket = 0;
 async function applyAverageReferenceMarks() {
   const ticket = ++averageReferenceTicket;
   const excluded = averageExcludedSignals();
-  // This is a reference change, not a scale or montage change: old windows are dropped, but the fitted rows stay.
+  // A changed reference is a changed signal: old windows are dropped and fitted rows are measured again.
+  if (S.announcedGen === S.settingsGen) S.announcedGen++;
   S.settingsGen++;
+  S.rescale = true;
   specReferenceDirty = true;
   specTicket++;
   S.spec = null;
@@ -908,9 +929,8 @@ function setChannelBad(index: number, bad: boolean) {
   }
   if ($<HTMLSelectElement>('montage').value === 'average') {
     void applyAverageReferenceMarks();
-    const rows = averageReferenceRows();
-    if (rows?.bad && rows.good === 0) showToast('Every channel in the average is marked bad. Traces are shown as recorded.');
-    else if (rows?.bad && rows.good === 1) showToast('One good channel is left in the average reference.');
+    const notice = averageReferenceNotice();
+    if (notice) showToast(notice);
   }
   draw();
 }
@@ -1737,7 +1757,7 @@ function currentFigure() {
 }
 
 async function saveFigure() {
-  if (!S.win) {
+  if (!S.win || specReferenceDirty) {
     showToast('The traces are still loading. Try again in a moment.');
     return;
   }
@@ -1936,8 +1956,9 @@ function fillPowerChannels(firstEeg: number) {
   powerCanAutoSelect = false;
   const prev = new Set([...sel.options].filter((o) => o.selected).map((o) => Number(o.value)));
   sel.innerHTML = '';
+  const flatRow = soleGoodAverageRow();
   S.channels.forEach((c, i) => {
-    if (c.kind === 'other' || !isEegLike(c) || isBadAt(i)) return;
+    if (c.kind === 'other' || !isEegLike(c) || isBadAt(i) || i === flatRow) return;
     const o = document.createElement('option');
     o.value = String(i);
     o.textContent = shown(c.label);
@@ -1964,7 +1985,11 @@ function updatePowerEmpty() {
     empty.hidden = any;
     return;
   }
-  empty.textContent = usable > 0 && usablePowerBadCount() === usable ? 'Every usable EEG or EOG channel is marked bad.' : 'This file has no EEG or EOG channel this comparison can use.';
+  empty.textContent = soleGoodAverageRow() >= 0
+    ? 'The one good average row is flat, and every other usable EEG or EOG channel is marked bad.'
+    : usable > 0 && usablePowerBadCount() === usable
+      ? 'Every usable EEG or EOG channel is marked bad.'
+      : 'This file has no EEG or EOG channel this comparison can use.';
   empty.hidden = false;
 }
 
@@ -2177,9 +2202,10 @@ function zoneQualityText(label: string, z: BandPowerResult['channels'][number]['
   return `${label}: ${bits.join(', ')}.`;
 }
 
-function powerCell(zone: BandPowerResult['channels'][number]['zones'][number], bandI: number, unit: string) {
+function powerCell(zone: BandPowerResult['channels'][number]['zones'][number], bandI: number, unit: string, zoneLabel: string) {
   const td = document.createElement('td');
   const b = zone.bands[bandI];
+  td.dataset.zoneLabel = zoneLabel;
   const abs = document.createElement('span');
   abs.className = 'power-abs';
   abs.textContent = Number.isFinite(b.absolute) ? `${fmtPowerNumber(b.absolute)} ${powerUnit(unit)}` : 'n/a';
@@ -2259,12 +2285,19 @@ function renderPower() {
       const tr = document.createElement('tr');
       const th = document.createElement('th');
       th.scope = 'row';
-      th.textContent = `${band.label} ${band.low} to ${band.high} Hz`;
+      const bandName = document.createElement('span');
+      bandName.className = 'power-band-name';
+      bandName.textContent = band.label;
+      const bandRange = document.createElement('span');
+      bandRange.className = 'power-band-range';
+      bandRange.textContent = `${band.low} to ${band.high} Hz`;
+      th.append(bandName, ' ', bandRange);
       tr.append(th);
-      tr.append(powerCell(ch.zones[0], i, ch.unit));
-      tr.append(powerCell(ch.zones[1], i, ch.unit));
+      tr.append(powerCell(ch.zones[0], i, ch.unit, 'A'));
+      tr.append(powerCell(ch.zones[1], i, ch.unit, 'B'));
       const diff = document.createElement('td');
       diff.className = 'power-db';
+      diff.dataset.zoneLabel = 'B/A';
       diff.textContent = fmtDb(powerDiffDb(ch.zones[0].bands[i].absolute, ch.zones[1].bands[i].absolute));
       tr.append(diff);
       tbody.append(tr);

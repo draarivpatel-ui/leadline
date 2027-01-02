@@ -321,6 +321,7 @@ input {
 .stepper output {
   height: max(30px, calc(1.45em + 2px));
   min-width: 48px;
+  padding-inline: 3px;
   display: grid;
   place-items: center;
   border-block: 1px solid var(--land-rule);
@@ -1314,6 +1315,65 @@ body.text-facts-stack .timeline span {
 
 .power-db {
   font-weight: 600;
+}
+
+body.text-enlarged .power-scroll {
+  overflow-x: clip;
+}
+
+body.text-enlarged .power-table {
+  min-width: 0;
+  display: block;
+  font-size: min(0.72rem, 18px);
+}
+
+body.text-enlarged .power-table thead {
+  display: none;
+}
+
+body.text-enlarged .power-table tbody,
+body.text-enlarged .power-table caption {
+  display: block;
+}
+
+body.text-enlarged .power-table tbody tr {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+body.text-enlarged .power-table tbody th,
+body.text-enlarged .power-table td {
+  display: block;
+  min-width: 0;
+  overflow-wrap: normal;
+}
+
+body.text-enlarged .power-table tbody th {
+  width: auto;
+  grid-column: 1 / -1;
+}
+
+body.text-enlarged .power-table .power-db {
+  grid-column: 1 / -1;
+}
+
+body.text-enlarged .power-band-name,
+body.text-enlarged .power-band-range {
+  display: block;
+}
+
+body.text-enlarged .power-table td[data-zone-label]::before {
+  content: attr(data-zone-label);
+  display: block;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+body.text-enlarged .power-abs,
+body.text-enlarged .power-rel,
+body.text-enlarged .power-db {
+  overflow-wrap: normal;
+  word-break: normal;
 }
 
 /* ---------- chart strip ---------- */
