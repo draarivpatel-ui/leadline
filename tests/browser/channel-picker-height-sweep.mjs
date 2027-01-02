@@ -202,11 +202,13 @@ async function runSweep(browser, baseUrl, headUrl) {
           for (const width of widths) {
             await headBuild.page.setViewportSize({ width, height: 800 });
             await setPanelForWidth(headBuild.page, width);
+            await headBuild.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
             const head = await measure(headBuild.page);
             let base = baseByWidth.get(width);
             if (baseBuild && !base) {
               await baseBuild.page.setViewportSize({ width, height: 800 });
               await setPanelForWidth(baseBuild.page, width);
+              await baseBuild.page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
               base = await measure(baseBuild.page);
               baseByWidth.set(width, base);
             }
