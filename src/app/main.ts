@@ -815,6 +815,7 @@ function placeChannelOpener() {
   button.style.display = 'none';
   const baseHeadH = head.getBoundingClientRect().height;
   const baseBarH = bar.getBoundingClientRect().height;
+  const baseOverflow = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
   const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode, tight = false) => {
     button.style.display = '';
     head.classList.toggle('channels-tight-select', tight && place === 'bottom');
@@ -854,6 +855,7 @@ function placeChannelOpener() {
   channelOpenerLast = {
     baseHeadH,
     baseBarH,
+    baseOverflow,
     fullH,
     fullTightH,
     bottomCompactH,
