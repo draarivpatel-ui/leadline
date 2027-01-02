@@ -166,7 +166,9 @@ function rowsAlign(state) {
 }
 
 async function openPicker(page) {
-  await page.click('#channels-open');
+  const opener = page.locator('#channels-open');
+  if (!(await opener.isVisible())) await page.click('#settings-toggle');
+  await opener.click();
   await page.waitForSelector('#channels-dialog[open]');
   await settle(page);
 }
@@ -581,7 +583,8 @@ async function runChromium() {
     await page.focus('#channels-close');
     await page.keyboard.press('Enter');
     await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
-    check('Chromium: Enter works on Close', true, '');
+    const closedByEnter = await page.evaluate(() => !document.getElementById('channels-dialog').open);
+    check('Chromium: Enter works on Close', closedByEnter, JSON.stringify({ closedByEnter }));
 
     // A bad mark made while Average is still being applied sends the exclusions again.
     await openGenerated(page, 'average-race.edf', constantEdf(['Fp1', 'F3', 'C3'], [1, 2, 3], 5, 100));
