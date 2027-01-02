@@ -641,6 +641,26 @@ try {
   await lone.waitForFunction((w) => document.getElementById('start-error').textContent.includes(w), markedReason, { timeout: 20000 });
   const markedState = await lone.evaluate(() => ({ info: window.__leadline.state.info, channels: window.__leadline.state.channels.length }));
   check('a file whose signals are all marked says why nothing opens', markedState.info === null && markedState.channels === 0 && lone.errors.length === 0, JSON.stringify(markedState));
+  const goodBytes = Buffer.concat([Buffer.from(silent(1, 128, 30), 'latin1'), Buffer.alloc(30 * 128 * 2)]);
+  const togetherPage = await newPage({ width: 1024, height: 700 });
+  try {
+    await togetherPage.setInputFiles('#file-input', [
+      { name: 'good.edf', mimeType: 'application/octet-stream', buffer: goodBytes },
+      { name: 'marked-rate.edf', mimeType: 'application/octet-stream', buffer: highRateMarked() },
+    ]);
+    await togetherPage.waitForFunction(() => window.__leadline.state.info?.fileName === 'good.edf' && window.__leadline.ready, null, { timeout: 20000 });
+    const together = await togetherPage.evaluate(() => ({
+      annotations: window.__leadline.state.annotations.map((a) => [a.text, a.source]),
+      notes: document.getElementById('notes').textContent,
+    }));
+    check(
+      'a marked file chosen with its recording notes why its signals were not read',
+      together.annotations.some(([text, source]) => text === 'x' && source === 'marked-rate.edf') && together.notes.includes('Its signals were not read:') && together.notes.includes('claims 2000000000 samples a second'),
+      JSON.stringify(together),
+    );
+  } finally {
+    await togetherPage.close();
+  }
   await lone.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await lone.waitForFunction(() => /256-byte/.test(document.getElementById('start-error').textContent), null, { timeout: 20000 });
   await lone.screenshot({ path: join(out, 'desktop-start-error.png') });

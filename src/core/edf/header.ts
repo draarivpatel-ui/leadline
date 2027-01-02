@@ -27,6 +27,7 @@ export interface SignalHeader {
   isAnnotation: boolean;
   /** Set on an ordinary signal that cannot be drawn. It takes its place in every record but is left out of the signal list. */
   unusable?: boolean;
+  unusableReason?: string;
   /** samplesPerRecord / recordDuration (0 when the record duration is 0). */
   sampleRate: number;
   /** Physical units per digital step, (pmax - pmin) / (dmax - dmin). */
@@ -400,9 +401,13 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   // signal keeps the other signals and the annotations readable; plain EDF and BDF have no such gaps.
   if (isPlus) {
     rateLimited = ordinary.filter((s) => recordDuration > 0 && aboveSampleRateLimit(field(base.spr, 8, s.index), recordDurationText));
-    for (const s of rateLimited) s.unusable = true;
     if (rateLimited.length > 0) {
-      warnings.push(highRateWarning(rateLimited));
+      const warning = highRateWarning(rateLimited);
+      warnings.push(warning);
+      for (const s of rateLimited) {
+        s.unusable = true;
+        s.unusableReason = warning;
+      }
       if (!signals.some(isOrdinary) && !signals.some((s) => s.isAnnotation)) {
         throw new EdfError('BAD_SIGNAL', highRateError(rateLimited));
       }

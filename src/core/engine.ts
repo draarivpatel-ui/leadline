@@ -403,7 +403,7 @@ export class Engine {
    * shifted by the difference between the two files' header start times. `timeOnly` is set when neither file gives its
    * date: then the times of day are matched, and the file starts at most 12 hours before or after the recording.
    */
-  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number; timeOnly?: boolean }> {
+  async addAnnotationFile(file: Blob | ByteSource, name = 'annotations'): Promise<{ added: number; offset: number; timeOnly?: boolean; signalWarnings?: string[] }> {
     const raw = file instanceof Blob ? blobSource(file) : file;
     const other = await EdfRecording.open(raw);
     if (other.annotations.length === 0) throw new EdfError('BAD_TAL', `${name} contains no annotations.`);
@@ -415,7 +415,8 @@ export class Engine {
     if (timeOnly) offset -= 86400 * Math.round(offset / 86400);
     this.extra = this.extra.filter((a) => a.source !== name);
     for (const a of other.annotations) this.extra.push({ ...a, onset: a.onset + offset, source: name });
-    return { added: other.annotations.length, offset, ...(timeOnly ? { timeOnly } : {}) };
+    const signalWarnings = [...new Set(other.header.signals.flatMap((s) => (s.unusableReason ? [s.unusableReason] : [])))];
+    return { added: other.annotations.length, offset, ...(timeOnly ? { timeOnly } : {}), ...(signalWarnings.length ? { signalWarnings } : {}) };
   }
 
   hypnogram(): Hypnogram {

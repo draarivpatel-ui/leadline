@@ -883,7 +883,10 @@ function placeChannelOpener() {
   }
   const finalChoice = choice ?? { place: 'top' as const, mode: 'compact' as const, ...trial('top', 'compact') };
   setChannelOpenerState(finalChoice.place, finalChoice.mode);
-  if (hadFocus) button.focus({ preventScroll: true });
+  if (hadFocus) {
+    const target = button.getClientRects().length ? button : $<HTMLButtonElement>('settings-toggle');
+    target.focus({ preventScroll: true });
+  }
   channelOpenerLast = {
     baseHeadH,
     baseBarH,
@@ -3580,6 +3583,7 @@ function onResize() {
   }
 }
 new ResizeObserver(() => requestAnimationFrame(onResize)).observe(document.body);
+new ResizeObserver(() => onResize()).observe(tracesWrap);
 document.fonts?.ready.then(() => {
   P = readPalette();
   if (S.info) draw();
