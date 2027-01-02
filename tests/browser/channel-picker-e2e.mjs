@@ -891,6 +891,7 @@ async function runChromium() {
     await runSpecChannelWidthChecks(browser);
     await runSmallPhoneVisibilityChecks(browser);
     await runSettingsCountKeyboardCheck(browser);
+    await runClosedSettingsFocusCheck(browser);
     await runOpenerFocusChecks(browser);
     await runLayoutChecks(browser);
     await runScreenshots(browser);
@@ -1132,6 +1133,29 @@ async function runSpecChannelWidthChecks(browser) {
     } finally {
       await page.close();
     }
+  }
+}
+
+async function runClosedSettingsFocusCheck(browser) {
+  const width = 440;
+  const page = await newPage(browser, { width, height: 700 });
+  try {
+    await openGenerated(page, 'rows-256-closed.edf', constantEdf(Array.from({ length: 256 }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`), Array.from({ length: 256 }, (_, i) => i - 128)));
+    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(page);
+    const before = await barState(page);
+    if (before.openerVisible) await page.focus('#channels-open');
+    const focusedBefore = await page.evaluate(() => document.activeElement?.id === 'channels-open');
+    await page.setViewportSize({ width: 435, height: 700 });
+    await settle(page);
+    const state = await barState(page);
+    check(
+      'Chromium: focus moves to Display settings when the opener enters closed settings',
+      focusedBefore && !before.controlsOpen && before.opener.place === 'bottom' && state.opener.place === 'top' && !state.openerVisible && state.active === 'settings-toggle',
+      JSON.stringify({ focusedBefore, before, state }),
+    );
+  } finally {
+    await page.close();
   }
 }
 
