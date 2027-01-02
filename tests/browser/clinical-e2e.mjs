@@ -857,6 +857,81 @@ for (const scheme of ['light', 'dark']) {
   await page.close();
 }
 
+// Scale bars keep their fractional half-row height on odd-height rows, so the bar and its number agree.
+{
+  const channels33 = Array.from({ length: 33 }, (_, index) => ({
+    label: index === 0 ? 'Fp1' : `EEG X${index + 1}-REF`,
+    unit: 'uV',
+    max: 200,
+    amp: 0.2,
+    phase: index * 0.17,
+  }));
+  const page = await newPage({ width: 1440, height: 900 }, 1);
+  await openSynthetic(page, clinicalEdf(channels33, 10));
+  await page.selectOption('#span', '5');
+  await ready(page);
+  await selectSensitivity(page, 7);
+  const before = await page.locator('#labels .row-label').nth(0).evaluate((row) => ({
+    rowH: row.getBoundingClientRect().height,
+    barH: row.querySelector('.scalebar').getBoundingClientRect().height,
+    scale: row.querySelector('.scale').textContent,
+  }));
+  await page.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+  await page.keyboard.press('-');
+  await settle(page);
+  const adjusted = await page.evaluate(() => {
+    const row = document.querySelector('#labels .row-label');
+    const fill = CanvasRenderingContext2D.prototype.fillRect;
+    const bars = [];
+    CanvasRenderingContext2D.prototype.fillRect = function (x, y, w, h) {
+      if (w === 3) bars.push({ x, y, w, h });
+      return fill.call(this, x, y, w, h);
+    };
+    try {
+      const canvas = window.__leadline.makeFigure();
+      return {
+        rowH: row.getBoundingClientRect().height,
+        screenBarH: row.querySelector('.scalebar').getBoundingClientRect().height,
+        scale: row.querySelector('.scale').textContent,
+        exportedBarH: bars[0]?.h ?? 0,
+        exportedBars: bars.length,
+        facts: canvas.figureFacts ?? '',
+      };
+    } finally {
+      CanvasRenderingContext2D.prototype.fillRect = fill;
+    }
+  });
+  check(
+    'odd-height rows use a fractional scale bar matching the labeled scale',
+    before.rowH % 2 === 1 && Math.abs(before.barH - before.rowH / 2) < 0.02 && before.scale === '18 µV' && adjusted.scale === '26 µV' && Math.abs(adjusted.screenBarH - adjusted.rowH / 2) < 0.02 && Math.abs(adjusted.exportedBarH - adjusted.rowH / 2) < 0.02 && adjusted.exportedBars >= 33 && adjusted.facts.includes('#1 Fp1 26 µV'),
+    JSON.stringify({ before, adjusted }),
+  );
+  await page.close();
+}
+
+// Tall rows use the same fractional half-row bar rather than a rounded pixel height.
+{
+  const channels11 = Array.from({ length: 11 }, (_, index) => ({
+    label: `EEG T${index + 1}-REF`,
+    unit: 'uV',
+    max: 200,
+    amp: 0.2,
+    phase: index * 0.23,
+  }));
+  const page = await newPage({ width: 1440, height: 900 }, 1);
+  await openSynthetic(page, clinicalEdf(channels11, 10));
+  await page.selectOption('#span', '5');
+  await ready(page);
+  await selectSensitivity(page, 7);
+  const tall = await page.locator('#labels .row-label').nth(0).evaluate((row) => ({
+    rowH: row.getBoundingClientRect().height,
+    barH: row.querySelector('.scalebar').getBoundingClientRect().height,
+    tall: row.classList.contains('tall'),
+  }));
+  check('tall odd-height rows keep a fractional scale bar', tall.tall && tall.rowH % 2 === 1 && Math.abs(tall.barH - tall.rowH / 2) < 0.02, JSON.stringify(tall));
+  await page.close();
+}
+
 writeFileSync(join(out, 'clinical-results.json'), JSON.stringify(results, null, 2));
 await browser.close();
 server.kill();

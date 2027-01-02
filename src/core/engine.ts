@@ -15,7 +15,7 @@ import { blobSource, type ByteSource } from './edf/source';
 import { BIOSEMI_STATUS_SOURCE, biosemiStatusSignal, readBiosemiStatusTriggers } from './edf/status';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
-import { buildMontages, EOG_MAX_HIGHPASS, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
+import { buildMontages, EOG_MAX_HIGHPASS, parseElectrode, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
 import { nextTask } from './next-task';
 
 export const API_VERSION = 1;
@@ -64,10 +64,12 @@ export interface RecordingInfo {
 export interface Settings {
   montage: MontageId;
   filters: FilterSettings;
+  /** Signal indices left out of the average reference. Signals outside the average set are ignored. */
+  averageExcludedSignals: number[];
 }
 
-/** setSettings accepts a partial filters object; untouched fields keep their values. */
-export type SettingsPatch = { montage?: MontageId; filters?: Partial<FilterSettings> };
+/** setSettings accepts partial filters and reference exclusions; untouched fields keep their values. */
+export type SettingsPatch = { montage?: MontageId; filters?: Partial<FilterSettings>; averageExcludedSignals?: number[] };
 
 export interface WindowRequest {
   /** Seconds after the recording start. */
@@ -215,6 +217,9 @@ export interface BandPowerResult {
 }
 
 export interface AnnotationItem extends Annotation {
+  /** Original times when adjusted, relative to the recording header after aligning any added file. */
+  writtenOnset?: number;
+  writtenDuration?: number | null;
   /** 'recording' for the file's own annotations, the Status channel for decoded triggers, else the added annotation file's name. */
   source: string;
   /** The low 16-bit value when this mark was decoded from a BioSemi Status channel. */
@@ -260,7 +265,7 @@ export class Engine {
     this.rec = rec;
     this.name = name;
     this.montages = buildMontages(rec.header.signals);
-    this.settings = { montage: 'referential', filters: { ...DEFAULT_FILTERS } };
+    this.settings = { montage: 'referential', filters: { ...DEFAULT_FILTERS }, averageExcludedSignals: [] };
   }
 
   static async open(file: Blob | ByteSource, name = file instanceof Blob && 'name' in file ? String((file as File).name) : 'recording', options: OpenOptions = {}): Promise<Engine> {
@@ -326,17 +331,29 @@ export class Engine {
       if (f.notch > 0 && f.notchQ === 0) throw new RangeError('The notch quality factor must be above 0.');
       filters = f;
     }
+    let averageExcludedSignals: number[] | undefined;
+    if (next.averageExcludedSignals !== undefined) {
+      if (!Array.isArray(next.averageExcludedSignals)) throw new RangeError('Average reference exclusions must be a list of signal indices.');
+      const clean = [...new Set(next.averageExcludedSignals)].sort((a, b) => a - b);
+      for (const index of clean) {
+        if (!Number.isInteger(index) || index < 0 || index >= this.rec.header.signals.length) {
+          throw new RangeError('Average reference exclusions must be signal indices in this recording.');
+        }
+      }
+      averageExcludedSignals = clean;
+    }
     if (montage !== undefined) this.settings.montage = montage;
     if (filters !== undefined) {
       this.settings.filters = filters;
       this.chains.clear();
     }
+    if (averageExcludedSignals !== undefined) this.settings.averageExcludedSignals = averageExcludedSignals;
     return this.getSettings();
   }
 
-  /** Derivations of the current montage. */
+  /** Derivations of the current montage as they are read, including the recorded-name form of an all-bad average. */
   channels(): Derivation[] {
-    return this.montage().derivations.map((d) => ({ ...d }));
+    return this.readingMontage().derivations.map((d) => ({ ...d }));
   }
 
   /**
@@ -358,8 +375,25 @@ export class Engine {
     return { state: scan.truncated ? 'limited' : 'complete', count: triggers.length, limit: STATUS_TRIGGER_LIMIT, triggers };
   }
 
+  /** Map both ends. A single duration can span many records with different clock offsets. */
+  private signalMark(a: Annotation, source: string): AnnotationItem {
+    const onset = this.rec.signalTime(a.onset);
+    const writtenEnd = a.duration === null ? null : a.onset + a.duration;
+    const end = writtenEnd === null ? null : this.rec.signalTime(writtenEnd);
+    if (onset === a.onset && end === writtenEnd) return { ...a, source };
+    return {
+      source, text: a.text, onset, duration: end === null ? null : end - onset,
+      writtenOnset: a.onset, writtenDuration: a.duration,
+    };
+  }
+
   annotations(range?: { start: number; end: number }): AnnotationItem[] {
-    const all: AnnotationItem[] = [...this.rec.annotations.map((a) => ({ ...a, source: 'recording' })), ...this.extra, ...this.triggers].sort((a, b) => a.onset - b.onset);
+    // Status triggers already have sample times. Only written marks need clock conversion.
+    const all = [
+      ...this.rec.annotations.map((a) => this.signalMark(a, 'recording')),
+      ...this.extra.map((a) => this.signalMark(a, a.source)),
+      ...this.triggers,
+    ].sort((a, b) => a.onset - b.onset);
     if (!range) return all;
     return all.filter((a) => a.onset < range.end && a.onset + (a.duration ?? 0) >= range.start);
   }
@@ -395,7 +429,7 @@ export class Engine {
     if (!Number.isFinite(req.start)) throw new RangeError('The window start must be a finite number of seconds.');
     if (!(req.duration > 0 && req.duration <= MAX_WINDOW_S)) throw new RangeError(`The window duration must be above 0 and at most ${MAX_WINDOW_S} s.`);
     if (req.width > MAX_WIDTH) throw new RangeError(`The window width must be at most ${MAX_WIDTH} columns.`);
-    const all = this.montage().derivations;
+    const all = this.readingMontage().derivations;
     const chosen = (req.derivations ?? all.map((_, i) => i)).map((i) => {
       if (!all[i]) throw new RangeError(`There is no derivation ${i} in this montage.`);
       return all[i];
@@ -404,7 +438,7 @@ export class Engine {
     // Without them a 1 Hz row stops up to a second short of the edge, as if the signal ended there. Rows are read by
     // rate, so one very slow row does not make the fast ones read far past the window. All reads start before the
     // first await: they take the same filters.
-    const m = this.montage();
+    const m = this.readingMontage();
     const rates = [...new Set(chosen.map((d) => d.sampleRate))];
     const draw = ({ d, x, raw, t0, breaks, skipped, noise }: DerivedRow): ChannelWindow => {
       const dec = decimateMinMax(x, t0, d.sampleRate, req.start, req.duration, width);
@@ -429,7 +463,7 @@ export class Engine {
    * density as spectrogram(); only the time averaging and frequency-bin sums are new. Reads each stretch in pieces.
    */
   async bandPower(req: BandPowerRequest, signal?: AbortSignal): Promise<BandPowerResult> {
-    const m = this.montage();
+    const m = this.readingMontage();
     if (!Array.isArray(req.derivations) || req.derivations.length === 0) throw new RangeError('Choose at least one derivation.');
     if (!Array.isArray(req.zones) || req.zones.length !== 2) throw new RangeError('Band power compares exactly two stretches.');
     for (const z of req.zones) {
@@ -484,7 +518,7 @@ export class Engine {
   ): Promise<BandPowerZoneResult> {
     const fs = d.sampleRate;
     const step = nperseg - noverlap;
-    const acc = new PowerAccumulator({ fs, nperseg, noverlap, fmax: powerFmax(fs) });
+    let acc: PowerAccumulator | undefined;
     const start = Math.max(0, z.start);
     const end = Math.min(this.rec.duration, z.start + z.duration);
     const quality = newQuality(fs);
@@ -504,20 +538,25 @@ export class Engine {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
       const [row] = await this.derive(m, [d], c0, c1, filtered, (r) => r, chain && [chain], c0, { past: true, signal }, true);
       const { x, raw, t0, breaks } = row;
-      const settling = filterSettlingIntervals(runsOf(raw, breaks).map(([i, j]) => ({ start: t0 + i / fs, end: t0 + j / fs })), settle);
+      const finiteRuns = runsOf(raw, breaks);
+      const settling = filterSettlingIntervals(finiteRuns.map(([i, j]) => ({ start: t0 + i / fs, end: t0 + j / fs })), settle);
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
-      let gap = 0;
-      for (let k = 0; k < count; k++) {
-        const first = i0 + k * step;
-        while (gap < breaks.length && breaks[gap] <= first) gap++;
-        const frameStart = t0 + first / fs;
-        const frameEnd = frameStart + nperseg / fs;
-        // A segment touches a gap when one ends inside it, or when it runs into one that ends later.
-        if ((gap < breaks.length && breaks[gap] < first + nperseg) || Number.isNaN(raw[first + nperseg - 1])) acc.skip();
-        else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
-        else if (acc.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
+      if (count > 0) {
+        const accumulator = (acc ??= new PowerAccumulator({ fs, nperseg, noverlap, fmax: powerFmax(fs) }));
+        let run = 0;
+        for (let k = 0; k < count; k++) {
+          const first = i0 + k * step;
+          const after = first + nperseg;
+          while (run < finiteRuns.length && finiteRuns[run][1] < after) run++;
+          const frameStart = t0 + first / fs;
+          const frameEnd = frameStart + nperseg / fs;
+          // A segment has to sit inside one finite run. Anything else touches a recording gap or a bad sample.
+          if (run >= finiteRuns.length || finiteRuns[run][0] > first) accumulator.skip();
+          else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
+          else if (accumulator.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
+        }
       }
       // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
       // this non-overlapping part is scanned exactly once.
@@ -532,18 +571,18 @@ export class Engine {
       scanQuality(quality, row, q0, q1);
       if (now() - since > STEP_MS) await pause();
     }
-    const mean = acc.mean();
+    const mean = acc?.mean() ?? null;
     // Nothing changes in any segment used: what is left is the filters' rounding or fading tail, not recorded power.
     if (!changes) mean?.fill(0);
-    const bands = bandPowerValues(acc.freqs, mean, fs / 2);
+    const bands = bandPowerValues(acc?.freqs ?? new Float64Array(0), mean, fs / 2);
     const totalPower = bands.every((b) => b.complete && Number.isFinite(b.absolute)) ? bands.reduce((sum, b) => sum + b.absolute, 0) : Number.NaN;
-    const framesTried = acc.validFrames + acc.badFrames + settlingFrames;
+    const framesTried = (acc?.validFrames ?? 0) + (acc?.badFrames ?? 0) + settlingFrames;
     return {
       start,
       duration: Math.max(0, end - start),
       tooShort: framesTried === 0,
-      validFrames: acc.validFrames,
-      gappedFrames: acc.badFrames,
+      validFrames: acc?.validFrames ?? 0,
+      gappedFrames: acc?.badFrames ?? 0,
       settlingFrames,
       settlingSeconds,
       settlingMarginSeconds: settle,
@@ -562,7 +601,7 @@ export class Engine {
    */
   async spectrogram(req: SpectrogramRequest, signal?: AbortSignal): Promise<SpectrogramTile> {
     // The montage and filters are read once, so a settings change while the night is being read cannot mix two.
-    const m = this.montage();
+    const m = this.readingMontage();
     const d = m.derivations[req.derivation];
     if (!d) throw new RangeError(`There is no derivation ${req.derivation} in this montage.`);
     const filtered = req.filtered ?? false;
@@ -579,7 +618,7 @@ export class Engine {
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const times: number[] = [];
     let psd: Float64Array[] = [];
-    const { freqs: wanted, density } = segments({ fs, nperseg, noverlap, fmax });
+    let prepared: ReturnType<typeof segments> | undefined;
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
     let since = now();
@@ -598,9 +637,11 @@ export class Engine {
       // Like readTime, stop at the first sample at or after the exclusive end.
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
-      // Only now: a tile of nothing has no frequencies either.
+      prepared ??= segments({ fs, nperseg, noverlap, fmax });
+      const { freqs: wanted, density } = prepared;
       freqs = wanted;
       nfreq = freqs.length;
+      if (count === 0) break;
       let gap = 0;
       for (let k = 0; k < count; k++) {
         times.push(t0 + i0 / fs + (k * step + nperseg / 2) / fs);
@@ -612,7 +653,6 @@ export class Engine {
         psd.push(row);
         if (now() - since > STEP_MS) await pause();
       }
-      if (count === 0) break;
     }
     // Optional averaging of neighbouring columns (in linear power).
     let outTimes = times;
@@ -669,9 +709,10 @@ export class Engine {
     const reads = await this.rec.readTime(ids, a, b, gridAt ?? t0, how);
     const byId = new Map(ids.map((id, k) => [id, reads[k]]));
     let avg: Float64Array | null = null;
-    const average = () => {
-      if (avg) return avg;
+    const average = (length: number) => {
       const parts = m.averageOf.map((i) => byId.get(i)!.data);
+      if (parts.length === 0) return new Float64Array(length);
+      if (avg) return avg;
       const n = Math.min(...parts.map((p) => p.length));
       avg = new Float64Array(n);
       for (const p of parts) for (let k = 0; k < n; k++) avg[k] += p[k];
@@ -680,7 +721,7 @@ export class Engine {
     };
     const unfiltered = (d: Derivation) => {
       const plus = byId.get(d.plus)!.data;
-      const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average() : null;
+      const ref = typeof d.minus === 'number' ? byId.get(d.minus)!.data : d.minus === 'average' ? average(plus.length) : null;
       if (!ref) return plus;
       const x = new Float64Array(plus.length);
       for (let k = 0; k < x.length; k++) x[k] = plus[k] - (k < ref.length ? ref[k] : Number.NaN);
@@ -743,6 +784,30 @@ export class Engine {
 
   private montage(): Montage {
     return this.montages.find((m) => m.id === this.settings.montage)!;
+  }
+
+  /** The current montage with the caller's bad signals left out of its average, captured as one consistent object. */
+  private readingMontage(): Montage {
+    const m = this.montage();
+    if (m.id !== 'average' || this.settings.averageExcludedSignals.length === 0) return m;
+    const excluded = new Set(this.settings.averageExcludedSignals);
+    const averageOf = m.averageOf.filter((index) => !excluded.has(index));
+    if (averageOf.length) return { ...m, averageOf };
+    const recordedAverage = new Map<number, string>();
+    for (const s of this.rec.header.signals) {
+      if (parseElectrode(s.label)?.reference !== 'AVG') continue;
+      const cleaned = s.label.trim().replace(/^EEG\s+/i, '').replace(/\.+$/, '').trim().replace(/\s*([-_])\s*/g, '$1');
+      recordedAverage.set(s.index, /([-_ ]AVG)$/i.exec(cleaned)?.[1] ?? '-AVG');
+    }
+    return {
+      ...m,
+      averageOf,
+      derivations: m.derivations.map((d) => {
+        if (d.minus !== 'average') return d;
+        const suffix = recordedAverage.get(d.plus);
+        return { ...d, label: suffix ? d.label.replace(/-Avg$/, suffix) : d.label.replace(/-Avg$/, '') };
+      }),
+    };
   }
 }
 
@@ -814,17 +879,17 @@ function filterSettlingSeconds(intervals: readonly SettlingInterval[], start: nu
   return seconds;
 }
 
-/** First and one past the last sample of each run without a gap. */
+/** First and one past the last sample of each finite run without a gap. */
 function runsOf(x: Float32Array | Float64Array, breaks: number[]): [number, number][] {
   const runs: [number, number][] = [];
   let i = 0;
   let gap = 0;
   while (i < x.length) {
-    while (i < x.length && Number.isNaN(x[i])) i++;
+    while (i < x.length && !Number.isFinite(x[i])) i++;
     while (gap < breaks.length && breaks[gap] <= i) gap++;
     const end = breaks[gap] ?? x.length;
     let j = i;
-    while (j < end && !Number.isNaN(x[j])) j++;
+    while (j < end && Number.isFinite(x[j])) j++;
     if (j > i) runs.push([i, j]);
     i = j;
   }
@@ -916,7 +981,7 @@ function largestOf(x: Float32Array | Float64Array): number {
   let largest = 0;
   for (let k = 0; k < x.length; k++) {
     const size = Math.abs(x[k]);
-    if (size > largest) largest = size;
+    if (size > largest && size < Infinity) largest = size;
   }
   return largest;
 }

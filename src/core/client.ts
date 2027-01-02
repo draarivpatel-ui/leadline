@@ -23,6 +23,7 @@ export interface EngineClient extends EngineApi {
   open(file: Blob, options?: { name?: string; allowTruncated?: boolean; requireSignals?: boolean; onProgress?: (fraction: number) => void }): Promise<RecordingInfo>;
   close(): Promise<void>;
   cancelBandPower(): Promise<void>;
+  cancelSpectrogram(): Promise<void>;
   terminate(): void;
 }
 
@@ -60,6 +61,7 @@ export function createEngineClient(worker: Worker): EngineClient {
       send<RecordingInfo>({ type: 'open', file, name: o.name ?? (file as File).name ?? 'recording', allowTruncated: o.allowTruncated, requireSignals: o.requireSignals }, o.onProgress),
     close: () => send<void>({ type: 'close' }),
     cancelBandPower: () => send<void>({ type: 'cancelBandPower' }),
+    cancelSpectrogram: () => send<void>({ type: 'cancelSpectrogram' }),
     terminate: () => worker.terminate(),
   };
 }

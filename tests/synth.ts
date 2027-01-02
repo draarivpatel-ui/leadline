@@ -87,9 +87,9 @@ export function synthBytes(o: SynthOpts): Uint8Array {
       const rec = s.records?.[r];
       if (rec instanceof Uint8Array) {
         out.set(rec.subarray(0, s.spr * bps), at);
-      } else {
+      } else if (rec) {
         for (let k = 0; k < s.spr; k++) {
-          const v = rec?.[k] ?? 0;
+          const v = rec[k] ?? 0;
           if (bdf) {
             const u = v & 0xffffff;
             out[at + 3 * k] = u & 0xff;
