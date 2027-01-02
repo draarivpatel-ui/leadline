@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Files with a nominal sample rate above 2 million Hz are refused before their first window. Spectrogram and power setup no longer reserve window or FFT memory before a complete segment exists.
+
 ## 0.1.16
 
 - Channels marked bad are left out of the average reference. Their rows stay in place against the reference of the good channels, and Power, the spectrogram and the saved picture use that same reference.

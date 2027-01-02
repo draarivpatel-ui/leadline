@@ -9,6 +9,8 @@ import type { ByteSource } from './source';
 
 export type Variant = 'EDF' | 'EDF+C' | 'EDF+D' | 'BDF' | 'BDF+C' | 'BDF+D';
 
+export const MAX_SAMPLE_RATE = 2_000_000;
+
 export interface SignalHeader {
   /** Position in the file's signal list (annotation signals included). */
   index: number;
@@ -334,6 +336,11 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
   // ResMed machines write their events so, with a checksum as the signal. Such samples have no rate and are not drawn.
   const ordinary = signals.filter(isOrdinary);
+  const tooFast = ordinary.find((s) => s.sampleRate > MAX_SAMPLE_RATE);
+  if (tooFast) {
+    const rate = Number(tooFast.sampleRate.toPrecision(6));
+    throw new EdfError('BAD_SIGNAL', `Signal ${tooFast.index + 1} (${tooFast.label || 'no label'}) has a nominal sample rate of ${rate} Hz, above the ${MAX_SAMPLE_RATE} Hz safety limit of this viewer.`);
+  }
   if (recordDuration === 0 && discontinuous && signals.some((s) => s.isAnnotation) && ordinary.length > 0 && ordinary.every((s) => s.samplesPerRecord === 1)) {
     for (const s of ordinary) s.unusable = true;
     warnings.push(`The records of this file have no duration, so only its annotations are read, not its signals: ${ordinary.map((s) => `${s.index + 1} (${s.label || 'no label'})`).join(', ')}.`);

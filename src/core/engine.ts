@@ -518,7 +518,7 @@ export class Engine {
   ): Promise<BandPowerZoneResult> {
     const fs = d.sampleRate;
     const step = nperseg - noverlap;
-    const acc = new PowerAccumulator({ fs, nperseg, noverlap, fmax: powerFmax(fs) });
+    let acc: PowerAccumulator | undefined;
     const start = Math.max(0, z.start);
     const end = Math.min(this.rec.duration, z.start + z.duration);
     const quality = newQuality(fs);
@@ -543,17 +543,20 @@ export class Engine {
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
-      let run = 0;
-      for (let k = 0; k < count; k++) {
-        const first = i0 + k * step;
-        const after = first + nperseg;
-        while (run < finiteRuns.length && finiteRuns[run][1] < after) run++;
-        const frameStart = t0 + first / fs;
-        const frameEnd = frameStart + nperseg / fs;
-        // A segment has to sit inside one finite run. Anything else touches a recording gap or a bad sample.
-        if (run >= finiteRuns.length || finiteRuns[run][0] > first) acc.skip();
-        else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
-        else if (acc.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
+      if (count > 0) {
+        const accumulator = (acc ??= new PowerAccumulator({ fs, nperseg, noverlap, fmax: powerFmax(fs) }));
+        let run = 0;
+        for (let k = 0; k < count; k++) {
+          const first = i0 + k * step;
+          const after = first + nperseg;
+          while (run < finiteRuns.length && finiteRuns[run][1] < after) run++;
+          const frameStart = t0 + first / fs;
+          const frameEnd = frameStart + nperseg / fs;
+          // A segment has to sit inside one finite run. Anything else touches a recording gap or a bad sample.
+          if (run >= finiteRuns.length || finiteRuns[run][0] > first) accumulator.skip();
+          else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
+          else if (accumulator.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
+        }
       }
       // Quality belongs to the whole marked stretch. Chunks overlap so overlapping Welch frames can finish;
       // this non-overlapping part is scanned exactly once.
@@ -568,18 +571,18 @@ export class Engine {
       scanQuality(quality, row, q0, q1);
       if (now() - since > STEP_MS) await pause();
     }
-    const mean = acc.mean();
+    const mean = acc?.mean() ?? null;
     // Nothing changes in any segment used: what is left is the filters' rounding or fading tail, not recorded power.
     if (!changes) mean?.fill(0);
-    const bands = bandPowerValues(acc.freqs, mean, fs / 2);
+    const bands = bandPowerValues(acc?.freqs ?? new Float64Array(0), mean, fs / 2);
     const totalPower = bands.every((b) => b.complete && Number.isFinite(b.absolute)) ? bands.reduce((sum, b) => sum + b.absolute, 0) : Number.NaN;
-    const framesTried = acc.validFrames + acc.badFrames + settlingFrames;
+    const framesTried = (acc?.validFrames ?? 0) + (acc?.badFrames ?? 0) + settlingFrames;
     return {
       start,
       duration: Math.max(0, end - start),
       tooShort: framesTried === 0,
-      validFrames: acc.validFrames,
-      gappedFrames: acc.badFrames,
+      validFrames: acc?.validFrames ?? 0,
+      gappedFrames: acc?.badFrames ?? 0,
       settlingFrames,
       settlingSeconds,
       settlingMarginSeconds: settle,
@@ -615,7 +618,7 @@ export class Engine {
     const framesPerChunk = Math.max(1, Math.floor((fs * Engine.CHUNK_S) / step));
     const times: number[] = [];
     let psd: Float64Array[] = [];
-    const { freqs: wanted, density } = segments({ fs, nperseg, noverlap, fmax });
+    let prepared: ReturnType<typeof segments> | undefined;
     let freqs: Float64Array = new Float64Array(0);
     let nfreq = 0;
     let since = now();
@@ -634,6 +637,9 @@ export class Engine {
       // Like readTime, stop at the first sample at or after the exclusive end.
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
+      if (count === 0) break;
+      prepared ??= segments({ fs, nperseg, noverlap, fmax });
+      const { freqs: wanted, density } = prepared;
       // Only now: a tile of nothing has no frequencies either.
       freqs = wanted;
       nfreq = freqs.length;
@@ -648,7 +654,6 @@ export class Engine {
         psd.push(row);
         if (now() - since > STEP_MS) await pause();
       }
-      if (count === 0) break;
     }
     // Optional averaging of neighbouring columns (in linear power).
     let outTimes = times;
