@@ -360,7 +360,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   fillSpecChannels();
   renderFacts();
   renderAnnotations();
-  layout();
+  layout(false);
   updateSpeedWindow();
   requestWindow();
   loadSpectrogram();
@@ -471,7 +471,7 @@ async function applyMontage() {
   S.winPxmm = 0;
   S.spec = null;
   S.specImage = null;
-  tracesWrap.scrollTop = 0;
+  setTraceScroll(0);
   fillSpecChannels();
   layout();
   requestWindow();
@@ -880,6 +880,18 @@ function announceSkipped(win: WindowResult, gen: number) {
 /* ---------------- layout and drawing ---------------- */
 let rowH = 24;
 let lastRowViewportH = 0;
+let lastTraceScroll = 0;
+
+function setTraceScroll(value: number) {
+  tracesWrap.scrollTop = value;
+  lastTraceScroll = tracesWrap.scrollTop;
+}
+
+/** A control that changed the trace viewport outside layout() becomes the next layout's honest starting point. */
+function noteRowsViewportNow() {
+  lastRowViewportH = tracesWrap.clientHeight;
+  lastTraceScroll = tracesWrap.scrollTop;
+}
 
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
@@ -935,10 +947,12 @@ function updateScaleLine() {
   const el = $('scale-line');
   const text = active ? scaleLineText() : '';
   if (el.textContent !== text) el.textContent = text;
+  noteRowsViewportNow();
 }
-function layout() {
+function layout(allowAnchor = true) {
   const oldRowH = rowH;
-  const oldScroll = tracesWrap.scrollTop;
+  const browserScroll = tracesWrap.scrollTop;
+  const oldScroll = lastTraceScroll;
   const oldVisible = lastRowViewportH || tracesWrap.clientHeight;
   const oldMaxScroll = Math.max(0, tracesWrap.scrollHeight - oldVisible);
   const rowsBefore = channelRowElements();
@@ -960,15 +974,36 @@ function layout() {
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
   rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
   const visibleNow = tracesWrap.clientHeight;
-  const anchorRows = (rowH !== oldRowH || visibleNow !== oldVisible) && S.channels.length ? { focusIndex, focusWasVisible, focusViewFraction, topRowFloat, wasAtEnd } : null;
+  const rowHeightChanged = rowH !== oldRowH;
+  const anchorRows = allowAnchor && (rowHeightChanged || visibleNow !== oldVisible) && S.channels.length ? { focusIndex, focusWasVisible, focusViewFraction, topRowFloat, wasAtEnd } : null;
   renderLabels();
   draw();
   lastRowViewportH = visibleNow;
-  if (!anchorRows) return;
+  if (!anchorRows) {
+    lastTraceScroll = tracesWrap.scrollTop;
+    return;
+  }
   const maxScroll = Math.max(0, tracesWrap.scrollHeight - tracesWrap.clientHeight);
   let next: number;
   if (anchorRows.wasAtEnd) {
     next = maxScroll;
+  } else if (!rowHeightChanged) {
+    next = browserScroll;
+    if (anchorRows.focusWasVisible) {
+      const top = anchorRows.focusIndex * rowH;
+      const bottom = top + rowH;
+      const visible = tracesWrap.clientHeight;
+      const partlyVisible = bottom > next + 0.5 && top < next + visible - 0.5;
+      if (!partlyVisible) {
+        if (rowH <= visible) {
+          next = Math.max(top + rowH - visible, Math.min(top, next));
+        } else if (next >= bottom) {
+          next = bottom - 1;
+        } else if (next + visible <= top) {
+          next = top - visible + 1;
+        }
+      }
+    }
   } else if (anchorRows.focusWasVisible) {
     const top = anchorRows.focusIndex * rowH;
     const visible = tracesWrap.clientHeight;
@@ -979,7 +1014,8 @@ function layout() {
     next = anchorRows.topRowFloat * rowH;
   }
   next = Math.max(0, Math.min(maxScroll, next));
-  if (Math.abs(next - tracesWrap.scrollTop) > 0.01) tracesWrap.scrollTop = next;
+  if (Math.abs(next - tracesWrap.scrollTop) > 0.01) setTraceScroll(next);
+  else lastTraceScroll = tracesWrap.scrollTop;
   syncLabelScroll();
 }
 
@@ -1039,7 +1075,8 @@ function ensureChannelRowVisible(index: number) {
   if (top < next) next = top;
   else if (bottom > next + visible) next = bottom - visible;
   next = Math.max(0, next);
-  if (Math.abs(next - tracesWrap.scrollTop) > 0.5) tracesWrap.scrollTop = next;
+  if (Math.abs(next - tracesWrap.scrollTop) > 0.5) setTraceScroll(next);
+  else lastTraceScroll = tracesWrap.scrollTop;
   syncLabelScroll();
 }
 
@@ -2811,6 +2848,8 @@ tracesWrap.addEventListener(
   { passive: false },
 );
 tracesWrap.addEventListener('scroll', () => {
+  // A resize can clamp scrollTop before layout() runs. That clamp is not where the person left the list.
+  if (!lastRowViewportH || tracesWrap.clientHeight === lastRowViewportH) lastTraceScroll = tracesWrap.scrollTop;
   rowScrollActiveUntil = performance.now() + 250;
   followRowScroll(tracesWrap, labels);
 });

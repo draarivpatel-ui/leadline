@@ -43,3 +43,5 @@ jobs:
         run: node tests/browser/figure-e2e.mjs
       - name: Channel scale and bad-mark checks on the built app
         run: node tests/browser/channel-e2e.mjs
+      - name: Scroll anchor checks on the built app
+        run: node tests/browser/scroll-anchor-e2e.mjs chromium
