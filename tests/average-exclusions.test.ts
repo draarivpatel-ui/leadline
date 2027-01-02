@@ -105,12 +105,14 @@ describe('average reference exclusions', () => {
 
   it.each([64, 256])('rebuilding the spectrogram after an exclusion reads one hour in a %i channel file', async (count) => {
     const e = await openLargeAverage(count, 3600);
+    const request = { derivation: 1, start: 0, duration: 3600, segment: 4, overlap: 0.5, fmax: 35, columns: 1600 };
+    await e.spectrogram(request);
     e.setSettings({ averageExcludedSignals: [0] });
     const elapsed: number[] = [];
     let columns = 0;
     for (let repeat = 0; repeat < 3; repeat++) {
       const started = performance.now();
-      const tile = await e.spectrogram({ derivation: 1, start: 0, duration: 3600, segment: 4, overlap: 0.5, fmax: 35, columns: 1600 });
+      const tile = await e.spectrogram(request);
       elapsed.push(performance.now() - started);
       columns = tile.ntime;
     }
