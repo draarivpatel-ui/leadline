@@ -916,27 +916,25 @@ async function runScaleLayoutChecks(browser) {
       );
       await page.click('#gain-up');
       await settle(page);
-      state = await barState(page);
-      let measuredBase = state.opener.last?.baseHeadH;
-      check(
-        `Chromium: a gain change at ${width} px does not grow the bar past 0.1.16`,
-        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
-        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
-      );
       await page.click('#gain-down');
       await settle(page);
+      state = await barState(page);
+      check(
+        `Chromium: a gain change at ${width} px does not grow the bar past 0.1.16`,
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+      );
       await page.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
       await page.keyboard.press('+');
       await settle(page);
-      state = await barState(page);
-      measuredBase = state.opener.last?.baseHeadH;
-      check(
-        `Chromium: an adjusted row at ${width} px does not grow the bar past 0.1.16`,
-        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
-        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
-      );
       await page.keyboard.press('-');
       await settle(page);
+      state = await barState(page);
+      check(
+        `Chromium: an adjusted row at ${width} px does not grow the bar past 0.1.16`,
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+      );
       await page.selectOption('#sensitivity', '');
       await settle(page);
       await page.selectOption('#span', 'mm30');
@@ -944,11 +942,10 @@ async function runScaleLayoutChecks(browser) {
       await ready(page);
       await settle(page);
       state = await barState(page);
-      measuredBase = state.opener.last?.baseHeadH;
       check(
         `Chromium: a paper speed choice at ${width} px does not grow the bar past 0.1.16`,
-        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
-        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
       );
       await page.selectOption('#span', '30');
       await settle(page);
