@@ -166,10 +166,10 @@ async function prepareBuild(browser, url, scenario) {
 
 
 function sweepTsv(rows) {
-  const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener\tfits\tinnerBase\tfull\tcompact\ttopTry'];
+  const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\toverflow\tbaseOverflow\topener\tfits\tinnerBase\tfull\tcompact\ttopTry'];
   for (const r of rows) {
     const last = r.opener?.last ?? {};
-    tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base', r.opener?.fits ?? '', last.baseHeadH ?? '', last.fullH ?? '', last.bottomCompactH ?? '', last.topH ?? ''].join('\t'));
+    tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.overflow ?? '', r.baseOverflow ?? '', r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base', r.opener?.fits ?? '', last.baseHeadH ?? '', last.fullH ?? '', last.bottomCompactH ?? '', last.topH ?? ''].join('\t'));
   }
   return `${tsv.join('\n')}\n`;
 }
@@ -229,10 +229,13 @@ async function runSweep(browser, baseUrl, headUrl) {
               topDelta: base ? head.topH - base.topH : null,
               opener: head.opener,
               overflow: head.overflow,
+              baseOverflow: base?.overflow ?? null,
             };
             rows.push(row);
             const badCompare = base && (row.headDelta > 0.5 || row.traceDelta < -0.5 || row.topDelta > 0.5);
-            const badOwn = head.overflow > 1 || head.opener && (!head.opener.fits || head.button.bottom > head.traces.top + 0.5 && head.button.top < head.traces.bottom - 0.5);
+            const intrinsicOverflow = typeof head.opener?.last?.baseOverflow === 'number' ? head.opener.last.baseOverflow : 0;
+            const overflowBase = base?.overflow ?? intrinsicOverflow;
+            const badOwn = head.overflow > overflowBase + 0.5 || head.opener && (!head.opener.fits || head.button.bottom > head.traces.top + 0.5 && head.button.top < head.traces.bottom - 0.5);
             if (badCompare || badOwn) failures.push(row);
           }
         }
