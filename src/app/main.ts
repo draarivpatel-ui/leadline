@@ -206,6 +206,9 @@ function openFiles(files: File[], allowTruncated = false) {
 async function readFiles(files: File[], allowTruncated: boolean) {
   showError(null);
   setBusy(true);
+  // An average-reference answer for the old file must not rename or request rows on the new one.
+  averageReferenceTicket++;
+  pendingAverageChannels = null;
   // The worker has the file before the page is set up, so its requests count from here.
   const workerBefore = workerRequests;
   const sorted = [...files].sort((a, b) => b.size - a.size);

@@ -601,6 +601,7 @@ async function runChromium() {
         if (patch.montage === 'average') return new Promise((resolve, reject) => setTimeout(() => answer.then(resolve, reject), 250));
         return answer;
       };
+      window.__restoreSettings = () => { eeg.setSettings = original; };
     });
     await page.selectOption('#montage', 'average');
     await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
@@ -618,6 +619,7 @@ async function runChromium() {
       racePatches.some((patch) => patch.montage === 'average') && racePatches.some((patch) => !patch.montage && patch.averageExcludedSignals?.includes(1)),
       JSON.stringify(racePatches),
     );
+    await page.evaluate(() => window.__restoreSettings());
 
     // The exported Average fact names a bad row even while that row is hidden.
     await setRows(page, [1], false);
