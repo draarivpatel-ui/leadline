@@ -586,6 +586,23 @@ try {
   await changing.close();
   rmSync(dirname(night), { recursive: true });
 
+  const dropped = await newPage({ width: 390, height: 844 });
+  const transfer = await dropped.evaluateHandle((header) => {
+    const data = new DataTransfer();
+    data.items.add(new File([header, new Uint8Array(30 * 128 * 2)], 'dropped.edf'));
+    return data;
+  }, silent(1, 128, 30));
+  await dropped.dispatchEvent('#start', 'dragenter', { dataTransfer: transfer });
+  check('dragging a file shows the drop target', await dropped.isVisible('#drop'));
+  await dropped.dispatchEvent('#start', 'dragover', { dataTransfer: transfer });
+  await dropped.dispatchEvent('#start', 'drop', { dataTransfer: transfer });
+  await transfer.dispose();
+  await ready(dropped);
+  check('dropping a recording opens its traces and clears the target',
+    await dropped.isHidden('#drop') && await dropped.isVisible('#traces') &&
+    await dropped.evaluate(() => window.__leadline.state.info.fileName === 'dropped.edf' && window.__leadline.state.info.duration === 30));
+  await dropped.close();
+
   // A hypnogram opened alone, on a fresh page, is refused with a way forward.
   const lone = await newPage({ width: 1024, height: 700 });
   await lone.setInputFiles('#file-input', 'public/samples/SC4001EC-Hypnogram.edf');
