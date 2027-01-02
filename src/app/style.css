@@ -344,6 +344,45 @@ input {
   height: 30px;
   flex: none;
   justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.channels-open .rows-icon {
+  display: none;
+}
+
+.channels-open.channels-compact {
+  gap: 0;
+  padding-inline: 0;
+}
+
+.channels-open.channels-compact .rows-icon {
+  display: block;
+}
+
+.channels-open.channels-compact.channels-has-hidden .rows-icon {
+  display: none;
+}
+
+.controls > .channels-open {
+  align-self: flex-end;
+}
+
+.controls > .channels-open.channels-compact {
+  padding-inline: 0;
+}
+
+.chart-head .field-inline {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.chart-head .field-inline select {
+  width: max-content;
+  min-width: 4.5rem;
+  max-width: 12rem;
+  flex: 0 1 auto;
+  text-overflow: ellipsis;
 }
 
 .row-reset {

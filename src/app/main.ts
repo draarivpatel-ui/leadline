@@ -746,6 +746,11 @@ function rowElementForChannel(index: number): HTMLElement | null {
 }
 
 const channelOpenMeasure = document.createElement('canvas');
+type ChannelOpenerMode = 'full' | 'compact';
+type ChannelOpenerPlace = 'bottom' | 'top';
+let channelOpenerMode: ChannelOpenerMode = 'full';
+let channelOpenerPlace: ChannelOpenerPlace = 'bottom';
+let channelOpenerFits = true;
 
 /** Keep the opener as wide as its longest count so hiding rows never rearranges the bar. */
 function fitChannelOpenWidth() {
@@ -759,14 +764,80 @@ function fitChannelOpenWidth() {
   if (!ctx) return;
   const style = getComputedStyle(button);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const textWidth = Math.max(ctx.measureText('Channels').width, ctx.measureText(`${total} of ${total} shown`).width);
-  const width = Math.ceil(
-    textWidth +
-    (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
-    (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0) + 1,
+  const compact = channelOpenerMode === 'compact';
+  const textWidth = compact
+    ? ctx.measureText(`${total}/${total}`).width
+    : Math.max(ctx.measureText('Channels').width, ctx.measureText(`${total} of ${total} shown`).width);
+  const width = Math.max(
+    compact ? 30 : 0,
+    Math.ceil(
+      textWidth +
+      (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
+      (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0) + 1,
+    ),
   );
   const next = `${width}px`;
   if (button.style.minWidth !== next) button.style.minWidth = next;
+}
+
+function moveChannelOpener(place: ChannelOpenerPlace) {
+  const button = $<HTMLButtonElement>('channels-open');
+  if (place === 'top') {
+    const montageField = $('montage').closest('.field');
+    if (montageField && button.previousElementSibling !== montageField) montageField.after(button);
+  } else {
+    const head = document.querySelector<HTMLElement>('.chart-head');
+    const save = $('save-figure');
+    if (head && (button.parentElement !== head || button.nextElementSibling !== save)) head.insertBefore(button, save);
+  }
+  channelOpenerPlace = place;
+}
+
+function setChannelOpenerState(place: ChannelOpenerPlace, mode: ChannelOpenerMode) {
+  moveChannelOpener(place);
+  channelOpenerMode = mode;
+  $<HTMLButtonElement>('channels-open').classList.toggle('channels-compact', mode === 'compact');
+  updateChannelCounts();
+}
+
+/**
+ * Measure the bar as the file would be without this new control, then use the fullest opener that does not add a
+ * line. The trials are synchronous inside one frame, so the person never sees the button flicker through them.
+ */
+function placeChannelOpener() {
+  if (!S.info || !S.channels.length) return;
+  const head = document.querySelector<HTMLElement>('.chart-head');
+  const bar = document.querySelector<HTMLElement>('.bar');
+  const button = $<HTMLButtonElement>('channels-open');
+  if (!head || !bar || !head.clientWidth) return;
+  button.style.display = 'none';
+  const baseHeadH = head.getBoundingClientRect().height;
+  const baseBarH = bar.getBoundingClientRect().height;
+  const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode) => {
+    button.style.display = '';
+    setChannelOpenerState(place, mode);
+    return (place === 'bottom' ? head : bar).getBoundingClientRect().height;
+  };
+  const fullH = trial('bottom', 'full');
+  let place: ChannelOpenerPlace = 'bottom';
+  let mode: ChannelOpenerMode = 'full';
+  channelOpenerFits = fullH <= baseHeadH + 0.5;
+  let bottomCompactH = fullH;
+  if (!channelOpenerFits) {
+    mode = 'compact';
+    bottomCompactH = trial('bottom', 'compact');
+    channelOpenerFits = bottomCompactH <= baseHeadH + 0.5;
+  }
+  if (!channelOpenerFits) {
+    const topH = trial('top', 'compact');
+    const topFits = topH <= baseBarH + 0.5;
+    if (topFits || topH - baseBarH <= bottomCompactH - baseHeadH) {
+      place = 'top';
+      mode = 'compact';
+    }
+    channelOpenerFits = topFits;
+  }
+  setChannelOpenerState(place, mode);
 }
 
 function updateChannelCounts() {
@@ -776,8 +847,11 @@ function updateChannelCounts() {
   const button = $<HTMLButtonElement>('channels-open');
   const count = $('channels-count');
   button.disabled = !S.info;
-  count.textContent = hidden ? `${shown} of ${total} shown` : 'Channels';
-  button.setAttribute('aria-label', hidden ? `Channels, ${shown} of ${total} shown` : 'Channels');
+  const words = hidden ? `Channels, ${shown} of ${total} shown` : 'Channels';
+  count.textContent = channelOpenerMode === 'compact' ? (hidden ? `${shown}/${total}` : '') : hidden ? `${shown} of ${total} shown` : 'Channels';
+  button.classList.toggle('channels-has-hidden', hidden > 0);
+  button.setAttribute('aria-label', words);
+  button.title = words;
   fitChannelOpenWidth();
   $('channels-shown').textContent = `${shown} of ${total} shown`;
   const empty = $('channels-empty');
@@ -1325,7 +1399,7 @@ function updateScaleLine() {
   lastTraceScroll = tracesWrap.scrollTop;
 }
 function layout(allowAnchor = true) {
-  fitChannelOpenWidth();
+  placeChannelOpener();
   const oldRowH = rowH;
   const oldScroll = lastTraceScroll;
   const oldVisible = lastRowViewportH || tracesWrap.clientHeight;
@@ -3441,6 +3515,7 @@ document.fonts?.ready.then(() => {
   traceScene: currentTraceScene,
   visibleRows: () => [...visibleChannelRows],
   traceMetrics: () => ({ rowH, rows: visibleChannelRows.length, scroll: tracesWrap.scrollTop, canvasHeight: tracesCanvas.getBoundingClientRect().height, traceWidth: tracesWrap.clientWidth, traceHeight: tracesWrap.clientHeight, chartHeadHeight: document.querySelector('.chart-head')?.getBoundingClientRect().height ?? 0 }),
+  channelOpener: () => ({ mode: channelOpenerMode, place: channelOpenerPlace, fits: channelOpenerFits, width: $<HTMLButtonElement>('channels-open').getBoundingClientRect().width, text: $('channels-count').textContent ?? '', title: $<HTMLButtonElement>('channels-open').title }),
   get ready() {
     return !!S.win && served === wanted && !inflight && opening === 0;
   },
