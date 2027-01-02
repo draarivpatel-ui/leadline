@@ -842,10 +842,12 @@ function placeChannelOpener() {
   const hadFocus = document.activeElement === button;
   const pageOverflow = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
   head.classList.remove('channels-tight-select');
+  head.classList.add('channels-legacy-measure');
   button.style.display = 'none';
   const baseHeadH = head.getBoundingClientRect().height;
   const baseBarH = bar.getBoundingClientRect().height;
   const baseOverflow = pageOverflow();
+  head.classList.remove('channels-legacy-measure');
   const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode, tight = false) => {
     button.style.display = '';
     head.classList.toggle('channels-tight-select', tight && place === 'bottom');

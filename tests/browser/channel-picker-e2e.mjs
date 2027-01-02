@@ -962,7 +962,7 @@ async function runSmallPhoneVisibilityChecks(browser) {
       const countVisible = state.openerText.includes('6/7') || state.openerText.includes('6 of 7 shown');
       check(
         `Chromium: at ${width} px a hidden row stays visible on the page`,
-        state.opener.place === 'bottom' && state.openerVisible && countVisible && state.headH <= 68.5,
+        state.opener.place === 'bottom' && state.openerVisible && countVisible && Math.abs(state.headH - 64) <= 0.5,
         JSON.stringify({ width, state }),
       );
     } finally {
