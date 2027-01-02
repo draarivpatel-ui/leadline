@@ -238,6 +238,11 @@ async function runShots(browser, headUrl) {
     else await showEveryRow(page).catch(() => {});
     for (const width of widths) {
       await page.setViewportSize({ width, height: width <= 414 ? 700 : 800 });
+      await page.evaluate((w) => {
+        const viewer = document.querySelector('.viewer');
+        if (w <= 760 && !viewer?.classList.contains('panel-hidden')) document.getElementById('panel-close')?.click();
+        if (w > 760 && viewer?.classList.contains('panel-hidden')) document.getElementById('panel-open')?.click();
+      }, width);
       await settle(page);
       await page.screenshot({ path: join(out, `${width}-sleep-${hidden ? 'one-hidden' : 'nothing-hidden'}.png`), fullPage: false });
     }
