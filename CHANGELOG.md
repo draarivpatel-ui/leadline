@@ -4,9 +4,9 @@
 
 - Press Channels and untick rows to hide them. Search by name or number, or show or hide all at once.
 - Only the drawing changes. The file, average reference, spectrogram, Power and marks stay the same.
-- The rows left get more height, and the page and saved picture say how many are shown. Choosing none leaves a clear sentence instead of an empty chart.
+- When few enough rows are left, each one gets more height. The page and saved picture say how many are shown. Choosing none leaves a clear sentence instead of an empty chart.
 - Each montage remembers its own choice. Opening another file shows every row again.
-- On small screens the Channels button is smaller, and on some it is under Display settings. While rows are hidden there, the closed settings button carries the short count.
+- The Channels button is smaller where room is tight, and at some widths it is under Display settings. At ordinary text size this happens with nothing chosen only at 330 to 350 px, and with a sensitivity or paper speed chosen at several widths from 810 to 1100 px. While rows are hidden there, the closed settings button carries the short count.
 - The saved Average reference fact names the bad channels left out of the average, even when their rows are hidden.
 
 ## 0.1.16

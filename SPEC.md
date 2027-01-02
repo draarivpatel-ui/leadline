@@ -317,11 +317,13 @@ a short channel name never does.
 Channel visibility. A Channels button beside Save picture opens a dialog listing every row of the
 current montage in order with a checkbox, a row number and the channel name. Where the full button would add a line
 it becomes a compact rows button. While rows are hidden that compact button shows a count such as `11/64`; its
-accessible name and title always use the full words. The spectrogram choice gives up width first, down to about
-4.5 rem with an ellipsis. If the compact button would still add a line under large text, it sits beside Montage in
-the display settings instead. While the settings are closed and rows are hidden there, the settings button carries
-the short count without growing, and its accessible name says how many rows are shown. In every case hiding or
-showing rows does not make the bottom or top bar higher or the trace field lower. The list is made whole and scrolls. A
+accessible name and title always use the full words. The spectrogram choice never gives up width for the button.
+If even the compact button would add a line or narrow that choice, it sits beside Montage in
+the display settings instead. The only exception is crowded browser text at 150 percent or more where neither bottom
+form fits and the visible settings would cost more height. There the cheaper bottom form may stay, adding at most
+30 px. At 100 percent text the button never adds one pixel. While the settings are closed and rows are hidden there,
+the settings button carries the short count without growing, and its accessible name says how many rows are shown.
+Once placed, hiding or showing rows does not change the height of either bar or the trace field. The list is made whole and scrolls. A
 filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
 listed rows only, and with no filter that is every row. While a filter is typed the buttons say how many listed rows
 they will show or hide. The filter is empty every time the dialog opens. The count is shown as `12 of 64 shown`
@@ -333,7 +335,7 @@ Hidden rows are view membership only. They are not removed from the recording, m
 reference, filters, spectrogram, Power channel picker, annotations, bad marks, shared or per-row scales, offsets or
 file facts. Hiding and showing never asks the worker for a new window and never recomputes a measured scale. The
 trace scene receives the visible window rows in their original order, so labels and pixels still describe the same
-derivation. Fewer visible rows divide the trace height in the same way a file with fewer signals does. Group rules,
+derivation. When few enough rows are left, each one gets more height, divided in the same way a file with fewer signals does. Group rules,
 scale bars and exported labels are calculated between visible neighbours. A cursor value belongs to its own row.
 Notes and counts about fitted, adjusted, bad or unfiltered rows count only the rows that are drawn.
 

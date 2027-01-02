@@ -5,6 +5,13 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      full_sweep:
+        description: Build release 0.1.16 and run the full channel opener sweep
+        required: false
+        default: false
+        type: boolean
 
 permissions: {}
 
@@ -74,10 +81,28 @@ jobs:
         run: node tests/browser/channel-picker-height-sweep.mjs
       - name: Channel opener pictures on the built app
         run: node tests/browser/channel-picker-height-sweep.mjs --shots --out artifacts/channel-picker-shots
+      - name: Check out the released 0.1.16 build base
+        if: inputs.full_sweep == true
+        run: |
+          git fetch --depth 1 origin 4bdc432ea1b5b4ba410c37192712cc7ef5a104d8
+          git worktree add base-build 4bdc432ea1b5b4ba410c37192712cc7ef5a104d8
+      - name: Build the released 0.1.16 base
+        if: inputs.full_sweep == true
+        run: cd base-build && npm ci --ignore-scripts && npm run build
+      - name: Channel opener full sweep against the released build
+        if: inputs.full_sweep == true
+        run: node tests/browser/channel-picker-height-sweep.mjs --full --head dist --base base-build/dist --out artifacts/channel-picker-sweep
       - name: Save channel opener pictures
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: channel-picker-shots
           path: artifacts/channel-picker-shots
+          retention-days: 1
+      - name: Save channel opener sweep
+        if: inputs.full_sweep == true
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: channel-picker-sweep
+          path: artifacts/channel-picker-sweep
           retention-days: 1

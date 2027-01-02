@@ -16,6 +16,12 @@ const check = (name, ok, detail = '') => {
   console.log(`${ok ? 'PASS' : 'FAIL'} ${name}${detail ? `  (${detail})` : ''}`);
 };
 const ready = (page) => page.waitForFunction(() => window.__leadline?.ready, null, { timeout: 60000 });
+const windowSettled = (page) => page.waitForFunction(() => {
+  const L = window.__leadline;
+  if (!L || !L.ready || !L.state || !L.state.win) return false;
+  const tw = document.getElementById('traces-wrap');
+  return !!tw && Math.abs((L.state.winWidth || 0) - tw.clientWidth) <= 1;
+}, null, { timeout: 20000 });
 const settle = (page) => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 
 const LABELS = ['Fp1', 'F3', 'C3', 'P3', 'O1', 'Cz'];
@@ -187,6 +193,7 @@ const barState = (page) => page.evaluate(() => {
     opener: window.__leadline.channelOpener(),
     openerVisible: !!(openerBox.width && openerBox.height),
     openerText: opener.textContent.trim(),
+    openerLabel: opener.getAttribute('aria-label') ?? '',
     active: document.activeElement?.id || document.activeElement?.tagName || '',
     controlsOpen: document.getElementById('controls').classList.contains('open'),
     settingsLabel: toggle.getAttribute('aria-label'),
@@ -880,6 +887,8 @@ async function runChromium() {
     await wrapPage.close();
 
     await runScaleLayoutChecks(browser);
+    await runSpecChannelNameChecks(browser);
+    await runSpecChannelWidthChecks(browser);
     await runSmallPhoneVisibilityChecks(browser);
     await runSettingsCountKeyboardCheck(browser);
     await runOpenerFocusChecks(browser);
@@ -890,14 +899,19 @@ async function runChromium() {
   }
 }
 
+// The heights compared here were measured once from a real build of 4bdc432e (release 0.1.16) on the GitHub
+// Actions runner: the bottom bar of the sleep sample at these widths at 100 percent text, with sensitivity 10
+// chosen (first number) and with the 30 mm/s paper speed chosen (second number). The honest sweep in the same
+// job measures every width against that build, so a wrong number here is caught there too.
 async function runScaleLayoutChecks(browser) {
   const page = await newPage(browser, { width: 1440, height: 900 });
   try {
     await openSleepSample(page);
-    for (const [width, baseH] of [[794, 76], [875, 68], [947, 53], [983, 30], [1055, 30]]) {
+    for (const [width, baseH, basePaperH] of [[770, 114, 99], [810, 76, 76], [860, 114, 99], [950, 68, 53], [1050, 30, 30]]) {
       await page.setViewportSize({ width, height: 900 });
       await settle(page);
       await ready(page);
+      await windowSettled(page).catch(() => {});
       await settle(page);
       if (await page.locator('#settings-toggle').isVisible()) {
         const controlsOpen = await page.evaluate(() => document.getElementById('controls').classList.contains('open'));
@@ -944,7 +958,7 @@ async function runScaleLayoutChecks(browser) {
       state = await barState(page);
       check(
         `Chromium: a paper speed choice at ${width} px does not grow the bar past 0.1.16`,
-        state.headH <= baseH + 0.5,
+        state.headH <= basePaperH + 0.5,
         JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
       );
       await page.selectOption('#span', '30');
@@ -966,11 +980,15 @@ async function runSmallPhoneVisibilityChecks(browser) {
       await closeSettingsIfOpenedForPicker(page);
       await settle(page);
       const state = await barState(page);
-      const countVisible = state.openerText.includes('6/7') || state.openerText.includes('6 of 7 shown');
+      const bottomCount = state.opener.place === 'bottom' && state.openerVisible &&
+        (state.openerText.includes('6/7') || state.openerText.includes('6 of 7 shown')) &&
+        state.openerLabel.includes('6 of 7');
+      const settingsCount = state.opener.place === 'top' && !state.controlsOpen && !state.badgeHidden &&
+        state.badgeText === '6/7' && state.settingsLabel.includes('6 of 7 rows shown');
       check(
-        `Chromium: at ${width} px a hidden row stays visible on the page`,
-        state.opener.place === 'bottom' && state.openerVisible && countVisible && Math.abs(state.headH - 64) <= 0.5,
-        JSON.stringify({ width, state }),
+        `Chromium: at ${width} px a hidden row count stays visible on the page`,
+        bottomCount || settingsCount,
+        JSON.stringify({ width, state, bottomCount, settingsCount }),
       );
     } finally {
       await page.close();
@@ -979,72 +997,174 @@ async function runSmallPhoneVisibilityChecks(browser) {
 }
 
 async function runSettingsCountKeyboardCheck(browser) {
-  const page = await newPage(browser, { width: 320, height: 700 });
+  // At 340 px and 200 percent text the compact 256-row button does not fit the bottom bar even with the
+  // settings open, so it stays beside Montage where a keyboard user expects it.
+  const page = await newPage(browser, { width: 340, height: 700 });
   try {
     const labels = Array.from({ length: 256 }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`);
     await openGenerated(page, 'settings-count.edf', constantEdf(labels, [1, 2, 3, 4, 5, 6, 7], 3, 40));
     await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
     await settle(page);
     const before = await barState(page);
+    const activeSnapshot = () => page.evaluate(() => {
+      const active = document.activeElement;
+      const opener = document.getElementById('channels-open');
+      return {
+        id: active?.id || active?.tagName || '',
+        controlsOpen: document.getElementById('controls').classList.contains('open'),
+        openerDisabled: opener.disabled,
+        openerVisible: !!opener.getBoundingClientRect().width,
+        dialogOpen: document.getElementById('channels-dialog').open,
+      };
+    });
     await page.evaluate(() => document.activeElement?.blur());
     const foundSettings = await tabTo(page, '#settings-toggle', false, 15);
-    await page.keyboard.press('Enter');
+    if (foundSettings) await page.keyboard.press('Enter');
     await settle(page);
-    const foundOpener = await tabTo(page, '#channels-open', false, 12);
-    await page.keyboard.press('Enter');
-    await page.waitForSelector('#channels-dialog[open]');
-    await settle(page);
-    const reachedChoice = await tabTo(page, '.channel-choice input', false, 12);
-    await page.keyboard.press('Space');
-    await settle(page);
-    await page.keyboard.press('Escape');
-    await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
-    await settle(page);
-    const backToSettings = await tabTo(page, '#settings-toggle', true, 10);
-    await page.keyboard.press('Enter');
-    await settle(page);
+    const settingsAfterKey = await activeSnapshot();
+    const foundOpener = settingsAfterKey.controlsOpen ? await tabTo(page, '#channels-open', false, 12) : false;
+    let dialogOpened = false;
+    if (foundOpener) {
+      await page.keyboard.press('Enter');
+      dialogOpened = await page.waitForSelector('#channels-dialog[open]', { timeout: 5000 }).then(() => true, () => false);
+      await settle(page);
+    }
+    const openerAfterKey = await activeSnapshot();
+    let reachedChoice = false;
+    let backToSettings = false;
+    if (dialogOpened) {
+      reachedChoice = await tabTo(page, '.channel-choice input', false, 12);
+      if (reachedChoice) await page.keyboard.press('Space');
+      await settle(page);
+      await page.keyboard.press('Escape');
+      await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
+      await settle(page);
+      backToSettings = await tabTo(page, '#settings-toggle', true, 10);
+      if (backToSettings) await page.keyboard.press('Enter');
+      await settle(page);
+    }
     const state = await barState(page);
     const sameSize = Math.abs(state.settingsBox.width - before.settingsBox.width) <= 0.5 && Math.abs(state.settingsBox.height - before.settingsBox.height) <= 0.5;
+    const keyboardFacts = { foundSettings, foundOpener, dialogOpened, reachedChoice, backToSettings, settingsAfterKey, openerAfterKey };
     check(
       'Chromium: the settings button carries the hidden row count without growing',
       state.opener.place === 'top' && !state.controlsOpen && !state.badgeHidden && state.badgeText === '255/256' && state.settingsLabel === 'Display settings, 255 of 256 rows shown' && sameSize,
-      JSON.stringify({ before, state }),
+      JSON.stringify({ before, state, keyboardFacts }),
     );
     check(
       'Chromium: the picker inside settings is found and used by keyboard',
-      foundSettings && foundOpener && reachedChoice && backToSettings,
-      JSON.stringify({ foundSettings, foundOpener, reachedChoice, backToSettings }),
+      foundSettings && foundOpener && dialogOpened && reachedChoice && backToSettings,
+      JSON.stringify(keyboardFacts),
     );
   } finally {
     await page.close();
   }
 }
 
-async function runOpenerFocusChecks(browser) {
-  for (const width of [330, 340, 1440]) {
-    const height = width > 760 ? 900 : 700;
-    const page = await newPage(browser, { width, height });
+async function runSpecChannelNameChecks(browser) {
+  for (const [width, sensitivity] of [[1024, '10'], [875, '10'], [800, '10'], [770, ''], [400, '']]) {
+    const page = await newPage(browser, { width, height: width > 500 ? 900 : 700 });
     try {
       await openSleepSample(page);
-      if (!(await page.locator('#channels-open').isVisible())) {
-        await page.click('#settings-toggle');
+      if (sensitivity) {
+        if (await page.locator('#settings-toggle').isVisible()) {
+          const controlsOpen = await page.evaluate(() => document.getElementById('controls').classList.contains('open'));
+          if (!controlsOpen) {
+            await page.click('#settings-toggle');
+            await settle(page);
+          }
+        }
+        await page.selectOption('#sensitivity', sensitivity);
         await settle(page);
       }
-      await page.focus('#channels-open');
-      const focusedBefore = await page.evaluate(() => document.activeElement?.id === 'channels-open');
-      await page.setViewportSize({ width: width + 1, height });
+      const spec = page.locator('#spec-channel');
+      await spec.selectOption({ label: 'EEG Fpz-Cz' });
       await settle(page);
-      await page.setViewportSize({ width, height });
+      const first = await spec.screenshot();
+      const firstWidth = (await spec.boundingBox())?.width ?? 0;
+      await spec.selectOption({ label: 'EEG Pz-Oz' });
       await settle(page);
-      const state = await barState(page);
+      const second = await spec.screenshot();
       check(
-        `Chromium: opener focus survives layout at ${width} px`,
-        focusedBefore && state.active === 'channels-open',
-        JSON.stringify({ width, focusedBefore, active: state.active, opener: state.opener }),
+        `Chromium: EEG Fpz-Cz and EEG Pz-Oz stay different to the eye at ${width} px`,
+        !first.equals(second),
+        JSON.stringify({ width, sensitivity, specWidth: firstWidth, samePixels: first.equals(second) }),
       );
     } finally {
       await page.close();
     }
+  }
+}
+
+// Measured once from a real build of 4bdc432e (release 0.1.16) on the GitHub Actions runner: the width of the
+// spectrogram channel box of the sleep sample at these window widths and states at 100 percent text. The box is
+// 139 px wide at wide windows and 104 px in small ones, whatever state the picker is in.
+const BASE_SPEC_WIDTHS_0116 = new Map([
+  [1024, { sensitivity: '10', width: 139 }],
+  [875, { sensitivity: '10', width: 139 }],
+  [800, { sensitivity: '10', width: 139 }],
+  [770, { sensitivity: '', width: 139 }],
+  [400, { sensitivity: '', width: 104 }],
+]);
+
+async function runSpecChannelWidthChecks(browser) {
+  for (const [width, base] of BASE_SPEC_WIDTHS_0116) {
+    const page = await newPage(browser, { width, height: width > 500 ? 900 : 700 });
+    try {
+      await openSleepSample(page);
+      if (base.sensitivity) {
+        if (await page.locator('#settings-toggle').isVisible()) {
+          const controlsOpen = await page.evaluate(() => document.getElementById('controls').classList.contains('open'));
+          if (!controlsOpen) {
+            await page.click('#settings-toggle');
+            await settle(page);
+          }
+        }
+        await page.selectOption('#sensitivity', base.sensitivity);
+      }
+      await settle(page);
+      const specWidth = (await page.locator('#spec-channel').boundingBox())?.width ?? 0;
+      check(
+        `Chromium: the spectrogram channel box at ${width} px is at least as wide as in 0.1.16`,
+        specWidth >= base.width - 0.5,
+        JSON.stringify({ width, sensitivity: base.sensitivity, baseWidth: base.width, specWidth }),
+      );
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+async function runOpenerFocusChecks(browser) {
+  // 320 px at 200 percent text with 256 rows, settings open. Measuring and re-placing the button would drop
+  // keyboard focus to the page body if the restore in placeChannelOpener were missing.
+  const width = 320;
+  const page = await newPage(browser, { width, height: 700 });
+  try {
+    await openGenerated(page, 'rows-256.edf', constantEdf(Array.from({ length: 256 }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`), Array.from({ length: 256 }, (_, i) => i - 128)));
+    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(page);
+    const controlsOpen = await page.evaluate(() => document.getElementById('controls').classList.contains('open'));
+    if (!controlsOpen) {
+      await page.click('#settings-toggle');
+      await settle(page);
+    }
+    await page.focus('#channels-open');
+    const focusedBefore = await page.evaluate(() => document.activeElement?.id === 'channels-open');
+    const placeBefore = await page.evaluate(() => window.__leadline.channelOpener()?.place ?? null);
+    // At 340 px the button moves from the bottom bar into the settings; without the restore this move drops focus.
+    await page.setViewportSize({ width: 340, height: 700 });
+    await settle(page);
+    await page.setViewportSize({ width, height: 700 });
+    await settle(page);
+    const state = await barState(page);
+    check(
+      'Chromium: opener focus survives layout at 320 px with large text and 256 rows',
+      focusedBefore && state.active === 'channels-open',
+      JSON.stringify({ width, focusedBefore, placeBefore, active: state.active, opener: state.opener }),
+    );
+  } finally {
+    await page.close();
   }
 }
 

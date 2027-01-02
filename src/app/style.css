@@ -372,36 +372,6 @@ input {
   padding-inline: 0;
 }
 
-.chart-head .field-inline {
-  min-width: 0;
-  flex: 0 1 auto;
-}
-
-.chart-head.channels-tight-select .field-inline select {
-  width: auto;
-  max-width: 4.5rem;
-}
-
-.chart-head.channels-tight-select .clock {
-  min-width: 0;
-  flex: none;
-}
-
-.chart-head.channels-legacy-measure .field-inline {
-  min-width: auto;
-}
-
-.chart-head.channels-legacy-measure .field-inline select {
-  max-width: none;
-}
-
-.chart-head .field-inline select {
-  width: auto;
-  max-width: 12rem;
-  flex: 0 1 auto;
-  text-overflow: ellipsis;
-}
-
 .row-reset {
   height: 30px;
   padding: 0 8px;
@@ -1927,16 +1897,6 @@ body.text-facts-stack .controls {
   }
   .chart-head .field-inline select {
     max-width: 6.5rem;
-  }
-  .chart-head.channels-legacy-measure {
-    gap: 8px;
-  }
-  .chart-head.channels-legacy-measure .field-inline select {
-    max-width: 6.5rem;
-  }
-  .chart-head.channels-legacy-measure .clock {
-    min-width: 5.5rem;
-    flex: 0 1 auto;
   }
   .start-inner {
     padding: 24px 18px 20px;

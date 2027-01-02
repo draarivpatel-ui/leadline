@@ -841,68 +841,61 @@ function placeChannelOpener() {
   if (!head || !bar || !head.clientWidth || typeof head.insertBefore !== 'function') return;
   const hadFocus = document.activeElement === button;
   const pageOverflow = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
-  head.classList.remove('channels-tight-select');
-  head.classList.add('channels-legacy-measure');
+  const spec = document.getElementById('spec-channel');
+  // The bar without the button is the released layout. A bottom placement is only honest when the bar keeps
+  // exactly that height and width: the button fills room the line already had, never a new line.
   button.style.display = 'none';
   const baseHeadH = head.getBoundingClientRect().height;
   const baseBarH = bar.getBoundingClientRect().height;
   const baseOverflow = pageOverflow();
-  head.classList.remove('channels-legacy-measure');
-  const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode, tight = false) => {
+  const baseSpecW = spec ? spec.getBoundingClientRect().width : 0;
+  const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode) => {
     button.style.display = '';
-    head.classList.toggle('channels-tight-select', tight && place === 'bottom');
     setChannelOpenerState(place, mode);
-    return { height: (place === 'bottom' ? head : bar).getBoundingClientRect().height, overflow: pageOverflow() };
+    return {
+      height: (place === 'bottom' ? head : bar).getBoundingClientRect().height,
+      overflow: pageOverflow(),
+      specW: place === 'bottom' && spec ? spec.getBoundingClientRect().width : baseSpecW,
+    };
   };
-  type Choice = { place: ChannelOpenerPlace; mode: ChannelOpenerMode; tight: boolean; height: number; overflow: number };
-  const choices: Choice[] = [];
-  const full = trial('bottom', 'full');
-  const fullH = full.height;
-  choices.push({ place: 'bottom', mode: 'full', tight: false, ...full });
-  const fullTight = fullH <= baseHeadH + 0.5 && full.overflow <= baseOverflow + 0.5 ? full : trial('bottom', 'full', true);
-  const fullTightH = fullTight.height;
-  choices.push({ place: 'bottom', mode: 'full', tight: true, ...fullTight });
-  const bottomCompact = trial('bottom', 'compact');
-  const bottomCompactH = bottomCompact.height;
-  choices.push({ place: 'bottom', mode: 'compact', tight: false, ...bottomCompact });
-  const bottomCompactTight = bottomCompactH <= baseHeadH + 0.5 && bottomCompact.overflow <= baseOverflow + 0.5 ? bottomCompact : trial('bottom', 'compact', true);
-  const bottomCompactTightH = bottomCompactTight.height;
-  choices.push({ place: 'bottom', mode: 'compact', tight: true, ...bottomCompactTight });
-
+  type Choice = { place: ChannelOpenerPlace; mode: ChannelOpenerMode; height: number; overflow: number; specW: number };
+  const bottom = [trial('bottom', 'full'), trial('bottom', 'compact')].map((result, index) => ({
+    place: 'bottom' as const,
+    mode: (index === 0 ? 'full' : 'compact') as ChannelOpenerMode,
+    ...result,
+  }));
+  const readable = bottom.filter((item) => item.specW >= baseSpecW - 0.5);
   const bottomFits = (item: Choice) => item.height <= baseHeadH + 0.5 && item.overflow <= baseOverflow + 0.5;
-  let choice = choices.find(bottomFits);
+  let choice: Choice | undefined = readable.find(bottomFits);
   channelOpenerFits = !!choice;
   let topH: number | null = null;
   if (!choice) {
-    const top = trial('top', 'compact');
+    const top = { place: 'top' as const, mode: 'compact' as const, ...trial('top', 'compact') };
     topH = top.height;
     const topFits = top.height <= baseBarH + 0.5 && top.overflow <= baseOverflow + 0.5;
-    const bestBottom = [...choices].sort((a, b) => a.height - b.height || a.overflow - b.overflow || Number(a.tight) - Number(b.tight))[0]!;
-    const topCost = top.height - baseBarH;
-    const bottomCost = bestBottom.height - baseHeadH;
-    if (topFits || topCost <= bottomCost) {
-      choice = { place: 'top', mode: 'compact', tight: false, ...top };
+    if (topFits || !readable.length) {
+      choice = top;
     } else {
-      choice = bestBottom;
+      const bestBottom = [...readable].sort((a, b) => a.height - b.height || a.overflow - b.overflow)[0]!;
+      choice = top.height - baseBarH <= bestBottom.height - baseHeadH ? top : bestBottom;
     }
     channelOpenerFits = topFits && choice.place === 'top';
   }
-  const finalChoice = choice ?? choices[0]!;
-  head.classList.toggle('channels-tight-select', finalChoice.place === 'bottom' && finalChoice.tight);
+  const finalChoice = choice ?? { place: 'top' as const, mode: 'compact' as const, ...trial('top', 'compact') };
   setChannelOpenerState(finalChoice.place, finalChoice.mode);
   if (hadFocus) button.focus({ preventScroll: true });
   channelOpenerLast = {
     baseHeadH,
     baseBarH,
     baseOverflow,
-    fullH,
-    fullTightH,
-    bottomCompactH,
-    bottomCompactTightH,
+    baseSpecW,
+    fullH: bottom[0]!.height,
+    fullSpecW: bottom[0]!.specW,
+    bottomCompactH: bottom[1]!.height,
+    bottomCompactSpecW: bottom[1]!.specW,
     topH,
     place: finalChoice.place,
     mode: finalChoice.mode,
-    tight: finalChoice.tight,
     fits: channelOpenerFits,
   };
 }
