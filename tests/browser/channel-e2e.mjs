@@ -207,6 +207,33 @@ async function switchMontageOnPage(page, value, rows) {
   await settle(page);
 }
 
+async function rowNameTraceSamples(page, action) {
+  await page.evaluate(() => {
+    window.__rowNameTraceSamples = [];
+    window.__rowNameTraceTimer = setInterval(() => {
+      const rows = [...document.querySelectorAll('#labels .row-label')];
+      window.__rowNameTraceSamples.push({
+        rowNames: rows.map((row) => row.querySelector('.name').textContent),
+        windowLabels: window.__leadline.state.win?.channels.map((c) => c.label) ?? [],
+        scales: rows.map((row) => row.querySelector('.scale').textContent),
+        aria: rows.map((row) => row.getAttribute('aria-label')),
+      });
+    }, 20);
+  });
+  await action();
+  return page.evaluate(() => {
+    clearInterval(window.__rowNameTraceTimer);
+    return window.__rowNameTraceSamples;
+  });
+}
+
+const rowNameTraceProblem = (samples) => samples.map((sample, index) => ({ sample, index })).find(({ sample }) =>
+  sample.rowNames.length !== sample.windowLabels.length ||
+  sample.rowNames.some((name, i) => name !== sample.windowLabels[i]) ||
+  sample.scales.some((text) => !text) ||
+  sample.aria.some((text) => !text),
+);
+
 function traceMeasure(page, rowIndex) {
   return page.evaluate((row) => {
     const state = window.__leadline.state;
@@ -462,8 +489,8 @@ try {
   await specFactPage.waitForFunction(() => window.__specFactReleases.length > 0, null, { timeout: 20000 });
   const readingFact = await specFactPage.evaluate(() => window.__leadline.makeFigure().figureFacts ?? '');
   check(
-    'a saved picture says Spectrogram: still being read while the reference spectrogram is rebuilt',
-    readingFact.includes('Spectrogram: still being read'),
+    'a saved picture says Spectrogram still being read while the reference spectrogram is rebuilt',
+    readingFact.includes('Spectrogram still being read'),
     readingFact,
   );
   await specFactPage.evaluate(() => window.__specFactReleases.splice(0).forEach((release) => release()));
@@ -474,7 +501,19 @@ try {
   const allBadNamesPage = await newPage({ width: 1440, height: 900 });
   await openGenerated(allBadNamesPage);
   await switchMontageOnPage(allBadNamesPage, 'average', 3);
-  for (const row of [0, 1, 2]) await pressBadOnRow(allBadNamesPage, row);
+  for (const row of [0, 1]) await pressBadOnRow(allBadNamesPage, row);
+  await allBadNamesPage.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    const original = eeg.readWindow.bind(eeg);
+    eeg.readWindow = (request) => new Promise((resolve, reject) => setTimeout(() => original(request).then(resolve, reject), 500));
+  });
+  const markSamples = await rowNameTraceSamples(allBadNamesPage, () => pressBadOnRow(allBadNamesPage, 2));
+  const markProblem = rowNameTraceProblem(markSamples);
+  check(
+    'a slowed all-bad average mark never shows a new row name beside an old trace or blanks row scales',
+    markSamples.length > 3 && !markProblem,
+    JSON.stringify({ samples: markSamples.length, problem: markProblem }),
+  );
   const allBadNames = await allBadNamesPage.evaluate(() => ({
     rowNames: [...document.querySelectorAll('#labels .row-label .name')].map((el) => el.textContent),
     windowLabels: window.__leadline.state.win?.channels.map((c) => c.label) ?? [],
@@ -493,6 +532,14 @@ try {
       allBadNames.figureFacts.includes('Bad channels 3 marked: #1 Fp1, #2 F3, #3 C3') &&
       !allBadNames.figureFacts.includes('-Avg'),
     JSON.stringify(allBadNames),
+  );
+  const clearSamples = await rowNameTraceSamples(allBadNamesPage, () => pressBadOnRow(allBadNamesPage, 2));
+  const clearProblem = rowNameTraceProblem(clearSamples);
+  const clearedNames = await allBadNamesPage.evaluate(() => [...document.querySelectorAll('#labels .row-label .name')].map((el) => el.textContent).join());
+  check(
+    'a slowed cleared average mark never shows an average row name beside a recorded trace or blanks row scales',
+    clearSamples.length > 3 && !clearProblem && clearedNames === 'Fp1-Avg,F3-Avg,C3-Avg',
+    JSON.stringify({ samples: clearSamples.length, problem: clearProblem, clearedNames }),
   );
   await allBadNamesPage.close();
 

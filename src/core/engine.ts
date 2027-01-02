@@ -15,7 +15,7 @@ import { blobSource, type ByteSource } from './edf/source';
 import { BIOSEMI_STATUS_SOURCE, biosemiStatusSignal, readBiosemiStatusTriggers } from './edf/status';
 import type { Annotation } from './edf/tal';
 import { buildHypnogram, type Hypnogram } from './hypnogram';
-import { buildMontages, EOG_MAX_HIGHPASS, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
+import { buildMontages, EOG_MAX_HIGHPASS, parseElectrode, type ChannelKind, type Derivation, type Montage, type MontageId } from './montage';
 import { nextTask } from './next-task';
 
 export const API_VERSION = 1;
@@ -789,12 +789,20 @@ export class Engine {
     const excluded = new Set(this.settings.averageExcludedSignals);
     const averageOf = m.averageOf.filter((index) => !excluded.has(index));
     if (averageOf.length) return { ...m, averageOf };
+    const recordedAverage = new Map<number, string>();
+    for (const s of this.rec.header.signals) {
+      if (parseElectrode(s.label)?.reference !== 'AVG') continue;
+      const cleaned = s.label.trim().replace(/^EEG\s+/i, '').replace(/\.+$/, '').trim().replace(/\s*([-_])\s*/g, '$1');
+      recordedAverage.set(s.index, /([-_ ]AVG)$/i.exec(cleaned)?.[1] ?? '-AVG');
+    }
     return {
       ...m,
       averageOf,
-      derivations: m.derivations.map((d) => d.minus === 'average'
-        ? { ...d, label: d.label.replace(/-Avg$/, '') }
-        : d),
+      derivations: m.derivations.map((d) => {
+        if (d.minus !== 'average') return d;
+        const suffix = recordedAverage.get(d.plus);
+        return { ...d, label: suffix ? d.label.replace(/-Avg$/, suffix) : d.label.replace(/-Avg$/, '') };
+      }),
     };
   }
 }

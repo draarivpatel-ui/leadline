@@ -12,6 +12,9 @@
 - The saved picture says how many good channels are left in the average. If every channel in it is bad, no average is applied and the File panel and saved picture say the traces are shown as recorded.
 - With large browser text, the gain stepper and sensitivity choice share one height and stay on one line when their row has room, so the top bar is lower and the traces get more room.
 - In the average view, marking or clearing a bad channel measures the rows in Fit again.
+- When every channel in the average is marked bad, the row names lose "-Avg" because the traces are shown as recorded. A recorded name that itself ends in "-AVG" keeps that ending.
+- When only one good channel is left in the average, its flat row is left out of Power comparisons.
+- A picture saved while the spectrogram is still being read says so.
 - With large browser text, each Power band shows A and B side by side with B/A under them.
 
 ## 0.1.15
