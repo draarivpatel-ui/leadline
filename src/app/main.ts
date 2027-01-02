@@ -748,7 +748,6 @@ function rowElementForChannel(index: number): HTMLElement | null {
   return channelRowElements().find((row) => rowIndex(row) === index) ?? null;
 }
 
-const channelOpenMeasure = document.createElement('canvas');
 const channelOpenTextWidths = new Map<string, number>();
 type ChannelOpenerMode = 'full' | 'compact';
 type ChannelOpenerPlace = 'bottom' | 'top';
@@ -765,20 +764,32 @@ function fitChannelOpenWidth() {
     button.style.minWidth = '';
     return;
   }
-  const ctx = typeof channelOpenMeasure.getContext === 'function' ? channelOpenMeasure.getContext('2d') : null;
-  if (!ctx) return;
   const style = getComputedStyle(button);
-  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const compact = channelOpenerMode === 'compact';
-  const key = `${ctx.font}|${compact}|${total}`;
+  const key = `${font}|${style.fontVariantNumeric}|${style.letterSpacing}|${compact}|${total}`;
   let textWidth = channelOpenTextWidths.get(key);
   if (textWidth === undefined) {
-    textWidth = compact ? 0 : ctx.measureText('Channels').width;
-    // Digit widths differ in the interface font. Measure the real counts, not only the total beside itself.
-    for (let shown = 0; shown <= total; shown++) {
-      const text = compact ? `${shown}/${total}` : `${shown} of ${total} shown`;
-      textWidth = Math.max(textWidth, ctx.measureText(text).width);
-    }
+    // A canvas cannot say tabular-nums or letter-spacing, so measure real spans in one hidden layout pass.
+    // Digit widths differ in the interface font without them. Measure the real counts, not only the total beside itself.
+    const host = document.createElement('div');
+    host.style.cssText = 'position:absolute;visibility:hidden;left:-100vw;top:0;white-space:nowrap;padding:0;border:0;';
+    host.style.font = font;
+    host.style.fontVariantNumeric = style.fontVariantNumeric;
+    host.style.letterSpacing = style.letterSpacing;
+    const spans: HTMLSpanElement[] = [];
+    const add = (text: string) => {
+      const span = document.createElement('span');
+      span.textContent = text;
+      host.append(span);
+      spans.push(span);
+    };
+    if (!compact) add('Channels');
+    for (let shown = 0; shown <= total; shown++) add(compact ? `${shown}/${total}` : `${shown} of ${total} shown`);
+    (document.body ?? document.documentElement).append(host);
+    textWidth = 0;
+    for (const span of spans) textWidth = Math.max(textWidth, span.getBoundingClientRect().width);
+    host.remove();
     channelOpenTextWidths.set(key, textWidth);
   }
   const width = Math.max(
