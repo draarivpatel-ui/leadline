@@ -108,6 +108,14 @@ async function showEveryRow(page) {
   await settle(page);
   await closePicker(page);
 }
+async function setPanelForWidth(page, width) {
+  await page.evaluate((w) => {
+    const viewer = document.querySelector('.viewer');
+    if (w <= 760 && !viewer?.classList.contains('panel-hidden')) document.getElementById('panel-close')?.click();
+    if (w > 760 && viewer?.classList.contains('panel-hidden')) document.getElementById('panel-open')?.click();
+  }, width);
+}
+
 const measure = (page) => page.evaluate(() => {
   // The resize observer normally calls this on the next frame. Calling it here measures the same final layout
   // without asking the worker to redraw hundreds of widths that only exist for the measurement.
@@ -192,10 +200,12 @@ async function runSweep(browser, baseUrl, headUrl) {
           else await setHiddenMode(headBuild.page, hiddenMode === 'one' ? 'one' : 'all-but-one');
           for (const width of widths) {
             await headBuild.page.setViewportSize({ width, height: 800 });
+            await setPanelForWidth(headBuild.page, width);
             const head = await measure(headBuild.page);
             let base = baseByWidth.get(width);
             if (baseBuild && !base) {
               await baseBuild.page.setViewportSize({ width, height: 800 });
+              await setPanelForWidth(baseBuild.page, width);
               base = await measure(baseBuild.page);
               baseByWidth.set(width, base);
             }
@@ -244,11 +254,7 @@ async function runShots(browser, headUrl) {
     else await showEveryRow(page).catch(() => {});
     for (const width of widths) {
       await page.setViewportSize({ width, height: width <= 414 ? 700 : 800 });
-      await page.evaluate((w) => {
-        const viewer = document.querySelector('.viewer');
-        if (w <= 760 && !viewer?.classList.contains('panel-hidden')) document.getElementById('panel-close')?.click();
-        if (w > 760 && viewer?.classList.contains('panel-hidden')) document.getElementById('panel-open')?.click();
-      }, width);
+      await setPanelForWidth(page, width);
       await settle(page);
       await page.screenshot({ path: join(out, `${width}-sleep-${hidden ? 'one-hidden' : 'nothing-hidden'}.png`), fullPage: false });
     }
