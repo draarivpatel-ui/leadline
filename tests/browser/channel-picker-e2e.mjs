@@ -94,6 +94,8 @@ const sceneState = (page) => page.evaluate(() => {
     powerChoices: [...document.getElementById('power-channels').options].map((o) => `${o.value}:${o.textContent}`),
     scales: [...window.__leadline.state.scales],
     button: document.getElementById('channels-open')?.textContent.trim() ?? '',
+    buttonLabel: document.getElementById('channels-open')?.getAttribute('aria-label') ?? '',
+    expanded: document.getElementById('channels-open')?.getAttribute('aria-expanded') ?? '',
     count: document.getElementById('channels-count')?.textContent.trim() ?? '',
     note: document.getElementById('channels-note')?.textContent.trim() ?? '',
     noteHidden: document.getElementById('channels-note')?.hidden ?? true,
@@ -159,7 +161,7 @@ async function runChromium() {
     const initial = await sceneState(page);
     check(
       'Chromium: six constant rows open with matching names, values and all shown',
-      initial.labels.join('|') === LABELS.join('|') && initial.rowNames.join('|') === LABELS.join('|') && initial.allWindowLabels.join('|') === LABELS.join('|') && initial.values.every((row, i) => valuesMatch(row, PHYSICAL[i])) && initial.button === 'Channels',
+      initial.labels.join('|') === LABELS.join('|') && initial.rowNames.join('|') === LABELS.join('|') && initial.allWindowLabels.join('|') === LABELS.join('|') && initial.values.every((row, i) => valuesMatch(row, PHYSICAL[i])) && initial.button === 'Channels' && initial.buttonLabel === 'Channels' && initial.expanded === 'false',
       JSON.stringify({ labels: initial.labels, values: initial.values, button: initial.button }),
     );
 
@@ -167,7 +169,7 @@ async function runChromium() {
     const dialog = await sceneState(page);
     check(
       'Chromium: the picker lists every montage row checked with its row number and count',
-      dialog.choices.length === LABELS.length && dialog.choices.every((choice, i) => choice.checked && choice.text.includes(`${i + 1}. ${LABELS[i]}`)) && dialog.dialogCount === '6 of 6 shown',
+      dialog.choices.length === LABELS.length && dialog.choices.every((choice, i) => choice.checked && choice.text.includes(`${i + 1}. ${LABELS[i]}`)) && dialog.dialogCount === '6 of 6 shown' && dialog.expanded === 'true' && await page.evaluate(() => document.activeElement?.id === 'channels-filter'),
       JSON.stringify({ count: dialog.dialogCount, choices: dialog.choices }),
     );
 
@@ -187,7 +189,7 @@ async function runChromium() {
     const hiddenOne = await sceneState(page);
     check(
       'Chromium: hiding Fp1 leaves the other five values in order and says five of six',
-      hiddenOne.labels.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowNames.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowIndexes.join(',') === '1,2,3,4,5' && hiddenOne.values.every((row, i) => valuesMatch(row, PHYSICAL[i + 1])) && hiddenOne.count === '5 of 6 shown' && hiddenOne.dialogCount === '5 of 6 shown' && hiddenOne.note === '5 of 6 shown' && !hiddenOne.noteHidden && hiddenOne.allWindowLabels.join('|') === LABELS.join('|'),
+      hiddenOne.labels.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowNames.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowIndexes.join(',') === '1,2,3,4,5' && hiddenOne.values.every((row, i) => valuesMatch(row, PHYSICAL[i + 1])) && hiddenOne.count === '5 of 6 shown' && hiddenOne.dialogCount === '5 of 6 shown' && hiddenOne.buttonLabel === 'Channels, 5 of 6 shown' && hiddenOne.note === '5 of 6 shown' && !hiddenOne.noteHidden && hiddenOne.allWindowLabels.join('|') === LABELS.join('|'),
       JSON.stringify({ labels: hiddenOne.labels, values: hiddenOne.values, count: hiddenOne.count, all: hiddenOne.allWindowLabels }),
     );
     check(
@@ -203,6 +205,10 @@ async function runChromium() {
     );
     // A row adjustment and bad mark belong to C3 after Fp1 disappears.
     await closePicker(page);
+    check(
+      'Chromium: Escape closes the picker back on its button',
+      await page.evaluate(() => document.activeElement?.id === 'channels-open' && document.getElementById('channels-open')?.getAttribute('aria-expanded') === 'false'),
+    );
     await page.screenshot({ path: join(out, 'channel-picker-hidden.png'), fullPage: false });
     await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
     await page.keyboard.press('-');
