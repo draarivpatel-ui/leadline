@@ -182,8 +182,16 @@ function subfields(raw: string, count: number): string[] {
   return [...head, parts.slice(count - 1).join(' ')];
 }
 
+function formatClaimedRate(rate: number): string {
+  const rounded = Math.round(rate);
+  // Division of the decimal header fields can land one floating-point step away from a whole number.
+  // Never round a rate just above the cap onto the cap itself.
+  if (Math.abs(rate - rounded) <= Math.max(1e-9, Math.abs(rate) * 4 * Number.EPSILON) && rounded !== MAX_SAMPLE_RATE) return String(rounded);
+  return String(rate);
+}
+
 function highRateWarning(s: SignalHeader): string {
-  return `Signal ${s.index + 1} (${s.label || 'no label'}) claims ${String(s.sampleRate)} samples a second. This viewer reads at most ${MAX_SAMPLE_RATE} samples a second, so the record duration in the header is probably wrong. It is left out. Export the file again from the recording software.`;
+  return `Signal ${s.index + 1} (${s.label || 'no label'}) claims ${formatClaimedRate(s.sampleRate)} samples a second. This viewer reads at most ${MAX_SAMPLE_RATE} samples a second, so the record duration in the header is probably wrong. It is left out. Export the file again from the recording software.`;
 }
 
 /** Reads and validates the header. Throws EdfError on anything that would make the data unreadable. */
