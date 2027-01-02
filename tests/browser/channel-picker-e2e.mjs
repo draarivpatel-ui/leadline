@@ -899,6 +899,13 @@ async function runScaleLayoutChecks(browser) {
       await settle(page);
       await ready(page);
       await settle(page);
+      if (await page.locator('#settings-toggle').isVisible()) {
+        const controlsOpen = await page.evaluate(() => document.getElementById('controls').classList.contains('open'));
+        if (!controlsOpen) {
+          await page.click('#settings-toggle');
+          await settle(page);
+        }
+      }
       await page.selectOption('#sensitivity', '10');
       await settle(page);
       let state = await barState(page);

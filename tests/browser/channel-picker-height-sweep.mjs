@@ -135,6 +135,21 @@ async function setPanelForWidth(page, width) {
   }, width);
 }
 
+async function chooseSensitivity(page, value) {
+  const toggle = page.locator('#settings-toggle');
+  const needsOpening = (await toggle.isVisible()) && !(await page.evaluate(() => document.getElementById('controls').classList.contains('open')));
+  if (needsOpening) {
+    await toggle.click();
+    await settle(page);
+  }
+  await page.selectOption('#sensitivity', value);
+  await settle(page);
+  if (needsOpening) {
+    await toggle.click();
+    await settle(page);
+  }
+}
+
 const measure = (page) => page.evaluate(() => {
   const head = document.querySelector('.chart-head').getBoundingClientRect();
   const bar = document.querySelector('.bar').getBoundingClientRect();
@@ -320,7 +335,7 @@ async function runShots(browser, headUrl) {
     for (const width of widths) {
       await page.setViewportSize({ width, height: width <= 414 ? 700 : 800 });
       await setPanelForWidth(page, width);
-      await page.selectOption('#sensitivity', width === 1024 ? '10' : '');
+      await chooseSensitivity(page, width === 1024 ? '10' : '');
       await settle(page);
       await ready(page);
       await settle(page);
