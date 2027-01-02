@@ -65,6 +65,9 @@ scope.onmessage = async (ev: MessageEvent<Request>) => {
     } else if (req.type === 'cancelBandPower') {
       powering.abort();
       reply({ id: req.id, ok: true, value: null });
+    } else if (req.type === 'cancelSpectrogram') {
+      making.abort();
+      reply({ id: req.id, ok: true, value: null });
     } else {
       if (!engine) throw new Error('No recording is open.');
       const fn = (engine as any)[req.method] as (...a: unknown[]) => unknown;

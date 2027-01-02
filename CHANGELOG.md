@@ -1,0 +1,29 @@
+# Changelog
+
+## 0.1.16
+
+- Channels marked bad are left out of the average reference. Their rows stay in place against the reference of the good channels, and Power, the spectrogram and the saved picture use that same reference.
+- The saved picture says how many good channels are left in the average. If every channel in it is bad, no average is applied and the File panel and saved picture say the traces are shown as recorded.
+- With large browser text, the gain stepper and sensitivity choice share one height and stay on one line when their row has room, so the top bar is lower and the traces get more room.
+- In the average view, marking or clearing a bad channel measures the rows in Fit again.
+- When every channel in the average is marked bad, the row names lose "-Avg" because the traces are shown as recorded. A recorded name that itself ends in "-AVG" keeps that ending.
+- When only one good channel is left in the average, its flat row is left out of Power comparisons.
+- A picture saved while the spectrogram is still being read says so.
+- With large browser text, each Power band shows A and B side by side with B/A under them.
+
+## 0.1.15
+
+- With large browser text, choice boxes and number fields grow to fit their text, and the panel tabs wrap so Annotations, Power and File can all be reached.
+- With large browser text on a laptop, the panel stays beside the traces at its usual width, and at very large sizes the facts in the File panel stand one under the other.
+- Changing the browser's text size with a file open now redraws the channel rows at once. Larger text means taller rows, so fewer channels fit on the screen and you scroll to see the rest.
+- The Samples menu fits across narrow windows. Close the panel if it covers a choice.
+- On a phone with the panel open, moving by keyboard can bring a control above the panel.
+
+## 0.1.14
+
+- One channel can be made larger or smaller on its own by buttons, keys or a mouse drag. Reset row scales in the File panel puts all rows back on the shared scale without moving the page.
+- A channel can be marked bad. It stays in place, is drawn more quietly, is left out of Power comparisons, and a bad electrode marks the bipolar pairs using it. When Power choices remain but none is chosen, the panel says to choose one.
+- The saved picture shows row scales and bad channel marks. Its facts name every adjusted row with its scale and the first three bad rows, count the other bad rows, and name a bad spectrogram channel.
+- Moving by keyboard and editing a row bring it into view. Escape can hide row buttons, and the buttons travel with their row during touch scrolling.
+- In the channel list and trace field, browser key combinations stay with the browser. Reversing wheel direction across the label and trace columns keeps names beside their signals.
+- Dense phone rows keep short channel names readable. Reset, a new file and a montage change end an unfinished row drag and clear a waiting row announcement.
