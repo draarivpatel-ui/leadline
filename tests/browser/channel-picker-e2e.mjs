@@ -521,7 +521,6 @@ async function runChromium() {
     await closePicker(page, false);
     check('Chromium: channel checks made no off-origin requests', page.offOrigin.length === 0, page.offOrigin.join(', '));
     check('Chromium: channel checks had no page errors', page.errors.length === 0, page.errors.join(' | '));
-    await page.close();
 
     // Enter is a real key press on the action buttons, and stays cancelled only on inputs.
     await openGenerated(page, 'keys.edf', constantEdf());
@@ -676,6 +675,8 @@ async function runChromium() {
       );
       await setRows(page, [0], true);
     }
+
+    await page.close();
 
     // Scroll anchoring is by signal when picker rows leave or return.
     const anchorPage = await newPage(browser, { width: 1181, height: 800 });
