@@ -820,39 +820,46 @@ function placeChannelOpener() {
   const bar = document.querySelector<HTMLElement>('.bar');
   const button = $<HTMLButtonElement>('channels-open');
   if (!head || !bar || !head.clientWidth) return;
+  const pageOverflow = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
   head.classList.remove('channels-tight-select');
   button.style.display = 'none';
   const baseHeadH = head.getBoundingClientRect().height;
   const baseBarH = bar.getBoundingClientRect().height;
-  const baseOverflow = Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
+  const baseOverflow = pageOverflow();
   const trial = (place: ChannelOpenerPlace, mode: ChannelOpenerMode, tight = false) => {
     button.style.display = '';
     head.classList.toggle('channels-tight-select', tight && place === 'bottom');
     setChannelOpenerState(place, mode);
-    return (place === 'bottom' ? head : bar).getBoundingClientRect().height;
+    return { height: (place === 'bottom' ? head : bar).getBoundingClientRect().height, overflow: pageOverflow() };
   };
-  type Choice = { place: ChannelOpenerPlace; mode: ChannelOpenerMode; tight: boolean; height: number };
+  type Choice = { place: ChannelOpenerPlace; mode: ChannelOpenerMode; tight: boolean; height: number; overflow: number };
   const choices: Choice[] = [];
-  const fullH = trial('bottom', 'full');
-  choices.push({ place: 'bottom', mode: 'full', tight: false, height: fullH });
-  const fullTightH = fullH <= baseHeadH + 0.5 ? fullH : trial('bottom', 'full', true);
-  choices.push({ place: 'bottom', mode: 'full', tight: true, height: fullTightH });
-  const bottomCompactH = trial('bottom', 'compact');
-  choices.push({ place: 'bottom', mode: 'compact', tight: false, height: bottomCompactH });
-  const bottomCompactTightH = bottomCompactH <= baseHeadH + 0.5 ? bottomCompactH : trial('bottom', 'compact', true);
-  choices.push({ place: 'bottom', mode: 'compact', tight: true, height: bottomCompactTightH });
+  const full = trial('bottom', 'full');
+  const fullH = full.height;
+  choices.push({ place: 'bottom', mode: 'full', tight: false, ...full });
+  const fullTight = fullH <= baseHeadH + 0.5 && full.overflow <= baseOverflow + 0.5 ? full : trial('bottom', 'full', true);
+  const fullTightH = fullTight.height;
+  choices.push({ place: 'bottom', mode: 'full', tight: true, ...fullTight });
+  const bottomCompact = trial('bottom', 'compact');
+  const bottomCompactH = bottomCompact.height;
+  choices.push({ place: 'bottom', mode: 'compact', tight: false, ...bottomCompact });
+  const bottomCompactTight = bottomCompactH <= baseHeadH + 0.5 && bottomCompact.overflow <= baseOverflow + 0.5 ? bottomCompact : trial('bottom', 'compact', true);
+  const bottomCompactTightH = bottomCompactTight.height;
+  choices.push({ place: 'bottom', mode: 'compact', tight: true, ...bottomCompactTight });
 
-  let choice = choices.find((item) => item.height <= baseHeadH + 0.5);
+  const bottomFits = (item: Choice) => item.height <= baseHeadH + 0.5 && item.overflow <= baseOverflow + 0.5;
+  let choice = choices.find(bottomFits);
   channelOpenerFits = !!choice;
   let topH: number | null = null;
   if (!choice) {
-    topH = trial('top', 'compact');
-    const topFits = topH <= baseBarH + 0.5;
-    const bestBottom = [...choices].sort((a, b) => a.height - b.height || Number(a.tight) - Number(b.tight))[0]!;
-    const topCost = topH - baseBarH;
+    const top = trial('top', 'compact');
+    topH = top.height;
+    const topFits = top.height <= baseBarH + 0.5 && top.overflow <= baseOverflow + 0.5;
+    const bestBottom = [...choices].sort((a, b) => a.height - b.height || a.overflow - b.overflow || Number(a.tight) - Number(b.tight))[0]!;
+    const topCost = top.height - baseBarH;
     const bottomCost = bestBottom.height - baseHeadH;
     if (topFits || topCost <= bottomCost) {
-      choice = { place: 'top', mode: 'compact', tight: false, height: topH };
+      choice = { place: 'top', mode: 'compact', tight: false, ...top };
     } else {
       choice = bestBottom;
     }
