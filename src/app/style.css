@@ -378,12 +378,12 @@ input {
 }
 
 .chart-head.channels-tight-select .field-inline select {
-  width: 4.5rem;
+  width: auto;
+  max-width: 4.5rem;
 }
 
 .chart-head .field-inline select {
   width: auto;
-  min-width: 4.5rem;
   max-width: 12rem;
   flex: 0 1 auto;
   text-overflow: ellipsis;
