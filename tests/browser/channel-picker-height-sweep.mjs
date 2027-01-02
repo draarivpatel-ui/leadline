@@ -147,6 +147,12 @@ async function prepareBuild(browser, url, scenario) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => document.fonts.ready);
   await openScenario(page, scenario);
+  // Hundreds of measurement widths must not ask the worker for hundreds of windows. The first resize holds one
+  // reply open; later requests then stay behind it while the synchronous chrome measurements continue.
+  await page.evaluate(() => {
+    const eeg = window.__leadline.eeg;
+    eeg.readWindow = () => new Promise(() => {});
+  });
   return { context, page };
 }
 
