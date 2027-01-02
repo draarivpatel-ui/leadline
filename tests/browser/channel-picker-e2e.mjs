@@ -192,6 +192,8 @@ const barState = (page) => page.evaluate(() => {
     barH: bar.height,
     opener: window.__leadline.channelOpener(),
     openerVisible: !!(openerBox.width && openerBox.height),
+    openerInControls: !!opener.closest('#controls'),
+    openerInBottom: !!opener.closest('.chart-head'),
     openerText: opener.textContent.trim(),
     openerLabel: opener.getAttribute('aria-label') ?? '',
     active: document.activeElement?.id || document.activeElement?.tagName || '',
@@ -1160,10 +1162,10 @@ async function runClosedSettingsFocusCheck(browser) {
 }
 
 async function runOpenerFocusChecks(browser) {
-  // 320 px at 200 percent text with 256 rows, settings open. Measuring and re-placing the button would drop
+  // 330 px at 200 percent text with 256 rows, settings open. Measuring and re-placing the button would drop
   // keyboard focus to the page body if the restore in placeChannelOpener were missing.
-  const width = 320;
-  const page = await newPage(browser, { width, height: 700 });
+  const width = 330;
+  const page = await newPage(browser, { width: 320, height: 700 });
   try {
     await openGenerated(page, 'rows-256.edf', constantEdf(Array.from({ length: 256 }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`), Array.from({ length: 256 }, (_, i) => i - 128)));
     await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
@@ -1173,19 +1175,27 @@ async function runOpenerFocusChecks(browser) {
       await page.click('#settings-toggle');
       await settle(page);
     }
+    await page.setViewportSize({ width, height: 700 });
+    await settle(page);
     await page.focus('#channels-open');
     const focusedBefore = await page.evaluate(() => document.activeElement?.id === 'channels-open');
-    const placeBefore = await page.evaluate(() => window.__leadline.channelOpener()?.place ?? null);
-    // At 340 px the button moves from the bottom bar into the settings; without the restore this move drops focus.
-    await page.setViewportSize({ width: 340, height: 700 });
+    const before = await barState(page);
+    // At 335 px the button moves from the bottom bar into the settings; without the restore this move drops focus.
+    await page.setViewportSize({ width: 335, height: 700 });
     await settle(page);
+    const moved = await barState(page);
+    check(
+      'Chromium: the opener focus check really moves the button into the settings',
+      focusedBefore && before.opener.place === 'bottom' && before.openerInBottom && moved.opener.place === 'top' && moved.openerInControls,
+      JSON.stringify({ width, focusedBefore, before, moved }),
+    );
     await page.setViewportSize({ width, height: 700 });
     await settle(page);
     const state = await barState(page);
     check(
-      'Chromium: opener focus survives layout at 320 px with large text and 256 rows',
+      'Chromium: opener focus survives layout at 330 px with large text and 256 rows',
       focusedBefore && state.active === 'channels-open',
-      JSON.stringify({ width, focusedBefore, placeBefore, active: state.active, opener: state.opener }),
+      JSON.stringify({ width, focusedBefore, before: before.opener, active: state.active, opener: state.opener }),
     );
   } finally {
     await page.close();
