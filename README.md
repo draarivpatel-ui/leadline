@@ -110,7 +110,7 @@ The full specification, with the primary sources and how other readers behave, i
 | Digital and physical samples, 11 files (EDF, EDF+, BDF, BDF+) | pyEDFlib 0.1.42 | SHA-256 of every signal's full arrays identical |
 | Physical samples | MNE-Python 1.8.0 | within 1e-9 relative |
 | Discontinuous EDF+D and BDF+D (pyEDFlib refuses them) | independent Python writer and edfcore 0.6 | record times, segments, annotations and samples equal |
-| BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | continuous-file times and values equal; BDF+D gaps use the recorded onsets, which MNE drops |
+| BioSemi Status trigger times and values, synthetic and real BDF | MNE-Python 1.8.0 and pyEDFlib 0.1.42 | times and values agree in continuous files tested without drift. Leadline keeps the BDF+D pauses that MNE drops |
 | 12 malformed or truncated files | expected error codes | each fails cleanly or opens with a warning |
 | Butterworth, notch, filter chain, spectrogram | SciPy 1.13.1 | within 1e-9 relative |
 | Welch band power on made-up sines, noise, drift, a step, clipping and several sample rates | SciPy 1.13.1 `welch` and MNE-Python 1.8.0 `psd_array_welch` | SciPy and MNE agree exactly; Leadline within 5.5e-12 absolute and 4.6e-13 relative |
@@ -142,10 +142,15 @@ engine and about 26 to 33 ms from request to drawn frame in Chrome.
 - The BioSemi Status channel is decoded only when its layout is certainly BioSemi; otherwise it remains drawn as
   a number and no trigger claim is made.
 - Annotations are recognised only in EDF+ and BDF+ files, as the standard defines them.
-- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest channel,
-  or 1e-7 s if that is larger, gives no message and does not count as a gap. The limit is checked at each record.
-  Where records overlap, the later one is shown. Small shifts in one direction still add up along the file: where
-  late starts add up to a whole sample, one sample stays blank, and filters and band power stop and start again there.
+- In EDF+ and BDF+ files, a record start that is early or late by no more than half a sample of the fastest
+  channel does not count as a gap. The samples stay together at the rate in the header, and marks and sleep
+  stages move with them. The list of marks shows the written times and durations. Small shifts can add up.
+  Once the difference exceeds half a sample, the file notes and saved picture say how far the clock on the
+  page can differ from the file. When the sample clock is ahead, a pause shorter than that shift keeps its
+  written length. After a pause at least that long the next run starts at its written time, and the correction
+  changes gradually across the pause so marks never run backwards. A backward shift is carried instead. A record
+  that starts more than half a sample early is refused. See
+  [Time grid and gaps](SPEC.md#time-grid-and-gaps) for the 1e-7 s tolerance at very high sample rates.
 - The spectrogram is a Hann-window periodogram averaged into columns; there is no multitaper option.
 - Screen millimetres are nominal CSS millimetres unless measured with a ruler. Browser zoom and another monitor can
   change the real size; measure again after zooming or moving to another screen. A measurement is keyed to its device

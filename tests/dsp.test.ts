@@ -135,6 +135,19 @@ describe('dsp units', () => {
     expect(raw.mode).toBe('raw');
     expect(raw.data.length).toBe(101);
   });
+  it('min/max decimation keeps the finite end of a column beside an infinite sample', () => {
+    const x = new Float32Array(1000);
+    x[500] = Infinity;
+    x[501] = 3;
+    x[502] = -2;
+    x[600] = -Infinity;
+    x[601] = -4;
+    x[602] = 2;
+    const d = decimateMinMax(x, 0, 100, 0, 10, 10);
+    expect(d.mode).toBe('minmax');
+    expect([d.data[10], d.data[11]]).toEqual([-2, 3]);
+    expect([d.data[12], d.data[13]]).toEqual([-4, 2]);
+  });
 });
 
 function resp(sos: Float64Array, w: number): number {

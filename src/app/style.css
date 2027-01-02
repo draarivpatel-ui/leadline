@@ -55,7 +55,7 @@
   --t-xl: 1.75rem;
 
   --bar-h: 56px;
-  --labels-w: 136px;
+  --labels-w: 8.5rem;
   --panel-w: 280px;
   --radius: 6px;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -253,6 +253,11 @@ input {
   margin: 0 0 0 8px;
   padding-left: 14px;
   border-left: 1px solid var(--land-rule);
+}
+
+.bar.text-crowded .controls {
+  flex-wrap: wrap;
+  min-width: 0;
 }
 
 .field {
@@ -660,6 +665,11 @@ body.has-file .before-file {
 .row-label.tall .name {
   white-space: normal;
   line-height: 1.1;
+}
+
+.labels.text-enlarged .row-label.tall .name {
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .row-label.tall .scale,
@@ -1316,7 +1326,7 @@ body.has-file .before-file {
 
 @media (max-width: 760px) {
   :root {
-    --labels-w: 92px;
+    --labels-w: 5.75rem;
   }
   .bar {
     gap: 6px;

@@ -123,11 +123,11 @@ spacing:
   "14": "14px"
   "16": "16px"
   bar-h: "56px"
-  labels-w: "136px"
-  labels-w-phone: "92px"
+  labels-w: "8.5rem"
+  labels-w-phone: "5.75rem"
   panel-w: "280px"
   panel-w-narrow: "248px"
-  row-min: "18px"
+  row-min: "18px times the root text scale"
 components:
   button-primary:
     backgroundColor: "{colors.ink}"
@@ -312,15 +312,15 @@ Measured contrast: ink on water 15.8:1, ink-2 on land 6.1:1, ink-3 on water 4.8:
 The viewer is one fixed screen with no page scroll: a top bar, a work area and a chart strip stacked in a three-row grid.
 
 - **Top bar** (land, at least 56px, 8px 16px padding, 14px gaps): wordmark, Open, Samples; then the display controls (montage, high-pass, low-pass, notch, gain stepper, window, grid) after a land rule; at the right edge the local proof (with a live count of network requests since the file opened) and the not-for-diagnosis note. Controls are hidden until a file is open.
-- **Work area**: three columns, the label margin (136px, pale land), the trace field (water, owns the rest, scrolls vertically when rows hit their minimum) and the details panel (280px, collapsible to 0).
+- **Work area**: three columns, the label margin (8.5rem, pale land), the trace field (water, owns the rest, scrolls vertically when rows hit their minimum) and the details panel (280px, collapsible to 0).
 - **Chart strip** (pale land, land rule above): a head row with page arrows, the clock, the spectrogram channel select and the panel toggle; then rows aligned to the label margin column: depth profile (74px, or a 30px annotation lane when the file has no stages), spectrogram (72px), timeline (18px), 4px apart.
 - **Start screen**: a centred 620px water card on pale land with the display heading, one large primary button and the sample list.
 
-**The One Row Size Rule.** Every channel row has the same height: the trace field height divided by the channel count, never under 18px. Rows rank by weight only, never by size. Rows at 40px or more are tall: name, unit scale and cursor value stacked beside a scale bar. Shorter rows carry the name, one value slot and the bar; with no cursor, that slot names the bar's scale on the first row of each run sharing a scale. The scale bar is 3px wide and half a row tall, so it measures exactly the scale shown. Rows that start a new bipolar chain get a land rule above the label and a strong grid line across the traces. Labels scroll in step with the traces. A row drawn without some of the chosen filters carries a small tag in 600 warn ink beside its name, `raw` (none applied: a channel that is not EEG) or `part` (some skipped), with the name in the sloped cut and the skipped filters in its title.
+**The One Row Size Rule.** Every channel row has the same height: the trace field height divided by the channel count, never under 18px times the root text scale. Rows rank by weight only, never by size. Rows at 40px or more are tall: name, unit scale and cursor value stacked beside a scale bar. Shorter rows carry the name, one value slot and the bar; with no cursor, that slot names the bar's scale on the first row of each run sharing a scale. The scale bar is 3px wide and half a row tall, so it measures exactly the scale shown. Rows that start a new bipolar chain get a land rule above the label and a strong grid line across the traces. Labels scroll in step with the traces. A row drawn without some of the chosen filters carries a small tag in 600 warn ink beside its name, `raw` (none applied: a channel that is not EEG) or `part` (some skipped), with the name in the sloped cut and the skipped filters in its title.
 
 **The Edge Furniture Rule.** The recording is the interface: traces get the space, controls stay at the edge on land.
 
-Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 92px, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
+Responsive: at 1180px and below the top bar wraps and the display controls fold behind a settings button into a full-width row; the panel narrows to 248px. At 760px and below the label margin is 5.75rem, the proof line takes its own full row, the panel becomes a bottom sheet (60vh), chart rows shrink to 60, 48 and 18px (26px lane without stages), tall rows drop their cursor value, and the default window is 10 s.
 
 Spacing steps in use: 2, 4, 6, 8, 10, 12, 14 and 16px; the start card is the one roomy surface (36px padding, 22 to 26px between blocks).
 
@@ -376,7 +376,7 @@ Sensitivity sits inside the Gain group in the display settings, so on narrow scr
 The left margin is a fixed roster per channel row: name, unit scale and live cursor value, with the scale bar at the right edge. The name and value go to 600 ink while the cursor is over the traces. Behaviour is set by The One Row Size Rule.
 
 ### Trace Field (signature)
-Water ground. Traces are 1px ink with round joins, negative up for voltage channels and positive up otherwise, clipped at 1.6 half rows (one half row for slow non EEG channels). At a chosen sensitivity a wave is not clipped: it runs over the rows beside it, as on paper, and ends only at the edge of the chart. The time grid is the visible armature and a real toggle: 1 s steps (coarsened until lines are at least 12px apart, every fifth strong) or 30 s epochs (all strong, with 5, 10 or 15 s minor lines), or off. Annotation spans are a 20px magenta tint band at the top; onsets are magenta hairlines with a sloped 12px label on a water plate. The cursor is a dashed (3 on, 3 off) ink-2 line.
+Water ground. Traces are 1px ink with round joins, negative up for voltage channels and positive up otherwise, clipped at 1.6 half rows (one half row for slow non EEG channels). A voltage row too slow to be EEG is still a slow row for scaling. It is fitted to its own row and clipped there, never shared with the EEG rows. At a chosen sensitivity a wave is not clipped: it runs over the rows beside it, as on paper, and ends only at the edge of the chart. The time grid is the visible armature and a real toggle: 1 s steps (coarsened until lines are at least 12px apart, every fifth strong) or 30 s epochs (all strong, with 5, 10 or 15 s minor lines), or off. Annotation spans are a 20px magenta tint band at the top; onsets are magenta hairlines with a sloped 12px label on a water plate. The cursor is a dashed (3 on, 3 off) ink-2 line.
 
 ### Depth Profile (signature)
 Land ground; each epoch is a water column from the surface down to its stage depth, one depth tint per band (W, R, then stages 1 to 4 or N1 to N3 in the file's own scheme). Depth contours are 0.5px ink at 16% where water is deeper than the line. The seabed is a stepped 1.5px ink line, 3px through REM. Unscored epochs are pale land and claim no depth. Annotation ticks are 7px magenta lines at the floor. Without stages the row becomes an annotation lane on water with tinted spans and full-height magenta ticks. The viewport bracket rides on top.
@@ -391,7 +391,7 @@ Log frequency axis, so delta and theta get as much room as beta. Power is shown 
 - **Do** use the depth blues in order, pale to deep, for anything that encodes depth or intensity, ending at abyss for the spectrogram.
 - **Do** keep magenta for the file's own marks: onsets as hairlines, spans as the 20px tint band, text in the Sloped cut.
 - **Do** set chart lettering in Sounding and every measured number in tabular figures with the true minus sign.
-- **Do** give every channel row the same height (at least 18px) and rank rows by weight only.
+- **Do** give every channel row the same height (at least 18px times the root text scale) and rank rows by weight only.
 - **Do** keep the local proof and the not-for-diagnosis note visible in the top bar on every screen size.
 - **Do** keep motion to 150ms color transitions and switch them off under reduced motion.
 

@@ -33,6 +33,8 @@ jobs:
         run: npm run build
       - name: Browser checks on the built app
         run: node tests/browser/app-e2e.mjs
+      - name: Layout regression checks on the built app
+        run: node tests/browser/layout-e2e.mjs
       - name: Stretch power checks on the built app
         run: node tests/browser/power-e2e.mjs
       - name: Clinical scale checks on the built app

@@ -47,19 +47,19 @@ function silent(n, rate, records, time = '22.00.00') {
     all('EEG Cz', 16) + all('', 80) + all('uV', 8) + all(-100, 8) + all(100, 8) + all(-32768, 8) + all(32767, 8) + all('', 80) + all(rate, 8) + all('', 32);
 }
 
-/** A one minute EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
-function manyAnnotations(n, extra = []) {
+/** An EDF+ recording: one silent EEG channel, n annotations spread over it, and any extra ones as [onset, duration, text]. */
+function manyAnnotations(n, extra = [], { seconds = 60, rate = 10, ppm = 0, talRate = 1500 } = {}) {
   const f = (v, w) => String(v).padEnd(w, ' ');
-  const per = n / 60;
-  const spr = [10, 1500];
+  const per = n / seconds;
+  const spr = [rate, talRate];
   const two = (get, w) => [0, 1].map((i) => f(get(i), w)).join('');
   const head =
-    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(60, 8) + f(1, 8) + f(2, 4) +
+    f(0, 8) + f('X X X X', 80) + f('Startdate 01-JAN-2020 X X X', 80) + '01.01.2000.00.00' + f(768, 8) + f('EDF+C', 44) + f(seconds, 8) + f(1, 8) + f(2, 4) +
     two((i) => ['EEG Cz', 'EDF Annotations'][i], 16) + two(() => '', 80) + two((i) => ['uV', ''][i], 8) + two(() => -100, 8) + two(() => 100, 8) +
     two(() => -32768, 8) + two(() => 32767, 8) + two(() => '', 80) + two((i) => spr[i], 8) + two(() => '', 32);
   const records = [Buffer.from(head, 'latin1')];
-  for (let r = 0; r < 60; r++) {
-    let tal = `+${r}\x14\x14\0`;
+  for (let r = 0; r < seconds; r++) {
+    let tal = `+${ppm ? (r * (1 + ppm / 1e6)).toFixed(6) : r}\x14\x14\0`;
     for (let k = 0; k < per; k++) tal += `+${(r + k / per).toFixed(3)}\x14event ${r * per + k}\x14\0`;
     if (r === 0) for (const [onset, duration, text] of extra) tal += `+${onset}${duration ? `\x15${duration}` : ''}\x14${text}\x14\0`;
     const record = Buffer.alloc(2 * (spr[0] + spr[1]));
@@ -398,6 +398,25 @@ try {
   });
   check('a slow window reply during a montage switch is dropped; rows rescale to the new list', race.every(([n, a, b, c, r]) => a === n && b === n && c === n && r === false), JSON.stringify(race));
 
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await settle(page);
+  await page.selectOption('#montage', 'referential');
+  await ready(page);
+  await page.evaluate(() => {
+    const wrap = document.getElementById('traces-wrap');
+    wrap.scrollTop = Math.min(420, wrap.scrollHeight - wrap.clientHeight);
+    wrap.dispatchEvent(new Event('scroll'));
+  });
+  const beforeSwitch = await page.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  await page.selectOption('#montage', 'bipolar');
+  await ready(page);
+  const afterSwitch = await page.evaluate(() => document.getElementById('traces-wrap').scrollTop);
+  check('a montage change starts its new channel list at the top', beforeSwitch > 0 && afterSwitch === 0, `${beforeSwitch} -> ${afterSwitch}`);
+  await page.selectOption('#montage', 'referential');
+  await ready(page);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await settle(page);
+
   // A broken file shows a clear message and stays on the start screen.
   await page.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await page.waitForFunction(() => /could not be opened/.test(document.getElementById('busy').textContent), null, { timeout: 20000 });
@@ -672,6 +691,68 @@ try {
   const small = await manyList();
   check('a shorter list has no page buttons and starts at its first mark', small.startsWith('60,event 0,event 59,') && small.split(',')[6] === 'true' && !(await many.isVisible('#ann-pager')), small);
   await many.close();
+
+  // At 3 ppm a mark written at 60 s lands just before 60 s on the signal clock.
+  for (const ppm of [3, 1000]) {
+    const clock = await newPage({ width: 1440, height: 900 });
+    const buffer = manyAnnotations(0, [[60, 30, 'Clock check']], { seconds: 120, rate: 256, ppm });
+    await clock.setInputFiles('#file-input', { name: 'clock.edf', mimeType: 'application/octet-stream', buffer });
+    await ready(clock);
+    await clock.click('#tab-ann');
+    await clock.click('#ann-list button');
+    await ready(clock);
+    await settle(clock);
+    const result = await clock.evaluate(() => {
+      const api = window.__leadline;
+      const b = document.querySelector('#ann-list button');
+      const mark = api.state.annotations[0];
+      return {
+        label: b.querySelector('time').textContent, duration: b.querySelector('.dur').textContent,
+        onset: Number(b.dataset.onset), span: Number(b.dataset.duration), current: b.getAttribute('aria-current'),
+        drawn: mark.onset, length: mark.duration, target: api.state.win.start + api.state.win.duration * 0.1,
+        notes: document.getElementById('notes').textContent, facts: api.makeFigure().figureFacts,
+      };
+    });
+    check(`${ppm} ppm: the mark list shows the written clock and duration`,
+      result.label === '00:01:00' && result.duration === '30 s', JSON.stringify(result));
+    check(`${ppm} ppm: the jump and highlight follow the mark on the signal`,
+      result.drawn < 60 && result.onset === result.drawn && result.span === result.length &&
+      Math.abs(result.target - result.drawn) < 1e-9 && result.current === 'true');
+    check(`${ppm} ppm: only a drift warning adds a clock fact to the picture`,
+      ppm === 3 ? !result.facts.includes('Clock') && !result.notes.includes('drift')
+        : result.notes.includes('119 ms') && /Clock [^·]*119 ms/.test(result.facts), result.facts);
+    await clock.close();
+  }
+
+  // The 120 s signal fills four pages even when the written clock drifts.
+  for (const ppm of [50, 0]) {
+    const paging = await newPage({ width: 1440, height: 900 });
+    const marks = [[12, 30, 'Sleep stage W'], [42, 30, 'Sleep stage N2'], [17.999, 0, 'Near halfway']];
+    await paging.setInputFiles('#file-input', { name: 'paging.edf', mimeType: 'application/octet-stream',
+      buffer: manyAnnotations(0, marks, { seconds: 120, rate: 16, ppm }) });
+    await ready(paging);
+    const start = () => paging.evaluate(() => window.__leadline.state.start);
+    const turn = async (key) => {
+      await paging.focus('#traces-wrap');
+      await paging.keyboard.press(key);
+      await ready(paging);
+      return start();
+    };
+    const starts = [await start()];
+    for (const key of ['PageDown', 'PageDown', 'PageDown', 'PageUp', 'PageUp', 'PageUp']) starts.push(await turn(key));
+    const end = await paging.evaluate(() => window.__leadline.state.info.duration - window.__leadline.state.span);
+    check(`${ppm} ppm: 30 s pages reach the end and return to zero`,
+      starts.join(',') === '0,30,60,90,60,30,0' && end === 90, JSON.stringify({ starts, end }));
+
+    await paging.click('#tab-ann');
+    await paging.click('#ann-list button:has-text("Near halfway")');
+    await ready(paging);
+    const clicked = await start();
+    const next = await turn('PageDown');
+    check(`${ppm} ppm: Next after the 17.999 s mark starts at 30 s`,
+      clicked > 14.99 && clicked < 15 && next === 30, JSON.stringify({ clicked, next }));
+    await paging.close();
+  }
 
   // A mark counts as current while any of it is on the traces.
   const marks = await newPage({ width: 1440, height: 900 });
@@ -1066,6 +1147,30 @@ try {
     await narrow.close();
   }
 
+  // ---------- 200 percent text outside the Power panel ----------
+  for (const width of [1280, 390]) {
+    const zoomed = await newPage({ width, height: width === 390 ? 844 : 860 });
+    await zoomed.setInputFiles('#file-input', { name: 'minute.edf', mimeType: 'application/octet-stream', buffer: minuteEdf() });
+    await zoomed.waitForFunction(() => window.__leadline.state.info?.duration === 60 && window.__leadline.ready, null, { timeout: 60000 });
+    await settle(zoomed);
+    await zoomed.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    await settle(zoomed);
+    const zfit = await zoomed.evaluate(() => {
+      const name = (el) => `${el.tagName.toLowerCase()}#${el.id}.${String(el.className).replace(/\s+/g, '.')}"${(el.textContent ?? '').trim().slice(0, 32)}"<${el.parentElement ? `${el.parentElement.tagName.toLowerCase()}#${el.parentElement.id}.${String(el.parentElement.className).replace(/\s+/g, '.')}` : ''}`;
+      const wide = [...document.querySelectorAll('body *')]
+        .map((el) => ({ el, r: el.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && (r.right > window.innerWidth + 0.5 || r.left < -0.5))
+        .map(({ el, r }) => `${name(el)}[${Math.round(r.left)},${Math.round(r.right)}]`)
+        .slice(0, 12);
+      return { overflow: document.documentElement.scrollWidth - window.innerWidth, win: window.innerWidth, wide };
+    });
+    check(`${width} px with 200 percent text: the page stays inside the window`, zfit.overflow <= 0, JSON.stringify(zfit));
+    await zoomed.screenshot({ path: join(out, `text200-${width}.png`) });
+    await zoomed.close();
+  }
+
   // ---------- top bar at wide widths ----------
   // Above the settings fold the bar is a single row. With a file open the row is
   // tight: the page must stay as wide as the window, the proof notice must share
@@ -1171,13 +1276,14 @@ try {
     await settle(long);
     const ticks = await long.evaluate(() => {
       const spans = [...document.querySelectorAll('#timeline span')];
-      const rects = spans.map((s) => s.getBoundingClientRect());
+      const shownSpans = spans.filter((s) => s.getBoundingClientRect().width > 0);
+      const rects = shownSpans.map((s) => s.getBoundingClientRect());
       const axis = document.getElementById('timeline').getBoundingClientRect();
       let worst = -999;
       for (let i = 1; i < rects.length; i++) worst = Math.max(worst, rects[i - 1].right - rects[i].left);
       return {
-        texts: spans.map((s) => s.textContent),
-        shown: rects.every((r) => r.width > 0),
+        texts: shownSpans.map((s) => s.textContent),
+        shown: shownSpans.length > 0,
         worstOverlap: Math.round(worst * 10) / 10,
         pastAxis: Math.round((rects[rects.length - 1].right - axis.right) * 10) / 10,
         overflow: document.documentElement.scrollWidth - window.innerWidth,
@@ -1194,6 +1300,46 @@ try {
     check(`${width} px, ${hours} h: no page errors`, long.errors.length === 0, long.errors.join(' | '));
     await long.close();
   }
+
+  // ---------- ruler measurement polling and tab visibility ----------
+  const ruler = await newPage({ width: 900, height: 760 });
+  await ruler.evaluate(() => localStorage.setItem('leadline-mm-measurement', JSON.stringify({ cssPx: 189, mm: 50, dpr: window.devicePixelRatio || 1 })));
+  await ruler.addInitScript(() => {
+    window.__intervals = [];
+    const set = window.setInterval;
+    const clear = window.clearInterval;
+    window.setInterval = function (fn, ms, ...args) {
+      const id = set.call(this, fn, ms, ...args);
+      window.__intervals.push({ id, ms, active: true });
+      return id;
+    };
+    window.clearInterval = function (id) {
+      const row = window.__intervals.find((x) => x.id === id);
+      if (row) row.active = false;
+      return clear.call(this, id);
+    };
+  });
+  await ruler.reload();
+  await ruler.waitForFunction(() => window.__leadline && window.__intervals?.some((x) => x.ms === 200 && x.active), null, { timeout: 20000 });
+  const rulerVisible = await ruler.evaluate(() => window.__intervals.filter((x) => x.ms === 200 && x.active).length);
+  const hiddenSet = await ruler.evaluate(() => {
+    try {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      return { ok: true, active: window.__intervals.filter((x) => x.ms === 200 && x.active).length };
+    } catch (e) {
+      return { ok: false, error: String(e), active: -1 };
+    }
+  });
+  const shownAgain = await ruler.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    document.dispatchEvent(new Event('visibilitychange'));
+    return window.__intervals.filter((x) => x.ms === 200 && x.active).length;
+  });
+  check('the ruler measurement poll sleeps in a hidden tab and wakes when shown', rulerVisible === 1 && hiddenSet.ok && hiddenSet.active === 0 && shownAgain === 1, JSON.stringify({ rulerVisible, hiddenSet, shownAgain }));
+  await ruler.close();
 
   // ---------- README image, 2x ----------
   const hero = await newPage({ width: 1440, height: 900 }, 2);

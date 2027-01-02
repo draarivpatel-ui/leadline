@@ -113,7 +113,8 @@ async function figureStats(page) {
     const stripTop = document.getElementById('depth').parentElement.getBoundingClientRect().top;
     const axisH = 18;
     const axisGap = 10;
-    const factsH = 20;
+    const factsLineCount = canvas.figureFactsLines ?? 1;
+    const factsH = 20 + (factsLineCount - 1) * 12;
     const chartY = wrap.clientHeight + axisH + axisGap;
     const stripH = timeline.bottom - stripTop;
     const cssH = chartY + stripH + factsH;
@@ -159,6 +160,7 @@ async function figureStats(page) {
       return count;
     };
     const control = (id) => document.getElementById(id).selectedOptions[0]?.textContent.trim() ?? '';
+    const specName = api.state.spec?.label.trim().replace(/\.+$/, '') ?? '';
     const factsExpected = [
       `Window ${control('span')}`,
       `Montage ${control('montage')}`,
@@ -166,6 +168,7 @@ async function figureStats(page) {
       `Low-pass ${control('lp')}`,
       `Notch ${control('notch')}`,
       `Gain ${document.getElementById('gain-out').textContent.trim()}`,
+      ...(specName ? [`Spectrogram ${specName}`] : []),
     ].join(' · ');
     return {
       width: canvas.width,
@@ -284,6 +287,32 @@ try {
   check('dpr 1: trace axis times equal real window times at three places', axisTimesOk(stats), axisDetail(stats));
   check('dpr 1: trace axis labels do not overlap and keep edge gaps', axisLayoutOk(stats), axisDetail(stats));
   check('dpr 1: the bottom line gives the trace settings in the page words', stats.figureFacts === stats.factsExpected && stats.factsInk > 30, `${stats.figureFacts} / ink ${stats.factsInk}`);
+  const specLabel = await page.evaluate(() => {
+    const texts = [];
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push({ text: String(text), x, y });
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    let canvas;
+    try {
+      canvas = window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+    const label = window.__leadline.state.spec?.label.trim().replace(/\.+$/, '') ?? '';
+    const labelsW = document.getElementById('labels').getBoundingClientRect().width;
+    const wrap = document.getElementById('traces-wrap');
+    const stripTop = document.getElementById('depth').parentElement.getBoundingClientRect().top;
+    const specRect = document.getElementById('spec').getBoundingClientRect();
+    const timeline = document.getElementById('timeline').getBoundingClientRect();
+    const chartY = wrap.clientHeight + 18 + 10;
+    const specY = chartY + specRect.top - stripTop;
+    const factsY = chartY + timeline.bottom - stripTop;
+    const plateHits = texts.filter((t) => t.text === label && t.x >= labelsW && t.y >= specY && t.y < specY + specRect.height);
+    return { label, inFacts: Boolean(label && canvas.figureFacts?.includes(`Spectrogram ${label}`)), plateHits: plateHits.length, factsY };
+  });
+  check('dpr 1: the spectrogram channel is in the facts line, not over its data', Boolean(specLabel.label) && specLabel.inFacts && specLabel.plateHits === 0, JSON.stringify(specLabel));
   await saveFigureImage(page, 'figure-normal-light.png');
 
   // The new window takes a moment to read. Until then the picture has the old traces, so it names the old settings.
@@ -447,8 +476,53 @@ try {
   check('phone 390 px: the bottom settings line is present', stats.figureFacts === stats.factsExpected && stats.factsInk > 15, `${stats.figureFacts} / ink ${stats.factsInk}`);
   await saveFigureImage(phone, 'figure-phone-light.png');
   check('phone: no horizontal page scroll', await phone.evaluate(() => document.documentElement.scrollWidth - window.innerWidth) <= 0);
+  const longFact = 'averylongfilenamewithoutanyspaces0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef.edf';
+  const factProbe = await phone.evaluate((longFact) => {
+    const api = window.__leadline;
+    const old = api.state.winFacts;
+    api.state.winFacts = [...old, { label: 'File', value: longFact }];
+    const texts = [];
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push(String(text));
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    try {
+      window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fill;
+      api.state.winFacts = old;
+    }
+    return { joined: texts.join(''), tail: texts.slice(-12).join('\n') };
+  }, longFact);
+  check('a fact wider than the picture is written whole on wrapped lines', factProbe.joined.includes(longFact) && !factProbe.tail.includes('…'), factProbe.tail);
   check('phone: no page errors', phone.errors.length === 0, phone.errors.join(' | '));
   await phone.close();
+
+  // A row name is still shortened with an ellipsis; only the facts line may break a long word.
+  const sleepFigure = await newPage({ width: 390, height: 844 }, 2, 'light');
+  await sleepFigure.click('.start-samples [data-sample="sleep"]');
+  await ready(sleepFigure);
+  await sleepFigure.waitForFunction(() => window.__leadline.state.specImage !== null || !document.getElementById('spec-empty').hidden, null, { timeout: 90000 });
+  await settle(sleepFigure);
+  const rowNames = await sleepFigure.evaluate(() => {
+    const texts = [];
+    const fill = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+      texts.push(String(text));
+      return fill.call(this, text, x, y, maxWidth);
+    };
+    try {
+      window.__leadline.makeFigure();
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = fill;
+    }
+    return texts;
+  });
+  check('sleep figure at 390 px still shortens a row name with an ellipsis', rowNames.includes('subme…'), JSON.stringify(rowNames.filter((x) => x.startsWith('sub') || x === 'EMG')));
+  await saveFigureImage(sleepFigure, 'figure-sleep-phone.png');
+  check('sleep figure phone: no page errors', sleepFigure.errors.length === 0, sleepFigure.errors.join(' | '));
+  await sleepFigure.close();
 
   // ---------- a recording without scored stages: the hidden depth row keeps its place ----------
   const plain = await newPage({ width: 900, height: 760 }, 1, 'light');
