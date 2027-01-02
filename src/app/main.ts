@@ -764,6 +764,11 @@ function fitChannelOpenWidth() {
     button.style.minWidth = '';
     return;
   }
+  if (typeof getComputedStyle !== 'function') {
+    // DOM-less unit tests have no layout to measure; the reservation is meaningless there.
+    button.style.minWidth = '';
+    return;
+  }
   const style = getComputedStyle(button);
   const font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
   const compact = channelOpenerMode === 'compact';
