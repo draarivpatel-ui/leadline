@@ -206,9 +206,6 @@ function openFiles(files: File[], allowTruncated = false) {
 async function readFiles(files: File[], allowTruncated: boolean) {
   showError(null);
   setBusy(true);
-  // An average-reference answer for the old file must not rename or request rows on the new one.
-  averageReferenceTicket++;
-  pendingAverageChannels = null;
   // The worker has the file before the page is set up, so its requests count from here.
   const workerBefore = workerRequests;
   const sorted = [...files].sort((a, b) => b.size - a.size);
@@ -216,11 +213,6 @@ async function readFiles(files: File[], allowTruncated: boolean) {
   try {
     let info: RecordingInfo | undefined;
     let failed: { file: File; error: unknown } | undefined;
-    // From here until the file is fully set up, no window is asked for, and replies to earlier ones are dropped:
-    // the worker may already hold the new file while the page still shows the old one.
-    // Not a settings change: if the current filters were announced, they stay announced (no repeat on the next pan).
-    if (S.announcedGen === S.settingsGen) S.announcedGen++;
-    S.settingsGen++;
     // A short recording can be smaller than its scoring. Look for signals before adding anything to the old file.
     for (const file of sorted) {
       candidate = file;
@@ -249,6 +241,14 @@ async function readFiles(files: File[], allowTruncated: boolean) {
       showToast(message);
       return;
     }
+    // Only now does a recording really replace the open one. A failed or annotations-only drop leaves old answers valid.
+    averageReferenceTicket++;
+    pendingAverageChannels = null;
+    // From here until the file is fully set up, no window is asked for, and replies to earlier ones are dropped:
+    // the worker may already hold the new file while the page still shows the old one.
+    // Not a settings change: if the current filters were announced, they stay announced (no repeat on the next pan).
+    if (S.announcedGen === S.settingsGen) S.announcedGen++;
+    S.settingsGen++;
     const notes: string[] = [];
     await addAnnotations(eeg, sorted.filter((file) => file !== candidate), notes);
     await loaded(info, notes, workerBefore);

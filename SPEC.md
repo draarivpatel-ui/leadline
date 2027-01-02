@@ -396,7 +396,8 @@ In an average-reference montage, a bad mark changes the mean behind the referenc
 its position, scroll position and page do not move. Power, the spectrogram, the traces and the saved picture use the same
 reference. In automatic fitting, rows are measured again after a change to the average reference, exactly as after a filter change; fixed sensitivities, each row's own plus or minus gain and the scroll position stay, and a mark in a view without an average changes no scale. The File panel says that bad channels are left out, and says when one
 good channel or none is left. Exported facts also say how many good channels remain and name the bad rows left out,
-whether those rows are shown or hidden.
+whether those rows are shown or hidden. Adding annotations to the open recording, or trying a file that does not
+replace it, does not cancel the reference update; only a recording that opens in its place does.
 
 Spectrogram: `scipy.signal.spectrogram(x, fs, window='hann', nperseg, noverlap, nfft, detrend='constant',
 scaling='density', mode='psd')`: periodic Hann window, segment mean removed, one-sided PSD in unit^2/Hz, returned

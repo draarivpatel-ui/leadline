@@ -10,6 +10,7 @@
 - The saved Average reference fact names up to three bad channels left out of the average and counts the rest, even when their rows are hidden.
 - Signals of EDF+ and BDF+ files that claim more than 2 million samples a second are now left out, with a warning. If no signal is left, the file is not opened and the page says why. A rate exactly at that limit opens. The spectrogram no longer reserves working memory for a stretch it cannot analyse.
 - BioSemi Status triggers are decoded only when Status is the last non-annotation signal in the file, counting signals left out for their rate.
+- Adding a scoring file, or dropping a file that does not open, no longer discards an average-reference update that is still being read.
 - The start card names sleep and brain wave recordings. The file button lists the formats it opens and wraps with larger text.
 - Open and Samples are easier to tap on a phone without taking space from the traces.
 

@@ -543,6 +543,32 @@ try {
   );
   await allBadNamesPage.close();
 
+  // Dropping a file that does not replace the recording does not cancel an average update already under way.
+  const dropRacePage = await newPage({ width: 1440, height: 900 });
+  await openGenerated(dropRacePage);
+  await switchMontageOnPage(dropRacePage, 'average', 3);
+  for (const row of [0, 1]) await pressBadOnRow(dropRacePage, row);
+  await dropRacePage.evaluate(() => {
+    const data = new DataTransfer();
+    data.items.add(new File([new Uint8Array([1, 2, 3])], 'broken.edf'));
+    document.querySelectorAll('.row-label')[2].dispatchEvent(new KeyboardEvent('keydown', { key: 'b', bubbles: true }));
+    window.dispatchEvent(new DragEvent('drop', { dataTransfer: data }));
+  });
+  await ready(dropRacePage);
+  await settle(dropRacePage);
+  const dropRace = await dropRacePage.evaluate(() => ({
+    rowNames: [...document.querySelectorAll('#labels .row-label .name')].map((el) => el.textContent),
+    windowLabels: window.__leadline.state.win?.channels.map((c) => c.label) ?? [],
+    note: document.getElementById('average-bad-note').textContent,
+    toast: document.getElementById('busy').textContent,
+  }));
+  check(
+    'a broken dropped file keeps the finishing all-bad average answer',
+    dropRace.rowNames.join() === 'Fp1,F3,C3' && dropRace.windowLabels.join() === 'Fp1,F3,C3' && dropRace.note.includes('as recorded') && dropRace.toast.includes('could not be opened'),
+    JSON.stringify(dropRace),
+  );
+  await dropRacePage.close();
+
   // A bad-mark message stops the old spectrogram before the new reference read has even begun.
   const cancelPage = await newPage({ width: 1440, height: 900 });
   await cancelPage.setInputFiles('#file-input', { name: 'spectrogram-cancel.edf', mimeType: 'application/octet-stream', buffer: channelEdf(4, 20000) });
