@@ -377,6 +377,10 @@ input {
   flex: 0 1 auto;
 }
 
+.chart-head.channels-tight-select .field-inline select {
+  width: 4.5rem;
+}
+
 .chart-head .field-inline select {
   width: auto;
   min-width: 4.5rem;
