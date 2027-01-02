@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The start card names sleep and brain wave recordings. The file button lists the formats it opens and wraps with larger text.
+
 ## 0.2.0
 
 - The Channels button in the bottom bar can hide rows of the current montage. The picker has a checkbox for every row, a filter, All and None for the listed rows, and the shown count.

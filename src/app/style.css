@@ -198,9 +198,14 @@ input {
 }
 
 .btn-large {
-  height: 44px;
-  padding: 0 18px;
+  min-height: 44px;
+  height: auto;
+  max-width: 100%;
+  padding: 8px 18px;
   font-size: var(--t-md);
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .menu {
@@ -621,6 +626,7 @@ body.has-file .before-file {
   height: 100%;
   overflow: auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   padding: 32px 16px;
   background: var(--land-2);
@@ -628,6 +634,7 @@ body.has-file .before-file {
 
 .start-inner {
   width: min(38.75rem, 100%);
+  overflow-wrap: anywhere;
   margin: 0 auto;
   padding: 36px 36px 30px;
   background: var(--water);
@@ -1067,6 +1074,11 @@ body.text-enlarged .field select {
 }
 
 @media (max-width: 360px) {
+  .start-actions .btn-large {
+    padding-inline: 8px;
+    font-size: var(--t-sm);
+  }
+
   body.text-enlarged.text-facts-stack .facts {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px 0;
