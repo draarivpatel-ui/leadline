@@ -215,6 +215,9 @@ export interface BandPowerResult {
 }
 
 export interface AnnotationItem extends Annotation {
+  /** Original times when adjusted, relative to the recording header after aligning any added file. */
+  writtenOnset?: number;
+  writtenDuration?: number | null;
   /** 'recording' for the file's own annotations, the Status channel for decoded triggers, else the added annotation file's name. */
   source: string;
   /** The low 16-bit value when this mark was decoded from a BioSemi Status channel. */
@@ -358,8 +361,25 @@ export class Engine {
     return { state: scan.truncated ? 'limited' : 'complete', count: triggers.length, limit: STATUS_TRIGGER_LIMIT, triggers };
   }
 
+  /** Map both ends. A single duration can span many records with different clock offsets. */
+  private signalMark(a: Annotation, source: string): AnnotationItem {
+    const onset = this.rec.signalTime(a.onset);
+    const writtenEnd = a.duration === null ? null : a.onset + a.duration;
+    const end = writtenEnd === null ? null : this.rec.signalTime(writtenEnd);
+    if (onset === a.onset && end === writtenEnd) return { ...a, source };
+    return {
+      source, text: a.text, onset, duration: end === null ? null : end - onset,
+      writtenOnset: a.onset, writtenDuration: a.duration,
+    };
+  }
+
   annotations(range?: { start: number; end: number }): AnnotationItem[] {
-    const all: AnnotationItem[] = [...this.rec.annotations.map((a) => ({ ...a, source: 'recording' })), ...this.extra, ...this.triggers].sort((a, b) => a.onset - b.onset);
+    // Status triggers already have sample times. Only written marks need clock conversion.
+    const all = [
+      ...this.rec.annotations.map((a) => this.signalMark(a, 'recording')),
+      ...this.extra.map((a) => this.signalMark(a, a.source)),
+      ...this.triggers,
+    ].sort((a, b) => a.onset - b.onset);
     if (!range) return all;
     return all.filter((a) => a.onset < range.end && a.onset + (a.duration ?? 0) >= range.start);
   }
@@ -504,18 +524,20 @@ export class Engine {
       const c1 = Math.min(end, c0 + ((framesPerChunk - 1) * step + nperseg) / fs);
       const [row] = await this.derive(m, [d], c0, c1, filtered, (r) => r, chain && [chain], c0, { past: true, signal }, true);
       const { x, raw, t0, breaks } = row;
-      const settling = filterSettlingIntervals(runsOf(raw, breaks).map(([i, j]) => ({ start: t0 + i / fs, end: t0 + j / fs })), settle);
+      const finiteRuns = runsOf(raw, breaks);
+      const settling = filterSettlingIntervals(finiteRuns.map(([i, j]) => ({ start: t0 + i / fs, end: t0 + j / fs })), settle);
       const i0 = Math.min(x.length, Math.max(0, Math.ceil((c0 - t0) * fs - GRID_TOLERANCE)));
       const i1 = Math.min(x.length, Math.ceil((c1 - t0) * fs - GRID_TOLERANCE));
       const count = i1 - i0 < nperseg ? 0 : Math.floor((i1 - i0 - noverlap) / step);
-      let gap = 0;
+      let run = 0;
       for (let k = 0; k < count; k++) {
         const first = i0 + k * step;
-        while (gap < breaks.length && breaks[gap] <= first) gap++;
+        const after = first + nperseg;
+        while (run < finiteRuns.length && finiteRuns[run][1] < after) run++;
         const frameStart = t0 + first / fs;
         const frameEnd = frameStart + nperseg / fs;
-        // A segment touches a gap when one ends inside it, or when it runs into one that ends later.
-        if ((gap < breaks.length && breaks[gap] < first + nperseg) || Number.isNaN(raw[first + nperseg - 1])) acc.skip();
+        // A segment has to sit inside one finite run. Anything else touches a recording gap or a bad sample.
+        if (run >= finiteRuns.length || finiteRuns[run][0] > first) acc.skip();
         else if (touchesFilterSettling(settling, frameStart, frameEnd)) settlingFrames++;
         else if (acc.add(x, first)) changes ||= !isConstant(raw, first, first + nperseg);
       }
@@ -814,17 +836,17 @@ function filterSettlingSeconds(intervals: readonly SettlingInterval[], start: nu
   return seconds;
 }
 
-/** First and one past the last sample of each run without a gap. */
+/** First and one past the last sample of each finite run without a gap. */
 function runsOf(x: Float32Array | Float64Array, breaks: number[]): [number, number][] {
   const runs: [number, number][] = [];
   let i = 0;
   let gap = 0;
   while (i < x.length) {
-    while (i < x.length && Number.isNaN(x[i])) i++;
+    while (i < x.length && !Number.isFinite(x[i])) i++;
     while (gap < breaks.length && breaks[gap] <= i) gap++;
     const end = breaks[gap] ?? x.length;
     let j = i;
-    while (j < end && !Number.isNaN(x[j])) j++;
+    while (j < end && Number.isFinite(x[j])) j++;
     if (j > i) runs.push([i, j]);
     i = j;
   }
@@ -916,7 +938,7 @@ function largestOf(x: Float32Array | Float64Array): number {
   let largest = 0;
   for (let k = 0; k < x.length; k++) {
     const size = Math.abs(x[k]);
-    if (size > largest) largest = size;
+    if (size > largest && size < Infinity) largest = size;
   }
   return largest;
 }

@@ -19,6 +19,7 @@ class Control extends EventTarget {
   textContent = '';
   title = '';
   hidden = false;
+  fragment = false;
   files: File[] = [];
   clientWidth = 600;
   clientHeight = 100;
@@ -27,7 +28,7 @@ class Control extends EventTarget {
   set innerHTML(_: string) { this.options = []; }
   style = {};
   classList = { add() {}, remove() {}, toggle() {} };
-  append(...items: Control[]) { this.options.push(...items); }
+  append(...items: Control[]) { for (const item of items) this.options.push(...(item.fragment ? item.options : [item])); }
   setAttribute() {}
   removeAttribute() {}
   closest(selector: string) { return selector === 'label' ? this : null; }
@@ -51,7 +52,7 @@ async function viewer() {
   const page = Object.assign(new EventTarget(), { matchMedia: () => ({ matches: false }), setTimeout });
   vi.stubGlobal('window', page);
   vi.stubGlobal('document', Object.assign(new Control(), {
-    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(),
+    body: new Control(), getElementById: get, querySelector: get, createElement: () => new Control(), createDocumentFragment: () => Object.assign(new Control(), { fragment: true }),
     fonts: { ready: Promise.resolve(), load: async () => [] }, baseURI: 'https://example.org/',
   }));
   vi.stubGlobal('Worker', EventTarget);
@@ -297,6 +298,40 @@ it.each(['truncated', 'missing time stamp'])('keeps good scores alongside an ann
   expect(v.current()).toBe('night.edf');
   expect(await v.eeg.annotations()).toMatchObject([{ source: 'scores.edf', text: 'Sleep stage W' }]);
   expect(v.get('busy').textContent).toContain('Not added: second.edf');
+});
+
+it('keeps a finite row scale when one sample becomes infinite', async () => {
+  const v = await viewer();
+  for (const id of ['hp', 'lp', 'notch']) {
+    v.get(id).value = '0';
+    v.get(id).dispatchEvent(new Event('change'));
+  }
+  const record: number[] = Array.from({ length: 64 }, (_, i) => (i % 2 ? 1 : -1));
+  record[24] = 32767;
+  const data = synthBytes({ records: 12, signals: [
+    { label: 'Resp', unit: '%', spr: 64, pmin: '-7E38', pmax: '7E38', records: Array.from({ length: 12 }, () => record) },
+  ] });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'infinite.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(Number.isFinite(v.state.scales[0])).toBe(true);
+  expect(v.state.scales[0]).toBeGreaterThan(1);
+});
+
+it('keeps a finite row scale when a default-filtered EEG sample becomes infinite', async () => {
+  const v = await viewer();
+  const record: number[] = Array.from({ length: 64 }, (_, i) => (i % 2 ? 1 : -1));
+  record[24] = 32767;
+  const data = synthBytes({ records: 12, signals: [
+    { label: 'EEG Cz', unit: 'uV', spr: 64, pmin: '-7E38', pmax: '7E38', records: Array.from({ length: 12 }, () => record) },
+  ] });
+  const input = v.get('file-input');
+  input.files = [new File([data.slice()], 'infinite-eeg.edf')];
+  input.dispatchEvent(new Event('change'));
+  await v.whenIdle();
+  expect(Number.isFinite(v.state.scales[0])).toBe(true);
+  expect(v.state.scales[0]).toBeGreaterThan(1);
 });
 
 it('keeps an active voltage channel visible beside a flat one', async () => {
@@ -813,7 +848,8 @@ it('names a unit spelled like an object property as itself on the row label', as
   input.files = [new File([data.slice()], 'unit.edf')];
   input.dispatchEvent(new Event('change'));
   await v.whenIdle();
-  const rows = v.get('labels').options;
+  const scrollContent = v.get('labels').options[0];
+  const rows = scrollContent.options;
   expect(rows).toHaveLength(1);
   expect(rows[0].options[0].title).toBe('C3, 64 Hz, toString');
 });

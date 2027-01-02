@@ -173,7 +173,7 @@ try {
   });
   const db = 10 * Math.log10(answer.b / answer.a);
   check('keyboard-marked stretches give a four-band table and the alpha step is near 6 dB', answer.has && answer.rows === 4 && db > 5.4 && db < 6.6, `A ${answer.a}, B ${answer.b}, ${db} dB, ${answer.status}`);
-  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
+  check('the panel names the exact method, settings, units and segment quality', /Welch segments/.test(answer.method) && /high-pass/.test(answer.method) && /share of 0\.5 to 30 Hz/.test(answer.method) && /partial segment at the end is left out, not zero padded/.test(answer.method) && answer.quality.some((x) => /complete segments averaged/.test(x)), `${answer.method} | ${answer.quality.join(' | ')}`);
   await page.evaluate(() => window.__leadline.goTo(5));
   await ready(page);
   const afterTurn = await page.evaluate(() => window.__leadline.state.powerZones);
@@ -209,12 +209,64 @@ try {
       panelBox: [panel.left, panel.right],
       panelScroll: document.getElementById('pane-power').scrollHeight > document.getElementById('pane-power').clientHeight,
       table: document.querySelector('.power-table')?.getBoundingClientRect().width ?? 0,
+      channelHeight: document.getElementById('power-channels').getBoundingClientRect().height,
+      controlSelectHeight: document.getElementById('sensitivity').getBoundingClientRect().height,
     };
   });
-  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200, JSON.stringify(zoomed));
+  check('200 percent text keeps inputs and the comparison inside scrollable boundaries', zoomed.inputInside && zoomed.table > 200 && zoomed.channelHeight > zoomed.controlSelectHeight * 1.5, JSON.stringify(zoomed));
   await page.screenshot({ path: join(out, 'power-desktop-text200.png') });
   cleanPageCheck('desktop power', page);
   await page.close();
+
+  async function checkPowerColumns(width, height, expectedPanelWidth, shotName) {
+    const narrow = await newPage({ width, height });
+    await openAndCompare(narrow);
+    const cdp = await narrow.context().newCDPSession(narrow);
+    await cdp.send('Page.setFontSizes', { fontSizes: { standard: 32, fixed: 32 } });
+    await narrow.waitForTimeout(150);
+    await settle(narrow);
+    await narrow.evaluate(() => document.querySelector('.power-table')?.scrollIntoView({ block: 'center' }));
+    await settle(narrow);
+    const power = await narrow.evaluate(() => {
+      const table = document.querySelector('.power-table');
+      const scroll = table?.closest('.power-scroll');
+      const panel = document.getElementById('panel').getBoundingClientRect();
+      const sr = scroll?.getBoundingClientRect();
+      const columns = [...(table?.querySelectorAll('thead th') ?? [])].map((th) => {
+        const r = th.getBoundingClientRect();
+        const visibleWidth = sr ? Math.max(0, Math.min(r.right, sr.right) - Math.max(r.left, sr.left)) : 0;
+        const center = (r.left + r.right) / 2;
+        return {
+          text: th.textContent,
+          width: r.width,
+          visibleWidth,
+          centerInside: !!sr && center >= sr.left - 0.5 && center <= sr.right + 0.5,
+        };
+      });
+      return {
+        font: Number.parseFloat(getComputedStyle(document.documentElement).fontSize),
+        rows: table?.querySelectorAll('tbody tr').length ?? 0,
+        panelWidth: panel.width,
+        tableWidth: table?.getBoundingClientRect().width ?? 0,
+        scrollClientWidth: scroll?.clientWidth ?? 0,
+        scrollWidth: scroll?.scrollWidth ?? 0,
+        columns,
+        overflow: document.documentElement.scrollWidth - window.innerWidth,
+      };
+    });
+    check(
+      `${width} px power result at 200 percent browser text shows all four columns`,
+      power.font > 30 && power.rows === 4 && Math.abs(power.panelWidth - expectedPanelWidth) <= 1 &&
+        power.columns.length === 4 && power.columns.every((c) => c.centerInside && c.visibleWidth > 8) && power.overflow <= 0,
+      JSON.stringify(power),
+    );
+    await narrow.screenshot({ path: join(out, shotName) });
+    cleanPageCheck(`${width} power columns`, narrow);
+    await narrow.close();
+  }
+
+  await checkPowerColumns(1024, 768, 248, 'power-1024-text200.png');
+  await checkPowerColumns(390, 760, 390, 'power-phone-text200.png');
 
   const timesPage = await newPage({ width: 1280, height: 860 });
   await openAndCompare(timesPage);
