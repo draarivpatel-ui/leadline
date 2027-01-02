@@ -979,7 +979,8 @@ function layout(allowAnchor = true) {
   const maxScroll = Math.max(0, tracesWrap.scrollHeight - tracesWrap.clientHeight);
   let next: number;
   if (anchorRows.wasAtEnd) {
-    next = maxScroll;
+    // As far down as the focused row stays in view.
+    next = anchorRows.focusWasVisible ? Math.min(maxScroll, anchorRows.focusIndex * rowH) : maxScroll;
   } else if (anchorRows.focusWasVisible) {
     const top = anchorRows.focusIndex * rowH;
     const visible = tracesWrap.clientHeight;
