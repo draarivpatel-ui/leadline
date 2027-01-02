@@ -744,7 +744,7 @@ function fitChannelOpenWidth() {
     button.style.minWidth = '';
     return;
   }
-  const ctx = channelOpenMeasure.getContext('2d');
+  const ctx = typeof channelOpenMeasure.getContext === 'function' ? channelOpenMeasure.getContext('2d') : null;
   if (!ctx) return;
   const style = getComputedStyle(button);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
