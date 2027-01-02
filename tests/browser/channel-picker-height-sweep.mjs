@@ -136,9 +136,6 @@ async function setPanelForWidth(page, width) {
 }
 
 const measure = (page) => page.evaluate(() => {
-  // The resize observer normally calls this on the next frame. Calling it here measures the same final layout
-  // without asking the worker to redraw hundreds of widths that only exist for the measurement.
-  window.__leadline.placeChannelOpener?.();
   const head = document.querySelector('.chart-head').getBoundingClientRect();
   const bar = document.querySelector('.bar').getBoundingClientRect();
   const traces = document.getElementById('traces-wrap').getBoundingClientRect();
@@ -174,12 +171,6 @@ async function prepareBuild(browser, url, scenario) {
   await page.goto(url, { waitUntil: 'domcontentloaded' });
   await page.evaluate(() => document.fonts.ready);
   await openScenario(page, scenario);
-  // Hundreds of measurement widths must not ask the worker for hundreds of windows. The first resize holds one
-  // reply open; later requests then stay behind it while the synchronous chrome measurements continue.
-  await page.evaluate(() => {
-    const eeg = window.__leadline.eeg;
-    eeg.readWindow = () => new Promise(() => {});
-  });
   return { context, page };
 }
 
@@ -219,7 +210,6 @@ async function runSweep(browser, baseUrl, headUrl) {
           await page.setViewportSize({ width: 1440, height: 800 });
           await page.selectOption('#sensitivity', sensitivity ? '10' : '');
           await page.evaluate((n) => { document.documentElement.style.fontSize = `${16 * n}px`; }, scale);
-          await page.evaluate(() => window.__leadline.layout?.());
           await settle(page);
         }
         const baseByWidth = new Map();
@@ -232,13 +222,13 @@ async function runSweep(browser, baseUrl, headUrl) {
           for (const width of widths) {
             await headBuild.page.setViewportSize({ width, height: 800 });
             await setPanelForWidth(headBuild.page, width);
-            if (width === 770 || width === 1190) await settle(headBuild.page);
+            await settle(headBuild.page);
             const head = await measureClean(headBuild.page);
             let base = baseByWidth.get(width);
             if (baseBuild && !base) {
               await baseBuild.page.setViewportSize({ width, height: 800 });
               await setPanelForWidth(baseBuild.page, width);
-              if (width === 770 || width === 1190) await settle(baseBuild.page);
+              await settle(baseBuild.page);
               base = await measureClean(baseBuild.page);
               baseByWidth.set(width, base);
             }
@@ -280,10 +270,49 @@ async function runSweep(browser, baseUrl, headUrl) {
   return { rows, failures };
 }
 
+async function runPhoneBaseCheck(browser, headUrl) {
+  const expected = new Map([
+    [360, { headH: 68, topH: 102 }],
+    [375, { headH: 30, topH: 87 }],
+    [390, { headH: 30, topH: 87 }],
+    [414, { headH: 30, topH: 87 }],
+  ]);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  const rows = [];
+  const failures = [];
+  try {
+    await page.goto(headUrl, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => document.fonts.ready);
+    await openScenario(page, scenariosFull[0]);
+    for (const [width, base] of expected) {
+      await page.setViewportSize({ width, height: 700 });
+      await setPanelForWidth(page, width);
+      await settle(page);
+      await ready(page);
+      await settle(page);
+      const state = await measure(page);
+      const row = { width, baseHeadH: base.headH, baseTopH: base.topH, headH: state.headH, topH: state.topH, opener: state.opener };
+      rows.push(row);
+      const ok = state.opener?.place === 'bottom' && state.headH <= base.headH + 0.5 && state.topH <= base.topH + 0.5;
+      console.log(`${ok ? 'PASS' : 'FAIL'} phone base ${width}: opener ${state.opener?.place}/${state.opener?.mode}, bottom ${state.headH}/${base.headH}, top ${state.topH}/${base.topH}`);
+      if (!ok) failures.push(row);
+    }
+  } finally {
+    await context.close();
+  }
+  writeFileSync(join(out, 'phone-base-check.json'), JSON.stringify({ rows, failures }, null, 2));
+  return failures;
+}
+
 async function runShots(browser, headUrl) {
-  const widths = [1440, 1024, 760, 414, 390, 375, 320];
+  const widths = [1440, 1024, 390, 340, 330];
   const scenario = scenariosFull[0];
-  const { context, page } = await prepareBuild(browser, headUrl, scenario);
+  const context = await browser.newContext({ viewport: { width: 1440, height: 800 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  await page.goto(headUrl, { waitUntil: 'domcontentloaded' });
+  await page.evaluate(() => document.fonts.ready);
+  await openScenario(page, scenario);
   for (const hidden of [false, true]) {
     await page.setViewportSize({ width: 1440, height: 800 });
     if (hidden) await setHiddenMode(page, 'one');
@@ -291,6 +320,9 @@ async function runShots(browser, headUrl) {
     for (const width of widths) {
       await page.setViewportSize({ width, height: width <= 414 ? 700 : 800 });
       await setPanelForWidth(page, width);
+      await page.selectOption('#sensitivity', width === 1024 ? '10' : '');
+      await settle(page);
+      await ready(page);
       await settle(page);
       await page.screenshot({ path: join(out, `${width}-sleep-${hidden ? 'one-hidden' : 'nothing-hidden'}.png`), fullPage: false });
     }
@@ -309,7 +341,8 @@ try {
   if (shots) await runShots(browser, `http://127.0.0.1:${headPort}/`);
   else {
     const result = await runSweep(browser, baseServer ? `http://127.0.0.1:${basePort}/` : null, `http://127.0.0.1:${headPort}/`);
-    failures = result.failures;
+    const phoneFailures = full ? [] : await runPhoneBaseCheck(browser, `http://127.0.0.1:${headPort}/`);
+    failures = result.failures.concat(phoneFailures);
     writeFileSync(join(out, 'height-sweep.tsv'), sweepTsv(result.rows));
     const worst = { head: -Infinity, trace: Infinity, top: -Infinity };
     for (const r of result.rows) {

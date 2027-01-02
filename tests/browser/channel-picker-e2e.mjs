@@ -80,6 +80,20 @@ async function openGenerated(page, name = 'channels.edf', buffer = constantEdf()
   await settle(page);
 }
 
+async function openSleepSample(page) {
+  await page.click('.start-samples [data-sample="sleep"]');
+  await ready(page);
+  await settle(page);
+}
+
+async function tabTo(page, selector, backwards = false, limit = 20) {
+  for (let n = 0; n < limit; n++) {
+    if (await page.evaluate((s) => document.activeElement?.closest(s) !== null, selector)) return true;
+    await page.keyboard.press(backwards ? 'Shift+Tab' : 'Tab');
+  }
+  return page.evaluate((s) => document.activeElement?.closest(s) !== null, selector);
+}
+
 const sceneState = (page) => page.evaluate(() => {
   const scene = window.__leadline.traceScene();
   const rows = [...document.querySelectorAll('#labels .row-label')];
@@ -111,6 +125,10 @@ const sceneState = (page) => page.evaluate(() => {
     buttonBox: button ? (() => { const r = button.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })() : null,
     buttonLabel: button?.getAttribute('aria-label') ?? '',
     expanded: button?.getAttribute('aria-expanded') ?? '',
+    settingsLabel: document.getElementById('settings-toggle')?.getAttribute('aria-label') ?? '',
+    settingsBadge: document.getElementById('settings-channel-count')?.textContent.trim() ?? '',
+    settingsBadgeHidden: document.getElementById('settings-channel-count')?.hidden ?? true,
+    controlsOpen: document.getElementById('controls')?.classList.contains('open') ?? false,
     empty: document.getElementById('channels-empty')?.textContent.trim() ?? '',
     emptyHidden: document.getElementById('channels-empty')?.hidden ?? true,
     dialogOpen: document.getElementById('channels-dialog')?.open ?? false,
@@ -152,6 +170,29 @@ const dialogLayout = (page) => page.evaluate(() => {
     listScroll: list.scrollHeight,
     top: l.top,
     bottom: l.bottom,
+  };
+});
+
+const barState = (page) => page.evaluate(() => {
+  const head = document.querySelector('.chart-head').getBoundingClientRect();
+  const bar = document.querySelector('.bar').getBoundingClientRect();
+  const toggle = document.getElementById('settings-toggle');
+  const toggleBox = toggle.getBoundingClientRect();
+  const badge = document.getElementById('settings-channel-count');
+  const opener = document.getElementById('channels-open');
+  const openerBox = opener.getBoundingClientRect();
+  return {
+    headH: head.height,
+    barH: bar.height,
+    opener: window.__leadline.channelOpener(),
+    openerVisible: !!(openerBox.width && openerBox.height),
+    openerText: opener.textContent.trim(),
+    active: document.activeElement?.id || document.activeElement?.tagName || '',
+    controlsOpen: document.getElementById('controls').classList.contains('open'),
+    settingsLabel: toggle.getAttribute('aria-label'),
+    settingsBox: { width: toggleBox.width, height: toggleBox.height },
+    badgeText: badge?.textContent.trim() ?? '',
+    badgeHidden: badge?.hidden ?? true,
   };
 });
 
@@ -282,7 +323,8 @@ async function darkPixelsInFigure(page) {
 }
 
 async function runChromium() {
-  const browser = await chromium.launch({ channel: 'chrome', headless: true });
+  const launch = process.env.LEADLINE_BUNDLED_CHROMIUM === '1' ? { headless: true } : { channel: 'chrome', headless: true };
+  const browser = await chromium.launch(launch);
   try {
     const page = await newPage(browser, { width: 1440, height: 900 });
     await openGenerated(page);
@@ -837,10 +879,165 @@ async function runChromium() {
     await closePicker(wrapPage);
     await wrapPage.close();
 
+    await runScaleLayoutChecks(browser);
+    await runSmallPhoneVisibilityChecks(browser);
+    await runSettingsCountKeyboardCheck(browser);
+    await runOpenerFocusChecks(browser);
     await runLayoutChecks(browser);
     await runScreenshots(browser);
   } finally {
     await browser.close();
+  }
+}
+
+async function runScaleLayoutChecks(browser) {
+  const page = await newPage(browser, { width: 1440, height: 900 });
+  try {
+    await openSleepSample(page);
+    for (const [width, baseH] of [[794, 76], [875, 68], [947, 53], [983, 30], [1055, 30]]) {
+      await page.setViewportSize({ width, height: 900 });
+      await settle(page);
+      await ready(page);
+      await settle(page);
+      await page.selectOption('#sensitivity', '10');
+      await settle(page);
+      let state = await barState(page);
+      check(
+        `Chromium: sensitivity placement at ${width} px matches the 0.1.16 bar height`,
+        Math.abs(state.headH - baseH) <= 0.5,
+        JSON.stringify({ width, baseH, state }),
+      );
+      await page.click('#gain-up');
+      await settle(page);
+      state = await barState(page);
+      check(
+        `Chromium: a gain change at ${width} px does not grow the bar past 0.1.16`,
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+      );
+      await page.click('#gain-down');
+      await settle(page);
+      await page.locator('#labels .row-label').nth(0).evaluate((el) => el.focus());
+      await page.keyboard.press('+');
+      await settle(page);
+      state = await barState(page);
+      check(
+        `Chromium: an adjusted row at ${width} px does not grow the bar past 0.1.16`,
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+      );
+      await page.keyboard.press('-');
+      await settle(page);
+      await page.selectOption('#sensitivity', '');
+      await settle(page);
+      await page.selectOption('#span', 'mm30');
+      await settle(page);
+      await ready(page);
+      await settle(page);
+      state = await barState(page);
+      check(
+        `Chromium: a paper speed choice at ${width} px does not grow the bar past 0.1.16`,
+        state.headH <= baseH + 0.5,
+        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+      );
+      await page.selectOption('#span', '30');
+      await settle(page);
+      await ready(page);
+      await settle(page);
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function runSmallPhoneVisibilityChecks(browser) {
+  for (const width of [330, 340, 350]) {
+    const page = await newPage(browser, { width, height: 700 });
+    try {
+      await openSleepSample(page);
+      await setRows(page, [0], false);
+      await closeSettingsIfOpenedForPicker(page);
+      await settle(page);
+      const state = await barState(page);
+      const countVisible = state.openerText.includes('6/7') || state.openerText.includes('6 of 7 shown');
+      check(
+        `Chromium: at ${width} px a hidden row stays visible on the page`,
+        state.opener.place === 'bottom' && state.openerVisible && countVisible && state.headH <= 68.5,
+        JSON.stringify({ width, state }),
+      );
+    } finally {
+      await page.close();
+    }
+  }
+}
+
+async function runSettingsCountKeyboardCheck(browser) {
+  const page = await newPage(browser, { width: 320, height: 700 });
+  try {
+    const labels = ['EEG Fp1-REF', 'EEG F3-REF', 'EEG C3-REF', 'EEG P3-REF', 'EEG O1-REF', 'EEG F4-REF', 'EEG C4-REF'];
+    await openGenerated(page, 'settings-count.edf', constantEdf(labels, [1, 2, 3, 4, 5, 6, 7], 3, 40));
+    await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(page);
+    const before = await barState(page);
+    await page.evaluate(() => document.activeElement?.blur());
+    const foundSettings = await tabTo(page, '#settings-toggle', false, 15);
+    await page.keyboard.press('Enter');
+    await settle(page);
+    const foundOpener = await tabTo(page, '#channels-open', false, 12);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#channels-dialog[open]');
+    await settle(page);
+    const reachedChoice = await tabTo(page, '.channel-choice input', false, 12);
+    await page.keyboard.press('Space');
+    await settle(page);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
+    await settle(page);
+    const backToSettings = await tabTo(page, '#settings-toggle', true, 10);
+    await page.keyboard.press('Enter');
+    await settle(page);
+    const state = await barState(page);
+    const sameSize = Math.abs(state.settingsBox.width - before.settingsBox.width) <= 0.5 && Math.abs(state.settingsBox.height - before.settingsBox.height) <= 0.5;
+    check(
+      'Chromium: the settings button carries the hidden row count without growing',
+      state.opener.place === 'top' && !state.controlsOpen && !state.badgeHidden && state.badgeText === '6/7' && state.settingsLabel === 'Display settings, 6 of 7 rows shown' && sameSize,
+      JSON.stringify({ before, state }),
+    );
+    check(
+      'Chromium: the picker inside settings is found and used by keyboard',
+      foundSettings && foundOpener && reachedChoice && backToSettings,
+      JSON.stringify({ foundSettings, foundOpener, reachedChoice, backToSettings }),
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function runOpenerFocusChecks(browser) {
+  for (const width of [330, 340, 1440]) {
+    const height = width > 760 ? 900 : 700;
+    const page = await newPage(browser, { width, height });
+    try {
+      await openSleepSample(page);
+      if (!(await page.locator('#channels-open').isVisible())) {
+        await page.click('#settings-toggle');
+        await settle(page);
+      }
+      await page.focus('#channels-open');
+      const focusedBefore = await page.evaluate(() => document.activeElement?.id === 'channels-open');
+      await page.setViewportSize({ width: width + 1, height });
+      await settle(page);
+      await page.setViewportSize({ width, height });
+      await settle(page);
+      const state = await barState(page);
+      check(
+        `Chromium: opener focus survives layout at ${width} px`,
+        focusedBefore && state.active === 'channels-open',
+        JSON.stringify({ width, focusedBefore, active: state.active, opener: state.opener }),
+      );
+    } finally {
+      await page.close();
+    }
   }
 }
 
