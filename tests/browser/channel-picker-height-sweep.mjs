@@ -150,6 +150,15 @@ async function prepareBuild(browser, url, scenario) {
   return { context, page };
 }
 
+
+function sweepTsv(rows) {
+  const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener'];
+  for (const r of rows) {
+    tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base'].join('\t'));
+  }
+  return `${tsv.join('\n')}\n`;
+}
+
 async function runSweep(browser, baseUrl, headUrl) {
   const scenarios = full ? scenariosFull : scenariosQuick;
   const widths = full ? widthsFull : widthsQuick;
@@ -213,6 +222,8 @@ async function runSweep(browser, baseUrl, headUrl) {
     await showEveryRow(headBuild.page).catch(() => {});
     await headBuild.context.close();
     if (baseBuild) await baseBuild.context.close();
+    writeFileSync(join(out, 'height-sweep.tsv'), sweepTsv(rows));
+    console.log(`sweep ${scenario.id}: ${rows.length} rows, ${failures.length} failures so far`);
   }
   return { rows, failures };
 }
@@ -246,11 +257,7 @@ try {
   else {
     const result = await runSweep(browser, baseServer ? `http://127.0.0.1:${basePort}/` : null, `http://127.0.0.1:${headPort}/`);
     failures = result.failures;
-    const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener'];
-    for (const r of result.rows) {
-      tsv.push([r.scenario, r.sensitivity, r.scale, r.hidden, r.width, r.headH, r.baseHeadH, r.headDelta, r.traceH, r.baseTraceH, r.traceDelta, r.topH, r.baseTopH, r.topDelta, r.opener ? `${r.opener.place}/${r.opener.mode}` : 'base'].join('\t'));
-    }
-    writeFileSync(join(out, 'height-sweep.tsv'), `${tsv.join('\n')}\n`);
+    writeFileSync(join(out, 'height-sweep.tsv'), sweepTsv(result.rows));
     const worst = { head: -Infinity, trace: Infinity, top: -Infinity };
     for (const r of result.rows) {
       if (r.headDelta !== null) worst.head = Math.max(worst.head, r.headDelta);
