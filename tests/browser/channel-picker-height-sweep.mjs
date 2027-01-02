@@ -108,23 +108,24 @@ async function showEveryRow(page) {
   await settle(page);
   await closePicker(page);
 }
-const measure = (page) => page.evaluate(() => new Promise((resolveMeasure) => {
-  requestAnimationFrame(() => requestAnimationFrame(() => {
-    const head = document.querySelector('.chart-head').getBoundingClientRect();
-    const bar = document.querySelector('.bar').getBoundingClientRect();
-    const traces = document.getElementById('traces-wrap').getBoundingClientRect();
-    const button = document.getElementById('channels-open')?.getBoundingClientRect();
-    resolveMeasure({
-      headH: head.height,
-      topH: bar.height,
-      traceH: traces.height,
-      overflow: document.documentElement.scrollWidth - innerWidth,
-      opener: window.__leadline.channelOpener?.() ?? null,
-      button: button ? { top: button.top, bottom: button.bottom, left: button.left, right: button.right } : null,
-      traces: { top: traces.top, bottom: traces.bottom },
-    });
-  }));
-}));
+const measure = (page) => page.evaluate(() => {
+  // The resize observer normally calls this on the next frame. Calling it here measures the same final layout
+  // without asking the worker to redraw hundreds of widths that only exist for the measurement.
+  window.__leadline.placeChannelOpener?.();
+  const head = document.querySelector('.chart-head').getBoundingClientRect();
+  const bar = document.querySelector('.bar').getBoundingClientRect();
+  const traces = document.getElementById('traces-wrap').getBoundingClientRect();
+  const button = document.getElementById('channels-open')?.getBoundingClientRect();
+  return {
+    headH: head.height,
+    topH: bar.height,
+    traceH: traces.height,
+    overflow: document.documentElement.scrollWidth - innerWidth,
+    opener: window.__leadline.channelOpener?.() ?? null,
+    button: button ? { top: button.top, bottom: button.bottom, left: button.left, right: button.right } : null,
+    traces: { top: traces.top, bottom: traces.bottom },
+  };
+});
 
 const scenariosFull = [
   { id: 'sleep', kind: 'sample', name: 'sleep' },
@@ -164,6 +165,7 @@ async function runSweep(browser, baseUrl, headUrl) {
           await page.setViewportSize({ width: 1440, height: 800 });
           await page.selectOption('#sensitivity', sensitivity ? '10' : '');
           await page.evaluate((n) => { document.documentElement.style.fontSize = `${16 * n}px`; }, scale);
+          await page.evaluate(() => window.__leadline.layout?.());
           await settle(page);
         }
         const baseByWidth = new Map();
