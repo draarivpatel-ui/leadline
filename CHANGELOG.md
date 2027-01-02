@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- In EDF+ and BDF+ files, signals claiming more than 2 million samples a second are marked unreadable with a warning instead of hiding the other signals and annotations. Spectrogram and power setup no longer reserve window or FFT memory before a complete segment exists.
+- Signals of EDF+ and BDF+ files that claim more than 2 million samples a second are now left out, with a warning. If no signal is left, the file is not opened and the page says why. The spectrogram no longer reserves working memory for a stretch it cannot analyse.
 
 ## 0.1.16
 

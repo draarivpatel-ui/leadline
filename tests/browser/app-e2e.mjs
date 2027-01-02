@@ -606,10 +606,11 @@ try {
   check('an annotation-only file alone asks for its recording', true);
   const onlyWords = 'It holds only annotations (for example a hypnogram). Open it together with its recording by selecting both files.';
   check('the annotation-only refusal uses the words a reader can act on', await lone.evaluate((w) => document.getElementById('start-error').textContent.includes(w), onlyWords));
+  const markedReason = 'The record duration in the header is probably wrong, so no signal is left to open.';
   await lone.setInputFiles('#file-input', { name: 'marked-rate.edf', mimeType: 'application/octet-stream', buffer: highRateMarked() });
-  await lone.waitForFunction((w) => document.getElementById('start-error').textContent.includes(w), onlyWords, { timeout: 20000 });
+  await lone.waitForFunction((w) => document.getElementById('start-error').textContent.includes(w), markedReason, { timeout: 20000 });
   const markedState = await lone.evaluate(() => ({ info: window.__leadline.state.info, channels: window.__leadline.state.channels.length }));
-  check('a file whose signals are all marked gets the same annotation-only words', markedState.info === null && markedState.channels === 0 && lone.errors.length === 0, JSON.stringify(markedState));
+  check('a file whose signals are all marked says why nothing opens', markedState.info === null && markedState.channels === 0 && lone.errors.length === 0, JSON.stringify(markedState));
   await lone.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await lone.waitForFunction(() => /256-byte/.test(document.getElementById('start-error').textContent), null, { timeout: 20000 });
   await lone.screenshot({ path: join(out, 'desktop-start-error.png') });
@@ -617,6 +618,29 @@ try {
   // The same file opened while its recording is shown is added to it.
   await lone.click('.start-samples [data-sample="motor"]');
   await ready(lone);
+  const beforeMarked = await lone.evaluate(() => ({
+    annotations: window.__leadline.state.annotations.length,
+    fileName: window.__leadline.state.info.fileName,
+    duration: window.__leadline.state.info.duration,
+    channels: window.__leadline.state.channels.length,
+  }));
+  await lone.setInputFiles('#file-input', { name: 'marked-rate.edf', mimeType: 'application/octet-stream', buffer: highRateMarked() });
+  await lone.waitForFunction((w) => document.getElementById('busy').textContent.includes(w), markedReason, { timeout: 20000 });
+  const afterMarked = await lone.evaluate(() => ({
+    state: {
+      annotations: window.__leadline.state.annotations.length,
+      fileName: window.__leadline.state.info.fileName,
+      duration: window.__leadline.state.info.duration,
+      channels: window.__leadline.state.channels.length,
+    },
+    busyHidden: document.getElementById('busy').hidden,
+    busyText: document.getElementById('busy').textContent,
+  }));
+  check(
+    'a marked file opened over a recording adds nothing and says why',
+    JSON.stringify(afterMarked.state) === JSON.stringify(beforeMarked) && !afterMarked.busyHidden && afterMarked.busyText.includes(markedReason) && !afterMarked.busyText.includes('Added the annotations'),
+    JSON.stringify(afterMarked),
+  );
   const n0 = await lone.evaluate(() => window.__leadline.state.annotations.length);
   await lone.setInputFiles('#file-input', 'public/samples/SC4001EC-Hypnogram.edf');
   await lone.waitForFunction((n) => window.__leadline.state.annotations.length > n, n0, { timeout: 20000 });

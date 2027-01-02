@@ -190,8 +190,24 @@ function formatClaimedRate(rate: number): string {
   return String(rate);
 }
 
-function highRateWarning(s: SignalHeader): string {
-  return `Signal ${s.index + 1} (${s.label || 'no label'}) claims ${formatClaimedRate(s.sampleRate)} samples a second. This viewer reads at most ${MAX_SAMPLE_RATE} samples a second, so the record duration in the header is probably wrong. It is left out. Export the file again from the recording software.`;
+function highRateList(tooFast: SignalHeader[]): string {
+  const details = tooFast.map((s) => `${s.index + 1} (${s.label || 'no label'}, ${formatClaimedRate(s.sampleRate)} samples a second)`);
+  const rest = details.length - 3;
+  return `${details.slice(0, 3).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`;
+}
+
+function highRateWarning(tooFast: SignalHeader[]): string {
+  const claim = tooFast.length === 1
+    ? `Signal ${tooFast[0].index + 1} (${tooFast[0].label || 'no label'}) claims ${formatClaimedRate(tooFast[0].sampleRate)} samples a second and is left out.`
+    : `These signals claim faster rates and are left out: ${highRateList(tooFast)}.`;
+  return `In EDF+ and BDF+ files this viewer reads at most ${MAX_SAMPLE_RATE} samples a second. ${claim} The record duration in the header is probably wrong, so the times and frequencies of the remaining signals can be wrong too. Export the file again from the recording software.`;
+}
+
+function highRateError(tooFast: SignalHeader[]): string {
+  const claim = tooFast.length === 1
+    ? `Signal ${tooFast[0].index + 1} (${tooFast[0].label || 'no label'}) claims ${formatClaimedRate(tooFast[0].sampleRate)} samples a second.`
+    : `These signals claim faster rates: ${highRateList(tooFast)}.`;
+  return `In EDF+ and BDF+ files this viewer reads at most ${MAX_SAMPLE_RATE} samples a second. ${claim} The record duration in the header is probably wrong, so no signal is left to open. Export the file again from the recording software.`;
 }
 
 /** Reads and validates the header. Throws EdfError on anything that would make the data unreadable. */
@@ -346,16 +362,17 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   if (unrepresentable.length > 0) warnings.push(`The calibration of these channels is outside the range or precision of the 32 bit values used for display: ${unrepresentable.join(', ')}.`);
 
   const ordinary = signals.filter(isOrdinary);
+  let rateLimited: SignalHeader[] = [];
   // Only a plus file can have recording gaps in which a false nominal rate becomes a huge empty grid. Marking the
   // signal keeps the other signals and the annotations readable; plain EDF and BDF have no such gaps.
   if (isPlus) {
-    const tooFast = ordinary.filter((s) => s.sampleRate > MAX_SAMPLE_RATE);
-    for (const s of tooFast) {
-      s.unusable = true;
-      warnings.push(highRateWarning(s));
-    }
-    if (tooFast.length > 0 && !signals.some(isOrdinary) && !signals.some((s) => s.isAnnotation)) {
-      throw new EdfError('BAD_SIGNAL', highRateWarning(tooFast[0]));
+    rateLimited = ordinary.filter((s) => s.sampleRate > MAX_SAMPLE_RATE);
+    for (const s of rateLimited) s.unusable = true;
+    if (rateLimited.length > 0) {
+      warnings.push(highRateWarning(rateLimited));
+      if (!signals.some(isOrdinary) && !signals.some((s) => s.isAnnotation)) {
+        throw new EdfError('BAD_SIGNAL', highRateError(rateLimited));
+      }
     }
   }
   // EDF+ 2.1.2: a discontinuous file whose ordinary signals hold one sample per record gives its records no duration.
@@ -379,6 +396,7 @@ export async function parseHeader(source: ByteSource, options: ParseOptions = {}
   }
 
   if (options.requireSignals && !hasOrdinary) {
+    if (rateLimited.length > 0) throw new EdfError('BAD_SIGNAL', highRateError(rateLimited));
     throw new EdfError('ANNOTATIONS_ONLY', 'The file holds only annotations (for example a hypnogram), no signals.');
   }
 

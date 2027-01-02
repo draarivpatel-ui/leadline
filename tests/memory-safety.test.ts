@@ -37,7 +37,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const highRateWarning = 'Signal 1 (EEG Cz) claims 2000000000 samples a second. This viewer reads at most 2000000 samples a second, so the record duration in the header is probably wrong. It is left out. Export the file again from the recording software.';
+const rateCapWords = 'In EDF+ and BDF+ files this viewer reads at most 2000000 samples a second.';
+const highRateWarning = `${rateCapWords} Signal 1 (EEG Cz) claims 2000000000 samples a second and is left out. The record duration in the header is probably wrong, so the times and frequencies of the remaining signals can be wrong too. Export the file again from the recording software.`;
+const highRateError = `${rateCapWords} Signal 1 (EEG Cz) claims 2000000000 samples a second. The record duration in the header is probably wrong, so no signal is left to open. Export the file again from the recording software.`;
 
 function highRatePlusSource(bdf: boolean, withText = true) {
   return synthSource({
@@ -73,7 +75,7 @@ describe('tiny files with extreme nominal rates', () => {
     expect(engine.info().signals).toEqual([]);
     expect(engine.info().annotationCount).toBe(1);
     expect(engine.info().warnings).toEqual([highRateWarning]);
-    await expect(Engine.open(highRatePlusSource(bdf), 'marked.edf', { requireSignals: true })).rejects.toMatchObject({ code: 'ANNOTATIONS_ONLY' });
+    await expect(Engine.open(highRatePlusSource(bdf), 'marked.edf', { requireSignals: true })).rejects.toMatchObject({ code: 'BAD_SIGNAL', message: highRateError });
   });
 
   it.each(['EDF', 'BDF'] as const)('plain %s keeps a very fast signal, as on the base', async (format) => {
@@ -102,13 +104,42 @@ describe('tiny files with extreme nominal rates', () => {
       (e) => e,
     );
     expect(failure).toMatchObject({ name: 'EdfError', code: 'BAD_SIGNAL' });
-    expect((failure as Error).message).toBe(highRateWarning);
+    expect((failure as Error).message).toBe(highRateError);
   });
 
   it('imports the annotations of a file whose signal is marked', async () => {
     const host = await Engine.open(synthSource({ signals: [eegSignal(4, [[0, 1, 2, 3]])], recordCount: 1, records: 1 }));
     await expect(host.addAnnotationFile(highRatePlusSource(false), 'scoring')).resolves.toEqual({ added: 1, offset: 0 });
     expect(host.annotations().map((a) => [a.onset, a.text, a.source])).toEqual([[0.2, 'x', 'scoring']]);
+  });
+
+  it('prints a rate just above the limit without rounding it onto the limit', async () => {
+    const rec = await EdfRecording.open(synthSource({
+      reserved: 'EDF+C',
+      recordDuration: '0.7',
+      signals: [eegSignal(1_400_000, [[]]), annotationSignal(['+0.2\x14\x14x\x14\x00'])],
+      recordCount: 1,
+      records: 1,
+    }));
+    expect(rec.header.signals[0].sampleRate).toBe(2000000.0000000002);
+    expect(rec.header.signals[0].unusable).toBe(true);
+    expect(rec.warnings).toHaveLength(1);
+    expect(rec.warnings[0]).toContain('claims 2000000.0000000002 samples a second');
+    expect(rec.warnings[0]).not.toContain('claims 2000000 samples a second');
+  });
+
+  it('writes one shortened warning when many signals are marked', async () => {
+    const marked = [1, 2, 3, 4].map((n) => ({ ...eegSignal(1, [[0]]), label: `EEG Fast ${n}` }));
+    const rec = await EdfRecording.open(synthSource({
+      reserved: 'EDF+C',
+      recordDuration: '5E-10',
+      signals: [...marked, annotationSignal(['+0.2\x14\x14x\x14\x00'])],
+      recordCount: 1,
+      records: 1,
+    }));
+    expect(rec.warnings).toHaveLength(1);
+    expect(rec.warnings[0]).toContain('These signals claim faster rates and are left out: 1 (EEG Fast 1, 2000000000 samples a second), 2 (EEG Fast 2, 2000000000 samples a second), 3 (EEG Fast 3, 2000000000 samples a second), and 1 more.');
+    expect(rec.warnings[0]).not.toContain('EEG Fast 4');
   });
 
   it('reads a good signal unchanged beside a marked one', async () => {
@@ -124,7 +155,7 @@ describe('tiny files with extreme nominal rates', () => {
     }));
     expect(together.header.signals[0].unusable).toBe(true);
     expect(together.signals.map((s) => s.index)).toEqual([1]);
-    expect(together.warnings.some((w) => w.includes('Signal 1 (EEG Fast) claims 2001000 samples a second'))).toBe(true);
+    expect(together.warnings).toEqual([`${rateCapWords} Signal 1 (EEG Fast) claims 2001000 samples a second and is left out. The record duration in the header is probably wrong, so the times and frequencies of the remaining signals can be wrong too. Export the file again from the recording software.`]);
 
     const alone = await EdfRecording.open(synthSource({
       reserved: 'EDF+C',
