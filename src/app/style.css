@@ -382,6 +382,10 @@ input {
   max-width: 4.5rem;
 }
 
+.chart-head.channels-tight-select .clock {
+  min-width: 5.5rem;
+}
+
 .chart-head .field-inline select {
   width: auto;
   max-width: 12rem;
