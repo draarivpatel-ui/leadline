@@ -30,10 +30,19 @@ export function hann(n: number): Float64Array {
   return w;
 }
 
+function checkedOptions(o: SpectrogramOptions): { step: number; nfft: number } {
+  const { nperseg, noverlap } = o;
+  if (!(nperseg >= 2) || noverlap < 0 || noverlap >= nperseg) throw new RangeError('Need nperseg >= 2 and 0 <= noverlap < nperseg.');
+  const nfft = o.nfft ?? nextPowerOfTwo(nperseg);
+  if (!isPowerOfTwo(nfft) || nfft < nperseg) throw new RangeError('nfft must be a power of two and at least nperseg.');
+  return { step: nperseg - noverlap, nfft };
+}
+
 export function spectrogram(x: ArrayLike<number>, o: SpectrogramOptions): SpectrogramResult {
-  const { step, freqs, density } = segments(o);
-  const nfreq = freqs.length;
+  const { step } = checkedOptions(o);
   const count = x.length < o.nperseg ? 0 : Math.floor((x.length - o.noverlap) / step);
+  const { freqs, density } = segments(o);
+  const nfreq = freqs.length;
   const psd = new Float64Array(count * nfreq);
   const times = new Float64Array(count);
   for (let s = 0; s < count; s++) {
@@ -45,21 +54,23 @@ export function spectrogram(x: ArrayLike<number>, o: SpectrogramOptions): Spectr
 
 /** What one segment needs, set up once. `density` fills `out` with the density of the segment that starts at x[off]. */
 export function segments(o: SpectrogramOptions) {
-  const { fs, nperseg, noverlap } = o;
-  if (!(nperseg >= 2) || noverlap < 0 || noverlap >= nperseg) throw new RangeError('Need nperseg >= 2 and 0 <= noverlap < nperseg.');
-  const nfft = o.nfft ?? nextPowerOfTwo(nperseg);
-  if (!isPowerOfTwo(nfft) || nfft < nperseg) throw new RangeError('nfft must be a power of two and at least nperseg.');
-  const step = nperseg - noverlap;
-  const w = hann(nperseg);
-  let wss = 0;
-  for (let i = 0; i < nperseg; i++) wss += w[i] * w[i];
-  const scale = 1 / (fs * wss);
-  const all = Float64Array.from({ length: nfft / 2 + 1 }, (_, k) => (k * fs) / nfft);
+  const { fs, nperseg } = o;
+  const { step, nfft } = checkedOptions(o);
   const fmax = o.fmax ?? fs;
-  const freqs = all.slice(0, all.findLastIndex((f) => f <= fmax + 1e-9) + 1);
-  const nfreq = freqs.length;
-  const re = new Float64Array(nfft);
-  const im = new Float64Array(nfft);
+  let nfreq = 0;
+  for (let k = 0; k <= nfft / 2 && (k * fs) / nfft <= fmax + 1e-9; k++) nfreq = k + 1;
+  const freqs = new Float64Array(nfreq);
+  for (let k = 0; k < nfreq; k++) freqs[k] = (k * fs) / nfft;
+  let prepared: { w: Float64Array; re: Float64Array; im: Float64Array; scale: number } | undefined;
+  const prepare = () => {
+    if (!prepared) {
+      const w = hann(nperseg);
+      let wss = 0;
+      for (let i = 0; i < nperseg; i++) wss += w[i] * w[i];
+      prepared = { w, re: new Float64Array(nfft), im: new Float64Array(nfft), scale: 1 / (fs * wss) };
+    }
+    return prepared;
+  };
   const density = (x: ArrayLike<number>, off: number, out: Float64Array) => {
     let mean = 0;
     let bad = false;
@@ -72,6 +83,7 @@ export function segments(o: SpectrogramOptions) {
       out.fill(Number.NaN);
       return;
     }
+    const { w, re, im, scale } = prepare();
     mean /= nperseg;
     re.fill(0);
     im.fill(0);

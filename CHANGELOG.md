@@ -8,6 +8,7 @@
 - Each montage remembers its own choice. Opening another file shows every row again.
 - The Channels button is smaller where room is tight, and at some widths it is under Display settings. At ordinary text size this happens with nothing chosen only at 330 to 350 px, and with a sensitivity or paper speed chosen at several widths from 810 to 1100 px. While rows are hidden there, the closed settings button carries the short count.
 - The saved Average reference fact names the bad channels left out of the average, even when their rows are hidden.
+- Signals of EDF+ and BDF+ files that claim more than 2 million samples a second are now left out, with a warning. If no signal is left, the file is not opened and the page says why. The spectrogram no longer reserves working memory for a stretch it cannot analyse.
 
 ## 0.1.16
 
