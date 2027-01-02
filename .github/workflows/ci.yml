@@ -45,3 +45,7 @@ jobs:
         run: node tests/browser/channel-e2e.mjs
       - name: Scroll anchor checks on the built app
         run: node tests/browser/scroll-anchor-e2e.mjs chromium
+      - name: Install WebKit for channel picker checks
+        run: npx playwright-core install --with-deps webkit
+      - name: Channel picker checks on the built app
+        run: node tests/browser/channel-picker-e2e.mjs
