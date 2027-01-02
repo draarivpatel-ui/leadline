@@ -727,14 +727,14 @@ function isChannelHidden(index: number): boolean {
 }
 
 let visibleChannelRows: number[] = [];
-function refreshVisibleChannels() {
+function refreshVisibleChannels(renderOpen = true) {
   const hidden = hiddenChannelKeys();
   visibleChannelRows = S.channels.flatMap((_c, i) => {
     const key = channelVisibilityKeyAt(i);
     return key && hidden.has(key) ? [] : [i];
   });
   updateChannelCounts();
-  if ($<HTMLDialogElement>('channels-dialog').open) renderChannelChoices();
+  if (renderOpen && $<HTMLDialogElement>('channels-dialog').open) renderChannelChoices();
 }
 
 function channelPosition(index: number): number {
@@ -997,7 +997,7 @@ function setChannelShown(index: number, shownNow: boolean) {
   beginVisibilityAnchoring();
   if (shownNow) hidden.delete(key);
   else hidden.add(key);
-  refreshVisibleChannels();
+  refreshVisibleChannels(false);
   layout();
   const c = S.channels[index];
   announceRowChange(`${shown(c.label) || `signal ${index + 1}`} ${shownNow ? 'shown' : 'hidden'}.`);
@@ -2193,8 +2193,8 @@ function figureFacts() {
   const badRows = drawnBadCount();
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${badRowList()}` });
   const averageRows = averageReferenceRows();
-  if (currentBadCount() && averageRows) {
-    const badAverage = averageBadRowList();
+  const badAverage = averageBadRowList();
+  if (badAverage.count && averageRows) {
     const value = averageRows.good === 0
       ? 'not used; every channel is bad, traces as recorded'
       : `${averageRows.good} good ${averageRows.good === 1 ? 'channel' : 'channels'}; ${badAverage.count === 1 ? 'bad channel' : 'bad channels'} left out: ${badAverage.list}`;

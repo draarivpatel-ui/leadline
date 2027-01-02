@@ -385,9 +385,13 @@ async function runChromium() {
     const switchMontage = async (value, rows) => {
       const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
       await page.selectOption('#montage', value);
+      const wanted = JSON.stringify([generation, rows, value]);
       await page.waitForFunction(
-        ([g, n, v]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n && (v === 'average' ? window.__leadline.state.win.channels[0].label.endsWith('-Avg') : window.__leadline.state.win.channels[0].label === 'Fp1'),
-        [generation, rows, value],
+        (packed) => {
+          const [g, n, v] = JSON.parse(packed);
+          return window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n && (v === 'average' ? window.__leadline.state.win.channels[0].label.endsWith('-Avg') : window.__leadline.state.win.channels[0].label === 'Fp1');
+        },
+        wanted,
         { timeout: 60000 },
       );
       await settle(page);
