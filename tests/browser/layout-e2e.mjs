@@ -698,7 +698,7 @@ try {
     const back = await measureRows();
     check(
       '1366 px four rows at 150 percent text follow the field when the scale line wraps',
-      short.rows === 4 && back.rows === 4 && back.scaleLines > 1.4 && short.rowH === short.floor && back.rowH === back.floor && short.scrollExtra <= 0.5 && back.scrollExtra <= 0.5,
+      short.rows === 4 && back.rows === 4 && back.scaleLines > 1.4 && short.scaleLines < 1.4 && short.rowH === short.floor && back.rowH === back.floor && short.scrollExtra <= 0.5 && back.scrollExtra <= 0.5,
       JSON.stringify({ short, back }),
     );
     await rowContext.close();

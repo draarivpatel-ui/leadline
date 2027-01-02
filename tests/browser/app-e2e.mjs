@@ -661,6 +661,28 @@ try {
   } finally {
     await togetherPage.close();
   }
+  const firstPage = await newPage({ width: 1024, height: 700 });
+  try {
+    await firstPage.evaluate(() => {
+      const { eeg } = window.__leadline;
+      const read = eeg.readWindow.bind(eeg);
+      window.windowReads = 0;
+      eeg.readWindow = (request) => {
+        window.windowReads++;
+        return read(request);
+      };
+    });
+    await firstPage.setInputFiles('#file-input', { name: 'good.edf', mimeType: 'application/octet-stream', buffer: goodBytes });
+    await firstPage.waitForFunction(() => window.__leadline.state.info?.fileName === 'good.edf' && window.__leadline.ready, null, { timeout: 20000 });
+    const windowReads = await firstPage.evaluate(async () => {
+      for (let i = 0; i < 4; i++) await new Promise((ok) => requestAnimationFrame(ok));
+      await window.__leadline.whenIdle();
+      return window.windowReads;
+    });
+    check('the first file opened reads its first window once', windowReads === 1, `${windowReads} reads`);
+  } finally {
+    await firstPage.close();
+  }
   await lone.setInputFiles('#file-input', { name: 'broken.edf', mimeType: 'application/octet-stream', buffer: Buffer.alloc(120) });
   await lone.waitForFunction(() => /256-byte/.test(document.getElementById('start-error').textContent), null, { timeout: 20000 });
   await lone.screenshot({ path: join(out, 'desktop-start-error.png') });
