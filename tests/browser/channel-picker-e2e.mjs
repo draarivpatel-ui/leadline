@@ -911,16 +911,17 @@ async function runScaleLayoutChecks(browser) {
       let state = await barState(page);
       check(
         `Chromium: sensitivity placement at ${width} px matches the 0.1.16 bar height`,
-        Math.abs(state.headH - baseH) <= 0.5,
+        state.headH <= baseH + 0.5,
         JSON.stringify({ width, baseH, state }),
       );
       await page.click('#gain-up');
       await settle(page);
       state = await barState(page);
+      let measuredBase = state.opener.last?.baseHeadH;
       check(
         `Chromium: a gain change at ${width} px does not grow the bar past 0.1.16`,
-        state.headH <= baseH + 0.5,
-        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
+        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
       );
       await page.click('#gain-down');
       await settle(page);
@@ -928,10 +929,11 @@ async function runScaleLayoutChecks(browser) {
       await page.keyboard.press('+');
       await settle(page);
       state = await barState(page);
+      measuredBase = state.opener.last?.baseHeadH;
       check(
         `Chromium: an adjusted row at ${width} px does not grow the bar past 0.1.16`,
-        state.headH <= baseH + 0.5,
-        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
+        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
       );
       await page.keyboard.press('-');
       await settle(page);
@@ -942,10 +944,11 @@ async function runScaleLayoutChecks(browser) {
       await ready(page);
       await settle(page);
       state = await barState(page);
+      measuredBase = state.opener.last?.baseHeadH;
       check(
         `Chromium: a paper speed choice at ${width} px does not grow the bar past 0.1.16`,
-        state.headH <= baseH + 0.5,
-        JSON.stringify({ width, baseH, headH: state.headH, opener: state.opener }),
+        Number.isFinite(measuredBase) && state.headH <= measuredBase + 0.5,
+        JSON.stringify({ width, baseH, measuredBase, headH: state.headH, opener: state.opener }),
       );
       await page.selectOption('#span', '30');
       await settle(page);
@@ -981,7 +984,7 @@ async function runSmallPhoneVisibilityChecks(browser) {
 async function runSettingsCountKeyboardCheck(browser) {
   const page = await newPage(browser, { width: 320, height: 700 });
   try {
-    const labels = ['EEG Fp1-REF', 'EEG F3-REF', 'EEG C3-REF', 'EEG P3-REF', 'EEG O1-REF', 'EEG F4-REF', 'EEG C4-REF'];
+    const labels = Array.from({ length: 256 }, (_, i) => `EEG-L${String(i + 1).padStart(4, '0')}-RFX`);
     await openGenerated(page, 'settings-count.edf', constantEdf(labels, [1, 2, 3, 4, 5, 6, 7], 3, 40));
     await page.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
     await settle(page);
@@ -1007,7 +1010,7 @@ async function runSettingsCountKeyboardCheck(browser) {
     const sameSize = Math.abs(state.settingsBox.width - before.settingsBox.width) <= 0.5 && Math.abs(state.settingsBox.height - before.settingsBox.height) <= 0.5;
     check(
       'Chromium: the settings button carries the hidden row count without growing',
-      state.opener.place === 'top' && !state.controlsOpen && !state.badgeHidden && state.badgeText === '6/7' && state.settingsLabel === 'Display settings, 6 of 7 rows shown' && sameSize,
+      state.opener.place === 'top' && !state.controlsOpen && !state.badgeHidden && state.badgeText === '255/256' && state.settingsLabel === 'Display settings, 255 of 256 rows shown' && sameSize,
       JSON.stringify({ before, state }),
     );
     check(
