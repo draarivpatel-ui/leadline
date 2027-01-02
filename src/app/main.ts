@@ -463,8 +463,13 @@ async function applyMontage() {
     await eeg.setSettings({ montage: id, averageExcludedSignals: averageExcludedSignals() });
     S.channels = await eeg.channels();
   } catch (e) {
-    // The rows on screen are still the old montage. Never leave the select claiming the new one.
+    // The rows on screen are still the old montage. Never leave the select or the worker claiming the new one.
     select.value = appliedMontageId;
+    try {
+      await eeg.setSettings({ montage: appliedMontageId, averageExcludedSignals: averageExcludedSignals() });
+    } catch {
+      // The first error is the one the reader can act on.
+    }
     showToast((e as Error).message);
     return;
   }
@@ -729,6 +734,30 @@ function rowElementForChannel(index: number): HTMLElement | null {
   return channelRowElements().find((row) => rowIndex(row) === index) ?? null;
 }
 
+const channelOpenMeasure = document.createElement('canvas');
+
+/** Keep the opener as wide as its longest count so hiding rows never rearranges the bar. */
+function fitChannelOpenWidth() {
+  const button = $<HTMLButtonElement>('channels-open');
+  const total = S.channels.length;
+  if (!S.info || !total) {
+    button.style.minWidth = '';
+    return;
+  }
+  const ctx = channelOpenMeasure.getContext('2d');
+  if (!ctx) return;
+  const style = getComputedStyle(button);
+  ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+  const textWidth = Math.max(ctx.measureText('Channels').width, ctx.measureText(`0 of ${total} shown`).width);
+  const width = Math.ceil(
+    textWidth +
+    (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
+    (Number.parseFloat(style.borderLeftWidth) || 0) + (Number.parseFloat(style.borderRightWidth) || 0) + 1,
+  );
+  const next = `${width}px`;
+  if (button.style.minWidth !== next) button.style.minWidth = next;
+}
+
 function updateChannelCounts() {
   const total = S.channels.length;
   const shown = visibleChannelRows.length;
@@ -738,6 +767,7 @@ function updateChannelCounts() {
   button.disabled = !S.info;
   count.textContent = hidden ? `${shown} of ${total} shown` : 'Channels';
   button.setAttribute('aria-label', hidden ? `Channels, ${shown} of ${total} shown` : 'Channels');
+  fitChannelOpenWidth();
   $('channels-shown').textContent = `${shown} of ${total} shown`;
   const empty = $('channels-empty');
   empty.hidden = shown !== 0;
@@ -947,7 +977,7 @@ function averageExcludedSignals(): number[] {
 }
 
 function averageReferenceRows() {
-  if ($<HTMLSelectElement>('montage').value !== 'average') return null;
+  if (currentMontageId() !== 'average') return null;
   const total = S.channels.filter((c) => c.minus === 'average').length;
   const bad = S.channels.reduce((n, c, i) => n + (c.minus === 'average' && isBadAt(i) ? 1 : 0), 0);
   return { total, bad, good: total - bad };
@@ -1139,7 +1169,7 @@ function setChannelBad(index: number, bad: boolean) {
     announceRowChange(message);
     showToast(message);
   }
-  if ($<HTMLSelectElement>('montage').value === 'average') {
+  if (currentMontageId() === 'average') {
     void applyAverageReferenceMarks();
     const notice = averageReferenceNotice();
     if (notice) showToast(notice);
@@ -1274,6 +1304,7 @@ function updateScaleLine() {
   lastTraceScroll = tracesWrap.scrollTop;
 }
 function layout(allowAnchor = true) {
+  fitChannelOpenWidth();
   const oldRowH = rowH;
   const oldScroll = lastTraceScroll;
   const oldVisible = lastRowViewportH || tracesWrap.clientHeight;

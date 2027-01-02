@@ -445,13 +445,18 @@ export function makeFigure(input: FigureInput): HTMLCanvasElement {
   const traceEmptyText = input.traceEmpty.textContent?.trim() ?? '';
   if (!input.traceEmpty.hidden && traceEmptyText) {
     const s = getComputedStyle(input.traceEmpty);
-    ctx.font = fontOf(input.traceEmpty);
     ctx.fillStyle = s.color;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const lines = wrapText(ctx, traceEmptyText, Math.max(0, traceW - 24), true).slice(0, 4);
-    const size = Number.parseFloat(s.fontSize) || 13;
-    const lineHeight = Number.parseFloat(s.lineHeight) || size * 1.35;
+    let size = Number.parseFloat(s.fontSize) || 13;
+    let lines: string[] = [];
+    let lineHeight = size * 1.35;
+    for (; size >= 9; size -= 0.5) {
+      ctx.font = `${s.fontStyle} ${s.fontWeight} ${size}px ${s.fontFamily}`;
+      lines = wrapText(ctx, traceEmptyText, Math.max(0, traceW - 24), true);
+      lineHeight = size * 1.35;
+      if (lines.length * lineHeight <= Math.max(24, traceH - 12)) break;
+    }
     const firstY = traceH / 2 - ((lines.length - 1) * lineHeight) / 2;
     lines.forEach((line, i) => ctx.fillText(ellipsize(ctx, line, Math.max(0, traceW - 24)), labelsW + traceW / 2, firstY + i * lineHeight));
   }
