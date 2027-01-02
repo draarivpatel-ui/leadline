@@ -383,7 +383,8 @@ input {
 }
 
 .chart-head.channels-tight-select .clock {
-  min-width: 5.5rem;
+  min-width: 0;
+  flex: none;
 }
 
 .chart-head .field-inline select {
@@ -623,6 +624,23 @@ input {
 
 .bar-settings-toggle {
   display: none;
+  position: relative;
+}
+
+.settings-channel-count {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  min-width: 18px;
+  padding: 1px 2px;
+  border: 1px solid var(--land-rule);
+  border-radius: 8px;
+  background: var(--water);
+  color: var(--ink);
+  font: 600 9px / 1.1 var(--face-ui);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  pointer-events: none;
 }
 
 body:not(.has-file) .controls,

@@ -839,6 +839,7 @@ function placeChannelOpener() {
   const bar = document.querySelector<HTMLElement>('.bar');
   const button = $<HTMLButtonElement>('channels-open');
   if (!head || !bar || !head.clientWidth || typeof head.insertBefore !== 'function') return;
+  const hadFocus = document.activeElement === button;
   const pageOverflow = () => Math.max(document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0) - window.innerWidth;
   head.classList.remove('channels-tight-select');
   button.style.display = 'none';
@@ -887,6 +888,7 @@ function placeChannelOpener() {
   const finalChoice = choice ?? choices[0]!;
   head.classList.toggle('channels-tight-select', finalChoice.place === 'bottom' && finalChoice.tight);
   setChannelOpenerState(finalChoice.place, finalChoice.mode);
+  if (hadFocus) button.focus({ preventScroll: true });
   channelOpenerLast = {
     baseHeadH,
     baseBarH,
@@ -901,6 +903,18 @@ function placeChannelOpener() {
     tight: finalChoice.tight,
     fits: channelOpenerFits,
   };
+}
+
+function updateSettingsChannelCount() {
+  const total = S.channels.length;
+  const shown = visibleChannelRows.length;
+  const hidden = total - shown;
+  const toggle = $<HTMLButtonElement>('settings-toggle');
+  const badge = $('settings-channel-count');
+  const carry = !!S.info && hidden > 0 && channelOpenerPlace === 'top' && !$('controls').classList.contains('open');
+  badge.hidden = !carry;
+  badge.textContent = carry ? `${shown}/${total}` : '';
+  toggle.setAttribute('aria-label', carry ? `Display settings, ${shown} of ${total} rows shown` : 'Display settings');
 }
 
 function updateChannelCounts() {
@@ -922,6 +936,7 @@ function updateChannelCounts() {
   const channelWord = total === 1 ? 'channel' : 'channels';
   const verb = total === 1 ? 'is' : 'are';
   empty.textContent = shown === 0 && total ? `0 of ${total} ${channelWord} ${verb} shown. Choose Channels to show rows.` : 'No channels are shown. Choose Channels to show rows.';
+  updateSettingsChannelCount();
   updateChannelActionButtons();
 }
 
@@ -1451,6 +1466,7 @@ function scaleLineText() {
   return sensitivityText ? `${sensitivityText} · ${time}` : time;
 }
 
+let scaleLayoutKey: string | null = null;
 function updateScaleLine() {
   refreshWindowFact();
   const active = !!(S.sensitivity || S.speed);
@@ -1458,6 +1474,11 @@ function updateScaleLine() {
   const el = $('scale-line');
   const text = active ? scaleLineText() : '';
   if (el.textContent !== text) el.textContent = text;
+  const key = `${active}\0${text}`;
+  if (key !== scaleLayoutKey) {
+    scaleLayoutKey = key;
+    placeChannelOpener();
+  }
   lastRowViewportH = tracesWrap.clientHeight;
   lastTraceScroll = tracesWrap.scrollTop;
 }
@@ -3366,6 +3387,7 @@ $('settings-toggle').addEventListener('click', () => {
   const open = !c.classList.contains('open');
   c.classList.toggle('open', open);
   $('settings-toggle').setAttribute('aria-expanded', String(open));
+  updateSettingsChannelCount();
   requestAnimationFrame(onResize);
 });
 
