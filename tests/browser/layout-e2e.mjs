@@ -690,16 +690,28 @@ try {
     });
     await rowPage.selectOption('#sensitivity', '10');
     await settle(rowPage);
-    await rowPage.selectOption('#span', '5');
-    await ready(rowPage);
-    const short = await measureRows();
-    await rowPage.selectOption('#span', '30');
-    await ready(rowPage);
-    const back = await measureRows();
+    // Fonts differ between machines, so look for a width where only the longer window name wraps the scale line.
+    let wrapped = null;
+    for (let width = 1366; width >= 1200 && !wrapped; width -= 10) {
+      await rowPage.setViewportSize({ width, height: 768 });
+      await rowPage.selectOption('#span', '5');
+      await ready(rowPage);
+      await settle(rowPage);
+      const short = await measureRows();
+      await rowPage.selectOption('#span', '30');
+      await ready(rowPage);
+      await settle(rowPage);
+      const long = await measureRows();
+      if (long.traceH === short.traceH) continue;
+      await rowPage.selectOption('#span', '5');
+      await ready(rowPage);
+      await settle(rowPage);
+      wrapped = { width, short, long, back: await measureRows() };
+    }
     check(
-      '1366 px four rows at 150 percent text follow the field when the scale line wraps',
-      short.rows === 4 && back.rows === 4 && back.scaleLines > 1.4 && short.scaleLines < 1.4 && short.rowH === short.floor && back.rowH === back.floor && short.scrollExtra <= 0.5 && back.scrollExtra <= 0.5,
-      JSON.stringify({ short, back }),
+      'four rows at 150 percent text follow the field when the scale line wraps and unfolds',
+      !!wrapped && wrapped.long.scaleLines > wrapped.short.scaleLines && [wrapped.short, wrapped.long, wrapped.back].every((m) => m.rows === 4 && m.rowH === m.floor && m.scrollExtra <= 0.5),
+      JSON.stringify(wrapped),
     );
     await rowContext.close();
   }
