@@ -319,8 +319,9 @@ current montage in order with a checkbox, a row number and the channel name. Whe
 it becomes a compact rows button. While rows are hidden that compact button shows a count such as `11/64`; its
 accessible name and title always use the full words. The spectrogram choice gives up width first, down to about
 4.5 rem with an ellipsis. If the compact button would still add a line under large text, it sits beside Montage in
-the display settings instead. In every case hiding or showing rows does not make the bottom or top bar higher or the
-trace field lower. The list is made whole and scrolls. A
+the display settings instead. While the settings are closed and rows are hidden there, the settings button carries
+the short count without growing, and its accessible name says how many rows are shown. In every case hiding or
+showing rows does not make the bottom or top bar higher or the trace field lower. The list is made whole and scrolls. A
 filter narrows the list by the printed row number or name without changing the drawing; All and None act on the
 listed rows only, and with no filter that is every row. While a filter is typed the buttons say how many listed rows
 they will show or hide. The filter is empty every time the dialog opens. The count is shown as `12 of 64 shown`
