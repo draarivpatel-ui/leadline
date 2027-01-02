@@ -130,6 +130,9 @@ const sceneState = (page) => page.evaluate(() => {
     toast: busy?.textContent.trim() ?? '',
     toastHidden: busy?.hidden ?? true,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
+    opener: window.__leadline.channelOpener?.() ?? null,
+    pendingAverage: window.__leadline.pendingAverage?.() ?? false,
+    traceBox: (() => { const r = document.getElementById('traces-wrap').getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })(),
   };
 });
 
@@ -177,6 +180,29 @@ async function closePicker(page, key = true) {
   if (key) await page.keyboard.press('Escape');
   else await page.click('#channels-close');
   await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
+  await settle(page);
+}
+
+async function switchMontage(page, value, rows) {
+  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+  await page.selectOption('#montage', value);
+  await page.waitForFunction(
+    ([g, n]) => window.__leadline.state.settingsGen > g && window.__leadline.ready && window.__leadline.state.win?.channels.length === n,
+    [generation, rows],
+    { timeout: 20000 },
+  );
+  await settle(page);
+}
+
+async function pressBadOnRow(page, index) {
+  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+  await page.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
+  await page.keyboard.press('b');
+  await page.waitForFunction(
+    (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+    generation,
+    { timeout: 20000 },
+  );
   await settle(page);
 }
 
@@ -495,6 +521,159 @@ async function runChromium() {
     check('Chromium: channel checks had no page errors', page.errors.length === 0, page.errors.join(' | '));
     await page.close();
 
+    // Enter is a real key press on the action buttons, and stays cancelled only on inputs.
+    await openGenerated(page, 'keys.edf', constantEdf());
+    await openPicker(page);
+    const firstBox = page.locator('.channel-choice input').first();
+    await firstBox.focus();
+    await page.keyboard.press('Enter');
+    await settle(page);
+    check(
+      'Chromium: Enter on a picker checkbox does not toggle it or close the dialog',
+      await firstBox.isChecked() && await page.evaluate(() => document.getElementById('channels-dialog').open),
+      JSON.stringify({ checked: await firstBox.isChecked(), open: await page.evaluate(() => document.getElementById('channels-dialog').open) }),
+    );
+    await page.keyboard.press('Space');
+    await settle(page);
+    const spaceToggled = !(await firstBox.isChecked());
+    await page.keyboard.press('Space');
+    await settle(page);
+    check(
+      'Chromium: Space on a picker checkbox still toggles it',
+      spaceToggled && await firstBox.isChecked(),
+      JSON.stringify({ afterSpace: spaceToggled, restored: await firstBox.isChecked() }),
+    );
+
+    await page.fill('#channels-filter', 'Fp1');
+    await page.focus('#channels-none');
+    await page.keyboard.press('Enter');
+    await settle(page);
+    let keysState = await sceneState(page);
+    check(
+      'Chromium: Enter on Hide 1 hides the listed row',
+      keysState.labels.join('|') === LABELS.slice(1).join('|') && keysState.dialogOpen,
+      JSON.stringify({ labels: keysState.labels, open: keysState.dialogOpen }),
+    );
+    await page.focus('#channels-all');
+    await page.keyboard.press('Enter');
+    await settle(page);
+    keysState = await sceneState(page);
+    check(
+      'Chromium: Enter on Show 1 restores the listed row',
+      keysState.labels.join('|') === LABELS.join('|') && keysState.dialogOpen,
+      JSON.stringify({ labels: keysState.labels, open: keysState.dialogOpen }),
+    );
+    await page.fill('#channels-filter', '');
+    await page.focus('#channels-none');
+    await page.keyboard.press('Enter');
+    await settle(page);
+    keysState = await sceneState(page);
+    const noneByEnter = keysState.labels.length === 0 && keysState.dialogOpen;
+    await page.focus('#channels-all');
+    await page.keyboard.press('Enter');
+    await settle(page);
+    keysState = await sceneState(page);
+    check(
+      'Chromium: Enter works on None and All',
+      noneByEnter && keysState.labels.join('|') === LABELS.join('|'),
+      JSON.stringify({ noneByEnter, labels: keysState.labels }),
+    );
+    await page.focus('#channels-close');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
+    check('Chromium: Enter works on Close', true, '');
+
+    // A bad mark made while Average is still being applied sends the exclusions again.
+    await openGenerated(page, 'average-race.edf', constantEdf(['Fp1', 'F3', 'C3'], [1, 2, 3], 5, 100));
+    await page.evaluate(() => {
+      const eeg = window.__leadline.eeg;
+      const original = eeg.setSettings.bind(eeg);
+      window.__settingsPatches = [];
+      eeg.setSettings = (patch) => {
+        window.__settingsPatches.push(structuredClone(patch));
+        const answer = original(patch);
+        if (patch.montage === 'average') return new Promise((resolve, reject) => setTimeout(() => answer.then(resolve, reject), 250));
+        return answer;
+      };
+    });
+    await page.selectOption('#montage', 'average');
+    await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+    await page.keyboard.press('b');
+    await page.waitForFunction(
+      () => window.__settingsPatches.some((patch) => !patch.montage && patch.averageExcludedSignals?.includes(1)),
+      null,
+      { timeout: 10000 },
+    );
+    await ready(page);
+    const racePatches = await page.evaluate(() => window.__settingsPatches);
+    check(
+      'Chromium: a bad mark during the Average change sends the exclusions again',
+      racePatches.some((patch) => patch.montage === 'average') && racePatches.some((patch) => !patch.montage && patch.averageExcludedSignals?.includes(1)),
+      JSON.stringify(racePatches),
+    );
+
+    // The exported Average fact names a bad row even while that row is hidden.
+    await setRows(page, [1], false);
+    const hiddenBadFacts = await page.evaluate(() => window.__leadline.makeFigure().figureFacts);
+    check(
+      'Chromium: the saved Average reference fact names a hidden bad row',
+      hiddenBadFacts.includes('Average reference') && hiddenBadFacts.includes('#2 F3'),
+      hiddenBadFacts,
+    );
+    await setRows(page, [1], true);
+
+    // Hidden picker state survives the delayed average rename, and an open picker changes only when the window does.
+    await openGenerated(page, 'average-names.edf', constantEdf(['Fp1', 'F3', 'C3'], [1, 2, 3], 5, 100));
+    await switchMontage(page, 'average', 3);
+    await pressBadOnRow(page, 1);
+    await setRows(page, [1], false);
+    await pressBadOnRow(page, 0);
+    await page.evaluate(() => {
+      const eeg = window.__leadline.eeg;
+      const original = eeg.readWindow.bind(eeg);
+      eeg.readWindow = (request) => new Promise((resolve, reject) => {
+        window.__releaseHeldWindow = () => original(request).then(resolve, reject);
+      });
+    });
+    await page.locator('#labels .row-label').nth(1).evaluate((el) => el.focus());
+    await page.keyboard.press('b');
+    await page.waitForFunction(() => window.__leadline.pendingAverage(), null, { timeout: 10000 });
+    await openPicker(page);
+    const pendingNames = await sceneState(page);
+    check(
+      'Chromium: waiting average names do not reach the open picker before their window',
+      pendingNames.pendingAverage && pendingNames.choices.map((choice) => choice.text).join('|') === '1. Fp1-Avg|2. F3-Avg|3. C3-Avg' && pendingNames.dialogCount === '2 of 3 shown' && pendingNames.choices[1] && !pendingNames.choices[1].checked,
+      JSON.stringify({ choices: pendingNames.choices, count: pendingNames.dialogCount, pending: pendingNames.pendingAverage }),
+    );
+    await page.evaluate(() => window.__releaseHeldWindow());
+    await ready(page);
+    await settle(page);
+    const renamed = await sceneState(page);
+    check(
+      'Chromium: the average rename refreshes the picker and keeps the hidden choice',
+      renamed.choices.map((choice) => choice.text).join('|') === '1. Fp1|2. F3|3. C3' && renamed.rowNames.join('|') === 'Fp1|C3' && renamed.rowIndexes.join(',') === '0,2' && renamed.dialogCount === '2 of 3 shown' && renamed.choices[1] && !renamed.choices[1].checked && !renamed.pendingAverage,
+      JSON.stringify({ choices: renamed.choices, rows: renamed.rowNames, indexes: renamed.rowIndexes, count: renamed.dialogCount }),
+    );
+    await closePicker(page);
+
+    // The opener keeps one reserved width for small and large counts, and hover never blanks its words.
+    for (const count of [1, 6, 11, 64, 256]) {
+      const labels = Array.from({ length: count }, (_, i) => `R${String(i + 1).padStart(3, '0')}`);
+      await openGenerated(page, `width-${count}.edf`, constantEdf(labels, Array.from({ length: count }, (_, i) => i), 2, 20));
+      const shownState = await sceneState(page);
+      await setRows(page, [0], false);
+      const hiddenState = await sceneState(page);
+      await page.hover('#channels-open');
+      await settle(page);
+      const hovered = await sceneState(page);
+      check(
+        `Chromium: ${count} rows reserve the widest opener count and hover keeps the words`,
+        Math.abs(hiddenState.opener.width - shownState.opener.width) <= 0.5 && hovered.opener.text === hiddenState.opener.text && hovered.opener.title === `Channels, ${count - 1} of ${count} shown` && hovered.buttonLabel === `Channels, ${count - 1} of ${count} shown`,
+        JSON.stringify({ count, shown: shownState.opener, hidden: hiddenState.opener, hovered: hovered.opener, label: hovered.buttonLabel }),
+      );
+      await setRows(page, [0], true);
+    }
+
     // Scroll anchoring is by signal when picker rows leave or return.
     const anchorPage = await newPage(browser, { width: 1181, height: 800 });
     const anchorLabels = Array.from({ length: 64 }, (_, i) => `X${String(i + 1).padStart(3, '0')}`);
@@ -581,6 +760,50 @@ async function runChromium() {
     );
     await countsPage.close();
 
+    // A hidden bad row leaves the drawn-row bad count, and the dialog head wraps instead of sideways scrolling.
+    const badCountPage = await newPage(browser, { width: 1181, height: 800 });
+    await openGenerated(badCountPage, 'bad-count.edf', constantEdf());
+    await pressBadOnRow(badCountPage, 1);
+    await setRows(badCountPage, [1], false);
+    let badFacts = await badCountPage.evaluate(() => window.__leadline.makeFigure().figureFacts);
+    const hiddenBadQuiet = !badFacts.includes('Bad channels');
+    await setRows(badCountPage, [1], true);
+    badFacts = await badCountPage.evaluate(() => window.__leadline.makeFigure().figureFacts);
+    check(
+      'Chromium: the saved bad count follows drawn rows when a bad row is hidden',
+      hiddenBadQuiet && badFacts.includes('Bad channels 1 marked: #2 F3'),
+      JSON.stringify({ hiddenBadQuiet, facts: badFacts }),
+    );
+    await badCountPage.close();
+
+    const wrapLabels = Array.from({ length: 64 }, (_, i) => `Long${String(i + 1).padStart(2, '0')}`);
+    const wrapPage = await newPage(browser, { width: 320, height: 700 });
+    await openGenerated(wrapPage, 'wrap.edf', constantEdf(wrapLabels, Array.from({ length: 64 }, (_, i) => i), 2, 20));
+    await wrapPage.evaluate(() => { document.documentElement.style.fontSize = '32px'; });
+    await settle(wrapPage);
+    await openPicker(wrapPage);
+    const headWrap = await wrapPage.evaluate(() => {
+      const dialog = document.getElementById('channels-dialog');
+      const head = document.querySelector('.channels-head');
+      const title = document.getElementById('channels-title').getBoundingClientRect();
+      const count = document.getElementById('channels-shown').getBoundingClientRect();
+      return {
+        headScroll: head.scrollWidth,
+        headClient: head.clientWidth,
+        wrapped: count.top > title.top + 1,
+        dialogScroll: dialog.scrollWidth,
+        dialogClient: dialog.clientWidth,
+        pageOverflow: document.documentElement.scrollWidth - innerWidth,
+      };
+    });
+    check(
+      'Chromium: the picker head wraps at 320 px and 200 percent text',
+      headWrap.wrapped && headWrap.headScroll <= headWrap.headClient + 1 && headWrap.dialogScroll <= headWrap.dialogClient + 1 && headWrap.pageOverflow <= 1,
+      JSON.stringify(headWrap),
+    );
+    await closePicker(wrapPage);
+    await wrapPage.close();
+
     await runLayoutChecks(browser);
     await runScreenshots(browser);
   } finally {
@@ -602,8 +825,8 @@ async function runLayoutChecks(browser) {
       await setRows(page, [0], true);
       check(
         `Chromium: ${width} px at ${scale * 100} percent text keeps the trace field and bar height with rows hidden`,
-        before.overflow <= 1 && hidden.overflow <= 1 && hidden.traceWidth >= before.traceWidth - 0.5 && hidden.traceHeight >= before.traceHeight - 0.5 && hidden.chartHeadHeight <= before.chartHeadHeight + 0.5,
-        JSON.stringify({ scale, before: { w: before.traceWidth, h: before.traceHeight, head: before.chartHeadHeight, overflow: before.overflow }, hidden: { w: hidden.traceWidth, h: hidden.traceHeight, head: hidden.chartHeadHeight, overflow: hidden.overflow, button: hidden.buttonBox } }),
+        before.overflow <= 1 && hidden.overflow <= 1 && hidden.traceWidth >= before.traceWidth - 0.5 && hidden.traceHeight >= before.traceHeight - 0.5 && hidden.chartHeadHeight <= before.chartHeadHeight + 0.5 && before.opener.fits && hidden.opener.fits && Math.abs(hidden.opener.width - before.opener.width) <= 0.5 && (hidden.buttonBox.bottom <= hidden.traceBox.top + 0.5 || hidden.buttonBox.top >= hidden.traceBox.bottom - 0.5),
+        JSON.stringify({ scale, before: { w: before.traceWidth, h: before.traceHeight, head: before.chartHeadHeight, overflow: before.overflow, opener: before.opener }, hidden: { w: hidden.traceWidth, h: hidden.traceHeight, head: hidden.chartHeadHeight, overflow: hidden.overflow, button: hidden.buttonBox, trace: hidden.traceBox, opener: hidden.opener } }),
       );
     }
     await page.close();
