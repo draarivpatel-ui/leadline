@@ -838,7 +838,7 @@ function placeChannelOpener() {
   if (!choice) {
     topH = trial('top', 'compact');
     const topFits = topH <= baseBarH + 0.5;
-    const bestBottom = [...choices].sort((a, b) => a.height - b.height || Number(a.tight) - Number(b.tight))[0];
+    const bestBottom = [...choices].sort((a, b) => a.height - b.height || Number(a.tight) - Number(b.tight))[0]!;
     const topCost = topH - baseBarH;
     const bottomCost = bestBottom.height - baseHeadH;
     if (topFits || topCost <= bottomCost) {
@@ -848,8 +848,9 @@ function placeChannelOpener() {
     }
     channelOpenerFits = topFits && choice.place === 'top';
   }
-  head.classList.toggle('channels-tight-select', choice.place === 'bottom' && choice.tight);
-  setChannelOpenerState(choice.place, choice.mode);
+  const finalChoice = choice ?? choices[0]!;
+  head.classList.toggle('channels-tight-select', finalChoice.place === 'bottom' && finalChoice.tight);
+  setChannelOpenerState(finalChoice.place, finalChoice.mode);
   channelOpenerLast = {
     baseHeadH,
     baseBarH,
@@ -858,9 +859,9 @@ function placeChannelOpener() {
     bottomCompactH,
     bottomCompactTightH,
     topH,
-    place: choice.place,
-    mode: choice.mode,
-    tight: choice.tight,
+    place: finalChoice.place,
+    mode: finalChoice.mode,
+    tight: finalChoice.tight,
     fits: channelOpenerFits,
   };
 }
