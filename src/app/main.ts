@@ -808,7 +808,14 @@ function moveChannelOpener(place: ChannelOpenerPlace) {
   const button = $<HTMLButtonElement>('channels-open');
   if (place === 'top') {
     const montageField = $('montage').closest('.field');
-    if (montageField && button.previousElementSibling !== montageField) montageField.after(button);
+    const controlsOpen = getComputedStyle($('controls')).display !== 'none';
+    if (controlsOpen && montageField) {
+      if (button.previousElementSibling !== montageField) montageField.after(button);
+    } else {
+      // The collapsed settings would swallow the button whole, so it sits beside their visible toggle instead.
+      const toggle = $('settings-toggle');
+      if (button.nextElementSibling !== toggle) toggle.before(button);
+    }
   } else {
     const head = document.querySelector<HTMLElement>('.chart-head');
     const save = $('save-figure');
