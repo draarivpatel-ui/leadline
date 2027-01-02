@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When the scale line wraps or unfolds, channel rows are measured again against the height they really have before the next paint.
+
 ## 0.2.0
 
 - Press Channels and untick rows to hide them. Search by name or number, or show or hide all at once.

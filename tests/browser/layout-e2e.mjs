@@ -52,6 +52,29 @@ function clinical13() {
   ];
   return Buffer.concat([...fixed, ...parts, Buffer.alloc(seconds * ns * rate * 2)]);
 }
+function fourChannelEdf() {
+  const ns = 4;
+  const seconds = 80;
+  const rate = 128;
+  const fixed = [
+    ascii('0', 8), ascii('leadline row geometry test', 80), ascii('synthetic', 80), ascii('01.01.20', 8), ascii('00.00.00', 8),
+    ascii(String(256 + ns * 256), 8), ascii('', 44), ascii(String(seconds), 8), ascii('1', 8), ascii(String(ns), 4),
+  ];
+  const parts = [
+    Buffer.concat(Array.from({ length: ns }, (_, i) => ascii(`EEG C${i + 1}-REF`, 16))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 80))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('uV', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('-100', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('100', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('-32768', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('32767', 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 80))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii(String(rate), 8))),
+    Buffer.concat(Array.from({ length: ns }, () => ascii('', 32))),
+  ];
+  return Buffer.concat([...fixed, ...parts, Buffer.alloc(seconds * ns * rate * 2)]);
+}
+
 function hourEdf(hours = 30) {
   const ns = 1;
   const rate = 1;
@@ -636,6 +659,49 @@ try {
       JSON.stringify(labels),
     );
     await labelContext.close();
+  }
+
+  {
+    const rowContext = await browser.newContext({ viewport: { width: 1366, height: 768 }, deviceScaleFactor: 1, reducedMotion: 'reduce' });
+    const rowPage = await rowContext.newPage();
+    const rowCdp = await rowContext.newCDPSession(rowPage);
+    await rowPage.goto('http://127.0.0.1:5193/');
+    await rowCdp.send('Page.setFontSizes', { fontSizes: { standard: 24, fixed: 24 } });
+    await rowPage.setInputFiles('#file-input', { name: 'four-rows.edf', mimeType: 'application/octet-stream', buffer: fourChannelEdf() });
+    await ready(rowPage);
+    const measureRows = () => rowPage.evaluate(() => {
+      const wrap = document.getElementById('traces-wrap');
+      const rows = [...document.querySelectorAll('#labels .row-label')];
+      const rowBox = rows[0]?.getBoundingClientRect();
+      const line = document.getElementById('scale-line');
+      const lineBox = line.getBoundingClientRect();
+      const lineHeight = Number.parseFloat(getComputedStyle(line).lineHeight) || 1;
+      const rowH = rowBox?.height ?? 0;
+      return {
+        rows: rows.length,
+        traceH: wrap.clientHeight,
+        rowH,
+        floor: rows.length ? Math.floor(wrap.clientHeight / rows.length) : 0,
+        scrollExtra: wrap.scrollHeight - wrap.clientHeight,
+        scaleLines: lineBox.height / lineHeight,
+        scaleText: line.textContent,
+        chartHeadH: document.querySelector('.chart-head').getBoundingClientRect().height,
+      };
+    });
+    await rowPage.selectOption('#sensitivity', '10');
+    await settle(rowPage);
+    await rowPage.selectOption('#span', '5');
+    await ready(rowPage);
+    const short = await measureRows();
+    await rowPage.selectOption('#span', '30');
+    await ready(rowPage);
+    const back = await measureRows();
+    check(
+      '1366 px four rows at 150 percent text follow the field when the scale line wraps',
+      short.rows === 4 && back.rows === 4 && back.scaleLines > 1.4 && short.rowH === short.floor && back.rowH === back.floor && short.scrollExtra <= 0.5 && back.scrollExtra <= 0.5,
+      JSON.stringify({ short, back }),
+    );
+    await rowContext.close();
   }
 
   // A clock label hidden for lack of room is not deleted: it returns when the text becomes small again.

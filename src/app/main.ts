@@ -3579,6 +3579,7 @@ function onResize() {
   }
 }
 new ResizeObserver(() => requestAnimationFrame(onResize)).observe(document.body);
+new ResizeObserver(() => onResize()).observe(tracesWrap);
 document.fonts?.ready.then(() => {
   P = readPalette();
   if (S.info) draw();
