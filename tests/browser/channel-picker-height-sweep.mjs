@@ -21,7 +21,7 @@ const types = new Map([
   ['.html', 'text/html'], ['.js', 'text/javascript'], ['.css', 'text/css'], ['.svg', 'image/svg+xml'],
   ['.woff2', 'font/woff2'], ['.edf', 'application/octet-stream'], ['.png', 'image/png'], ['.json', 'application/json'],
 ]);
-function serve(dir, port) {
+function serve(dir) {
   const root = resolve(dir);
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', 'http://local');
@@ -33,7 +33,7 @@ function serve(dir, port) {
     res.writeHead(200, { 'content-type': types.get(extname(file)) ?? 'application/octet-stream' });
     createReadStream(file).pipe(res);
   });
-  return new Promise((resolveServer) => server.listen(port, '127.0.0.1', () => resolveServer(server)));
+  return new Promise((resolveServer) => server.listen(0, '127.0.0.1', () => resolveServer(server)));
 }
 
 function ascii(text, width) {
@@ -173,7 +173,6 @@ async function runSweep(browser, baseUrl, headUrl) {
           }
           if (hiddenMode === 'nothing') await showEveryRow(headBuild.page);
           else await setHiddenMode(headBuild.page, hiddenMode === 'one' ? 'one' : 'all-but-one');
-          if (baseBuild && hiddenMode === 'nothing') await showEveryRow(baseBuild.page).catch(() => {});
           for (const width of widths) {
             await headBuild.page.setViewportSize({ width, height: 800 });
             const head = await measure(headBuild.page);
@@ -233,15 +232,17 @@ async function runShots(browser, headUrl) {
   await context.close();
 }
 
-const headServer = await serve(headDist, 5291);
-const baseServer = baseDist ? await serve(baseDist, 5292) : null;
+const headServer = await serve(headDist);
+const baseServer = baseDist ? await serve(baseDist) : null;
+const headPort = headServer.address().port;
+const basePort = baseServer?.address().port;
 const launch = process.env.LEADLINE_BUNDLED_CHROMIUM === '1' ? { headless: true } : { channel: 'chrome', headless: true };
 const browser = await chromium.launch(launch);
 let failures = [];
 try {
-  if (shots) await runShots(browser, 'http://127.0.0.1:5291/');
+  if (shots) await runShots(browser, `http://127.0.0.1:${headPort}/`);
   else {
-    const result = await runSweep(browser, baseServer ? 'http://127.0.0.1:5292/' : null, 'http://127.0.0.1:5291/');
+    const result = await runSweep(browser, baseServer ? `http://127.0.0.1:${basePort}/` : null, `http://127.0.0.1:${headPort}/`);
     failures = result.failures;
     const tsv = ['scenario\tsensitivity\tscale\thidden\twidth\thead\tbase\tdelta\ttrace\tbaseTrace\ttraceDelta\ttop\tbaseTop\ttopDelta\topener'];
     for (const r of result.rows) {
