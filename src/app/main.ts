@@ -551,6 +551,7 @@ async function pump() {
         S.channels = pendingAverageChannels;
         pendingAverageChannels = null;
         refreshChannelKeys();
+        refreshVisibleChannels();
         renderLabels();
         fillSpecChannels();
       }
@@ -733,6 +734,7 @@ function refreshVisibleChannels() {
     return key && hidden.has(key) ? [] : [i];
   });
   updateChannelCounts();
+  if ($<HTMLDialogElement>('channels-dialog').open) renderChannelChoices();
 }
 
 function channelPosition(index: number): number {
@@ -757,7 +759,7 @@ function fitChannelOpenWidth() {
   if (!ctx) return;
   const style = getComputedStyle(button);
   ctx.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-  const textWidth = Math.max(ctx.measureText('Channels').width, ctx.measureText(`0 of ${total} shown`).width);
+  const textWidth = Math.max(ctx.measureText('Channels').width, ctx.measureText(`${total} of ${total} shown`).width);
   const width = Math.ceil(
     textWidth +
     (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0) +
@@ -1153,6 +1155,7 @@ async function applyAverageReferenceMarks() {
     pendingAverageChannels = null;
     S.channels = channels;
     refreshChannelKeys();
+    refreshVisibleChannels();
     renderLabels();
     fillSpecChannels();
     draw();
@@ -1187,7 +1190,7 @@ function setChannelBad(index: number, bad: boolean) {
     announceRowChange(message);
     showToast(message);
   }
-  if (currentMontageId() === 'average') {
+  if (currentMontageId() === 'average' || $<HTMLSelectElement>('montage').value === 'average') {
     void applyAverageReferenceMarks();
     const notice = averageReferenceNotice();
     if (notice) showToast(notice);
@@ -2009,6 +2012,15 @@ function badRowList() {
   return `${details.slice(0, 3).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}`;
 }
 
+/** Every bad row in the average, including hidden rows: the reference itself does not depend on what is drawn. */
+function averageBadRowList() {
+  const details = S.channels.flatMap((c, i) => {
+    return c.minus === 'average' && isBadAt(i) ? [`#${i + 1} ${shown(c.label)}`] : [];
+  });
+  const rest = details.length - 3;
+  return { count: details.length, list: `${details.slice(0, 3).join(', ')}${rest > 0 ? `, and ${rest} more` : ''}` };
+}
+
 function hiddenScaleBarTexts() {
   const rows = [...labels.querySelectorAll<HTMLElement>('.row-label')];
   const wrapRect = tracesWrap.getBoundingClientRect();
@@ -2063,9 +2075,10 @@ function figureFacts() {
   if (badRows) facts.push({ label: 'Bad channels', value: `${badRows} marked: ${badRowList()}` });
   const averageRows = averageReferenceRows();
   if (currentBadCount() && averageRows) {
+    const badAverage = averageBadRowList();
     const value = averageRows.good === 0
       ? 'not used; every channel is bad, traces as recorded'
-      : `${averageRows.good} good ${averageRows.good === 1 ? 'channel' : 'channels'}; bad channels left out`;
+      : `${averageRows.good} good ${averageRows.good === 1 ? 'channel' : 'channels'}; ${badAverage.count === 1 ? 'bad channel' : 'bad channels'} left out: ${badAverage.list}`;
     facts.push({ label: 'Average reference', value });
   }
   const specIndex = Number($<HTMLSelectElement>('spec-channel').value);
@@ -3096,7 +3109,7 @@ $('channels-all').addEventListener('click', () => setListedChannels(true));
 $('channels-none').addEventListener('click', () => setListedChannels(false));
 $('channels-close').addEventListener('click', () => $<HTMLDialogElement>('channels-dialog').close());
 $<HTMLDialogElement>('channels-dialog').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && (e.target as HTMLElement).id !== 'channels-close') e.preventDefault();
+  if (e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault();
 });
 $('span').addEventListener('change', () => {
   useWindowChoice();

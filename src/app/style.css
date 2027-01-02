@@ -484,9 +484,10 @@ input {
 
 .channels-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
 }
 
 .channels-head h2 {
@@ -495,10 +496,13 @@ input {
 }
 
 #channels-shown {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
   font: 500 var(--t-sm) / 1.2 var(--face-ui);
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
+  overflow-wrap: anywhere;
+  text-align: right;
 }
 
 .channels-filter {
