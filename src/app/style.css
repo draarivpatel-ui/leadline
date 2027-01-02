@@ -378,7 +378,7 @@ input {
 }
 
 .chart-head .field-inline select {
-  width: max-content;
+  width: auto;
   min-width: 4.5rem;
   max-width: 12rem;
   flex: 0 1 auto;
