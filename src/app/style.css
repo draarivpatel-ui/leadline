@@ -1324,7 +1324,6 @@ body.text-enlarged .power-scroll {
 body.text-enlarged .power-table {
   min-width: 0;
   display: block;
-  font-size: min(0.72rem, 18px);
 }
 
 body.text-enlarged .power-table thead {
