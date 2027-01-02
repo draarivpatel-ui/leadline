@@ -186,14 +186,27 @@ async function closePicker(page, key = true) {
 }
 
 async function pressBadOnRow(page, index) {
-  const generation = await page.evaluate(() => window.__leadline.state.settingsGen);
+  // The exclusions go back to the worker only in the Average reference, so the generation moves only there.
+  const before = await page.evaluate(() => ({
+    generation: window.__leadline.state.settingsGen,
+    average: window.__leadline.appliedMontage() === 'average' || document.getElementById('montage').value === 'average',
+    bad: window.__leadline.state.badElectrodes.size + window.__leadline.state.badChannels.size,
+  }));
   await page.locator('#labels .row-label').nth(index).evaluate((el) => el.focus());
   await page.keyboard.press('b');
-  await page.waitForFunction(
-    (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
-    generation,
-    { timeout: 20000 },
-  );
+  if (before.average) {
+    await page.waitForFunction(
+      (g) => window.__leadline.state.settingsGen > g && window.__leadline.ready,
+      before.generation,
+      { timeout: 20000 },
+    );
+  } else {
+    await page.waitForFunction(
+      (n) => window.__leadline.state.badElectrodes.size + window.__leadline.state.badChannels.size !== n,
+      before.bad,
+      { timeout: 20000 },
+    );
+  }
   await settle(page);
 }
 
