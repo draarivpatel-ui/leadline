@@ -374,6 +374,7 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   renderAnnotations();
   layout(false);
   updateSpeedWindow();
+  lastWidth = tracesWrap.clientWidth; // the request below is for this width, so the field appearing is no reason to ask again
   requestWindow();
   loadSpectrogram();
   // The first window is asked for while this file is still counted as opening. Let it reach the screen first;
