@@ -339,7 +339,6 @@ async function loaded(info: RecordingInfo, notes: string[], workerBefore: number
   refreshChannelKeys();
   activeChannelRow = 0;
   refreshVisibleChannels();
-  renderChannelChoices();
   cancelChannelGestures();
   clearRowAnnouncement();
   S.annotations = await eeg.annotations();
@@ -469,7 +468,6 @@ async function applyMontage() {
   const nextActive = activeKey ? channelKeys.indexOf(activeKey) : -1;
   activeChannelRow = nextActive >= 0 ? nextActive : Math.min(activeChannelRow, Math.max(0, S.channels.length - 1));
   refreshVisibleChannels();
-  renderChannelChoices();
   cancelChannelGestures();
   clearRowAnnouncement();
   updateResetRows();

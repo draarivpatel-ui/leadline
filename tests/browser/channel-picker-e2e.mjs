@@ -91,6 +91,8 @@ const sceneState = (page) => page.evaluate(() => {
     scales: [...window.__leadline.state.scales],
     button: document.getElementById('channels-open')?.textContent.trim() ?? '',
     count: document.getElementById('channels-count')?.textContent.trim() ?? '',
+    note: document.getElementById('channels-note')?.textContent.trim() ?? '',
+    noteHidden: document.getElementById('channels-note')?.hidden ?? true,
     empty: document.getElementById('channels-empty')?.textContent.trim() ?? '',
     emptyHidden: document.getElementById('channels-empty')?.hidden ?? true,
     dialogCount: document.getElementById('channels-shown')?.textContent.trim() ?? '',
@@ -138,8 +140,9 @@ async function setChoice(page, index, checked) {
   await settle(page);
 }
 
-async function closePicker(page) {
-  await page.keyboard.press('Escape');
+async function closePicker(page, key = true) {
+  if (key) await page.keyboard.press('Escape');
+  else await page.click('.channels-close .btn');
   await page.waitForFunction(() => !document.getElementById('channels-dialog').open);
   await settle(page);
 }
@@ -180,7 +183,7 @@ async function runChromium() {
     const hiddenOne = await sceneState(page);
     check(
       'Chromium: hiding Fp1 leaves the other five values in order and says five of six',
-      hiddenOne.labels.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowNames.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowIndexes.join(',') === '1,2,3,4,5' && hiddenOne.values.every((row, i) => valuesMatch(row, PHYSICAL[i + 1])) && hiddenOne.count === '5 of 6 shown' && hiddenOne.dialogCount === '5 of 6 shown' && hiddenOne.allWindowLabels.join('|') === LABELS.join('|'),
+      hiddenOne.labels.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowNames.join('|') === LABELS.slice(1).join('|') && hiddenOne.rowIndexes.join(',') === '1,2,3,4,5' && hiddenOne.values.every((row, i) => valuesMatch(row, PHYSICAL[i + 1])) && hiddenOne.count === '5 of 6 shown' && hiddenOne.dialogCount === '5 of 6 shown' && hiddenOne.note === '5 of 6 shown' && !hiddenOne.noteHidden && hiddenOne.allWindowLabels.join('|') === LABELS.join('|'),
       JSON.stringify({ labels: hiddenOne.labels, values: hiddenOne.values, count: hiddenOne.count, all: hiddenOne.allWindowLabels }),
     );
     check(
@@ -330,7 +333,7 @@ async function runChromium() {
       JSON.stringify(manyFiltered.choices.filter((choice) => !choice.hidden)),
     );
     await page.screenshot({ path: join(out, 'channel-picker-dialog.png'), fullPage: false });
-    await closePicker(page);
+    await closePicker(page, false);
     check('Chromium: channel checks made no off-origin requests', page.offOrigin.length === 0, page.offOrigin.join(', '));
     check('Chromium: channel checks had no page errors', page.errors.length === 0, page.errors.join(' | '));
     await page.close();
