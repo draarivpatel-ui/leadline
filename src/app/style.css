@@ -947,9 +947,10 @@ body.has-file .before-file {
 .channels-note,
 .channels-empty {
   position: absolute;
-  left: 12px;
+  left: calc(var(--labels-w) + 12px);
   top: 10px;
-  max-width: calc(100% - 24px);
+  z-index: 2;
+  max-width: min(32rem, calc(100% - var(--labels-w) - 24px));
   margin: 0;
   padding: 3px 8px;
   border-radius: 4px;
