@@ -1447,11 +1447,6 @@ body.text-facts-stack .timeline span {
   scrollbar-width: thin;
 }
 
-.traces,
-.labels {
-  overflow-anchor: none;
-}
-
 [hidden] {
   display: none !important;
 }

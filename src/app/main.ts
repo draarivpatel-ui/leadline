@@ -887,12 +887,6 @@ function setTraceScroll(value: number) {
   lastTraceScroll = tracesWrap.scrollTop;
 }
 
-/** A control that changed the trace viewport outside layout() becomes the next layout's honest starting point. */
-function noteRowsViewportNow() {
-  lastRowViewportH = tracesWrap.clientHeight;
-  lastTraceScroll = tracesWrap.scrollTop;
-}
-
 /** The row scale that gives a known voltage unit the chosen sensitivity, independent of row height. */
 function fixedScaleFor(c: WindowResult['channels'][number]) {
   if (!S.sensitivity || heartScaleLabel(c.label)) return Number.NaN;
@@ -947,11 +941,11 @@ function updateScaleLine() {
   const el = $('scale-line');
   const text = active ? scaleLineText() : '';
   if (el.textContent !== text) el.textContent = text;
-  noteRowsViewportNow();
+  lastRowViewportH = tracesWrap.clientHeight;
+  lastTraceScroll = tracesWrap.scrollTop;
 }
 function layout(allowAnchor = true) {
   const oldRowH = rowH;
-  const browserScroll = tracesWrap.scrollTop;
   const oldScroll = lastTraceScroll;
   const oldVisible = lastRowViewportH || tracesWrap.clientHeight;
   const oldMaxScroll = Math.max(0, tracesWrap.scrollHeight - oldVisible);
@@ -973,37 +967,19 @@ function layout(allowAnchor = true) {
   const natural = Math.floor(avail / n);
   const tallFloor = textScale > 1.01 && natural >= 40 ? Math.ceil(45 * textScale) : 0;
   rowH = Math.max(Math.ceil(18 * textScale), tallFloor, natural);
-  const visibleNow = tracesWrap.clientHeight;
   const rowHeightChanged = rowH !== oldRowH;
-  const anchorRows = allowAnchor && (rowHeightChanged || visibleNow !== oldVisible) && S.channels.length ? { focusIndex, focusWasVisible, focusViewFraction, topRowFloat, wasAtEnd } : null;
+  const anchorRows = allowAnchor && rowHeightChanged && S.channels.length ? { focusIndex, focusWasVisible, focusViewFraction, topRowFloat, wasAtEnd } : null;
   renderLabels();
   draw();
-  lastRowViewportH = visibleNow;
   if (!anchorRows) {
     lastTraceScroll = tracesWrap.scrollTop;
+    syncLabelScroll();
     return;
   }
   const maxScroll = Math.max(0, tracesWrap.scrollHeight - tracesWrap.clientHeight);
   let next: number;
   if (anchorRows.wasAtEnd) {
     next = maxScroll;
-  } else if (!rowHeightChanged) {
-    next = browserScroll;
-    if (anchorRows.focusWasVisible) {
-      const top = anchorRows.focusIndex * rowH;
-      const bottom = top + rowH;
-      const visible = tracesWrap.clientHeight;
-      const partlyVisible = bottom > next + 0.5 && top < next + visible - 0.5;
-      if (!partlyVisible) {
-        if (rowH <= visible) {
-          next = Math.max(top + rowH - visible, Math.min(top, next));
-        } else if (next >= bottom) {
-          next = bottom - 1;
-        } else if (next + visible <= top) {
-          next = top - visible + 1;
-        }
-      }
-    }
   } else if (anchorRows.focusWasVisible) {
     const top = anchorRows.focusIndex * rowH;
     const visible = tracesWrap.clientHeight;
