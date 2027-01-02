@@ -130,6 +130,35 @@ describe('BioSemi Status triggers', () => {
     }
   });
 
+  it('judges the Status place and count over the non-annotation rows in the file', async () => {
+    const statusRows = [
+      [HIGH_BITS, HIGH_BITS + 17, HIGH_BITS + 17, HIGH_BITS],
+      [HIGH_BITS, HIGH_BITS + 17, HIGH_BITS + 17, HIGH_BITS],
+    ];
+    const validStatus = () => statusSignal(4, statusRows);
+    const fastStatus = () => statusSignal(2003, statusRows.map((row) => Array(2003).fill(row[0])));
+    const fastAux = () => ({ ...eegSignal(2003, [[0], [0]]), label: 'Aux' });
+    const open = async (signals: SynthSignal[]) => openScanned({
+      format: 'BDF',
+      reserved: 'BDF+C',
+      recordDuration: '0.001001',
+      recordCount: 2,
+      records: 2,
+      signals: [...signals, annotationSignal(['+0\x14\x14\0', '+0.001001\x14\x14\0'], true)],
+    });
+
+    const cases: [string, SynthSignal[], 'none' | 'complete'][] = [
+      ['a fast row after Status', [eegSignal(4, [[0], [0]]), validStatus(), fastAux()], 'none'],
+      ['a fast second Status', [eegSignal(4, [[0], [0]]), validStatus(), fastStatus()], 'none'],
+      ['a fast first Status', [eegSignal(4, [[0], [0]]), fastStatus(), validStatus()], 'none'],
+      ['Status last after a fast row', [eegSignal(4, [[0], [0]]), fastAux(), validStatus()], 'complete'],
+    ];
+    for (const [name, signals, state] of cases) {
+      const { scan } = await open(signals);
+      expect(scan.state, name).toBe(state);
+    }
+  });
+
   it('opens before the Status scan has finished', async () => {
     const gate = gatedData(fewBytes());
     let openDone = false;

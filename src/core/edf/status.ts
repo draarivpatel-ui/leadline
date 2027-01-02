@@ -15,17 +15,17 @@ export interface StatusTrigger {
 
 /**
  * The layout Leadline trusts as a BioSemi Status channel. Anything less certain is left as a plain signal:
- * a 24-bit BDF whose plain header carries 24BIT (BDF+C/D carry their own tag), with Status as the last ordinary
- * signal and the full signed 24-bit digital range. The sample rate is not part of the test: a converted file can
+ * a 24-bit BDF whose plain header carries 24BIT (BDF+C/D carry their own tag), with a drawable Status as the last
+ * non-annotation signal in the file and the full signed 24-bit digital range. The sample rate is not part of the test: a converted file can
  * have rates ActiView did not write, and the channel's own rate still gives exact sample times.
  */
 export function biosemiStatusSignal(header: EdfHeader): SignalHeader | null {
   if (header.bytesPerSample !== 3) return null;
   if (!header.isPlus && header.reservedField !== '24BIT') return null;
-  const ordinary = header.signals.filter(isOrdinary);
-  const status = ordinary.at(-1);
-  if (!status || status.label !== 'Status') return null;
-  if (ordinary.some((s) => s !== status && s.label === 'Status')) return null;
+  const inFile = header.signals.filter((s) => !s.isAnnotation);
+  const status = inFile.at(-1);
+  if (!status || !isOrdinary(status) || status.label !== 'Status') return null;
+  if (inFile.some((s) => s !== status && s.label === 'Status')) return null;
   if (status.digitalMin !== -8388608 || status.digitalMax !== 8388607) return null;
   if (!(status.sampleRate > 0)) return null;
   return status;
