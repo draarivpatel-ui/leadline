@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, proof/lead-pick-1]
   pull_request:
     branches: [main]
 
@@ -43,3 +43,7 @@ jobs:
         run: node tests/browser/figure-e2e.mjs
       - name: Channel scale and bad-mark checks on the built app
         run: node tests/browser/channel-e2e.mjs
+      - name: Install WebKit for channel picker checks
+        run: npx playwright-core install --with-deps webkit
+      - name: Channel picker checks on the built app
+        run: node tests/browser/channel-picker-e2e.mjs
